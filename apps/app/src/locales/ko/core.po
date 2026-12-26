@@ -9015,6 +9015,10 @@ msgstr "일부 사이트는 클라우드 브라우저를 막아요. 내 Chrome�
 msgid "Some things couldn't go back yet. Your Sylo keeps trying, and {computer} keeps its copy, so nothing is lost."
 msgstr "아직 되돌리지 못한 항목이 있어요. 내 사일로가 계속 시도하고, {computer}에 복사본이 남아 있어서 잃어버리는 것은 없어요."
 
+#: src/core/people/talk-words.ts
+msgid "Someone else may have your account's keys. Lock out your other devices to get new ones."
+msgstr "다른 사람이 계정의 키를 가지고 있을 수 있어요. 새 키를 받으려면 다른 기기를 차단해 주세요."
+
 #: src/core/auth/sign-in-screen.tsx
 msgid "Someone you text, who takes care of things for you and keeps what you share private."
 msgstr "문자로 대화하는 상대가 나 대신 일을 챙기고, 내가 공유한 내용을 비공개로 지켜 줘요."
@@ -10632,6 +10636,10 @@ msgstr "이 휴대폰은 사일로의 키를 보안 하드웨어에 보관할 �
 msgid "This phone is ready now. Sign in once more to finish setting it up."
 msgstr "이제 이 휴대폰이 준비됐어요. 설정을 마치려면 한 번 더 로그인해 주세요."
 
+#: src/core/people/talk-words.ts
+msgid "This phone's date or time is wrong. Set it right to chat with people."
+msgstr "이 휴대폰의 날짜나 시간이 맞지 않아요. 다른 사람과 채팅하려면 올바르게 맞춰 주세요."
+
 #: src/core/billing/plan-lines.ts
 msgid "This plan isn’t sold in your App Store country right now."
 msgstr "이 요금제는 지금 이 국가의 App Store에서 판매하지 않아요."
@@ -11197,6 +11205,10 @@ msgstr "여기서 보내려면 {hostName}의 Sylo를 업데이트해 주세요."
 #: src/apps/code/pictures.ts
 msgid "Update Sylo on your Mac to see this picture"
 msgstr "이 사진을 보려면 Mac의 사일로를 업데이트해 주세요"
+
+#: src/core/people/talk-words.ts
+msgid "Update Sylo to chat with people."
+msgstr "다른 사람과 채팅하려면 사일로를 업데이트해 주세요."
 
 #: src/features/update/UpdateRequired.tsx
 msgid "Update Sylo to keep using this account"
@@ -12486,6 +12498,10 @@ msgstr "계정에 새 키가 생겼어요. 사일로 서버가 아직 반영하�
 #: src/core/recovery/recovery-entry-screen.tsx
 msgid "Your account has no recovery words yet. On a device that's on your account, open Settings, then Recovery words, to make them."
 msgstr "계정에 아직 복구 단어가 없어요. 계정에 연결된 기기에서 설정, 복구 단어 순서로 열어 만드세요."
+
+#: src/core/people/talk-words.ts
+msgid "Your account has no room for chats with people right now."
+msgstr "지금은 계정에 다른 사람과 채팅할 공간이 없어요."
 
 #: src/core/deletion/words.ts
 msgid "Your account is being deleted now, so it can't be kept any more."

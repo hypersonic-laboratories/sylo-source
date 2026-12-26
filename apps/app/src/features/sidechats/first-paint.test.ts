@@ -214,7 +214,7 @@ describe("a browser's launch is not a launch with nobody signed in", () => {
   test("the session wipes only through it", () => {
     const bridge = read("../../session/owner.ts");
     expect(bridge).toContain("const signedOut = isSignedOutLaunch({ loaded, isCompanion, companion: companionLogin.state });");
-    expect(bridge).toContain("if (signedOut) wipes.signedOut();");
+    expect(bridge).toContain("if (signedOut) wipes.signedOut(isUnsure);");
     expect(bridge).not.toContain("!hasCredential");
   });
 });

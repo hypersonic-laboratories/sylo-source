@@ -13,6 +13,10 @@ const world = vi.hoisted(() => ({
   chats: [] as { id: number; stop: ReturnType<typeof vi.fn<() => void>>; start: ReturnType<typeof vi.fn<() => void>> }[],
   cores: [] as { name: string; dispose: ReturnType<typeof vi.fn<() => void>> }[],
   standingSetters: [] as { user: string | undefined; set: (known: string) => void }[],
+  // what the enrolment sends the person back to sign in with, what the device answers for its cache, and each close of the cache
+  sendBack: undefined as undefined | (() => void),
+  deviceCache: async (): Promise<unknown> => undefined,
+  closes: [] as unknown[],
   signedOutAt: [] as string[],
   // a server of the person's own: whether the build offers it, the pin the store holds, and each install's endpoints' pin
   offers: false,
@@ -178,7 +182,12 @@ vi.mock("@/core/auth/sign-in-client", () => ({
     }
   },
 }));
-vi.mock("@/core/auth/sign-in-again", () => ({ enrollOrSignInAgain: () => () => undefined }));
+vi.mock("@/core/auth/sign-in-again", () => ({
+  enrollOrSignInAgain: (_enroll: unknown, { signInAgain }: { signInAgain: () => void }) => {
+    world.sendBack = signInAgain;
+    return () => undefined;
+  },
+}));
 vi.mock("@/core/device/this-device", () => ({
   thisDevice: () =>
     withGhosts({
@@ -187,7 +196,7 @@ vi.mock("@/core/device/this-device", () => ({
         world.log.push("device.account");
         return undefined;
       },
-      cache: async () => undefined,
+      cache: () => world.deviceCache(),
       sealedView: undefined,
       lock: undefined,
       remote: undefined,
@@ -358,7 +367,10 @@ vi.mock("@/core/billing/billing-api", () => ({
 }));
 vi.mock("@/core/billing/billing-client", () => ghost.module());
 vi.mock("@/core/browser/sealed", () => ghost.module());
-vi.mock("@/core/cache/cache", () => ghost.module());
+vi.mock("@/core/cache/cache", () => {
+  const closeCache = (how: unknown) => void world.closes.push(how);
+  return new Proxy(ghost.module() as Record<string, unknown>, { get: (rest, key) => (key === "closeCache" ? closeCache : Reflect.get(rest, key)) });
+});
 vi.mock("@/core/chat/first-frame", () => ghost.module());
 vi.mock("@/core/chat/store", () => ghost.module());
 vi.mock("@/core/companion/end-login", () => ghost.module());
@@ -586,6 +598,59 @@ describe("sign-out ends the run before it returns", () => {
     expect(world.log.indexOf("push.forget")).toBeLessThan(world.log.indexOf("chat.stop"));
     await settle();
     expect(world.signedOutAt).toEqual(["session-a"]);
+  });
+});
+
+describe("what is wiped, and whether it is known that the person is gone", () => {
+  beforeEach(() => {
+    world.deviceCache = async () => ({ owner: "a.device" });
+    world.closes.length = 0;
+  });
+
+  it("isn't at a launch that finds no sign-in: a store that refuses the read gives none either", async () => {
+    await launch(undefined);
+    expect(world.closes).toEqual([{ wipe: true, isUnsure: true }]);
+  });
+
+  it("is when the person signs out, and before that returns", async () => {
+    const { sessionOwner } = await launch(undefined);
+    sessionOwner.signIn(A);
+    await settle();
+    // what is learned meanwhile wipes nothing
+    sessionOwner.learned({ name: "Pip", character: "hedgehog", isHeld: true });
+    await settle();
+    world.closes.length = 0;
+    sessionOwner.signOut();
+    expect(world.closes).toEqual([{ wipe: true, isUnsure: false }]);
+    // and a sign-out from the sign-in page is one too, when a launch had found no sign-in
+    const again = await launch(undefined);
+    world.closes.length = 0;
+    again.sessionOwner.signOut();
+    expect(world.closes).toEqual([{ wipe: true, isUnsure: false }]);
+  });
+
+  it("isn't when the app sends the person back to sign in", async () => {
+    for (const sendBack of [(owner: { signOut(how: { again: boolean }): void }) => owner.signOut({ again: true }), () => world.sendBack?.()]) {
+      const { sessionOwner } = await launch(A);
+      world.closes.length = 0;
+      sendBack(sessionOwner);
+      await settle();
+      expect(world.closes).toEqual([{ wipe: true, isUnsure: true }]);
+    }
+  });
+
+  it("is for a device that was removed, and not for one that couldn't be asked", async () => {
+    const answers = [
+      { cache: async () => "removed", isUnsure: false },
+      { cache: async () => undefined, isUnsure: true },
+      { cache: () => Promise.reject(new Error("the store won't be read now")), isUnsure: true },
+    ];
+    for (const { cache, isUnsure } of answers) {
+      world.deviceCache = cache;
+      world.closes.length = 0;
+      await launch(A);
+      expect(world.closes).toEqual([{ wipe: true, isUnsure }]);
+    }
   });
 });
 

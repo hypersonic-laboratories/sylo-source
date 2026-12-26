@@ -182,6 +182,19 @@ describe("reading this account's own record", () => {
     served.fails.set("GET /v1/people", { status: 200, body: { account: encodeBase64url(ACCOUNT), line: [], more: true } });
     expect(await readOwnRecord(target, ACCOUNT)).toMatchObject({ ok: false, code: "unexpected" });
   });
+
+  test("the talk card served comes with it, and a flow that takes the line is given it", async () => {
+    const { served, target } = backend();
+    const talk = Uint8Array.of(7, 7);
+    const body = { account: encodeBase64url(ACCOUNT), line: [], talk_at: 1 };
+    served.fails.set("GET /v1/people", { status: 200, body: { ...body, talk: encodeBase64url(talk) } });
+    expect(await readOwnRecord(target, ACCOUNT)).toMatchObject({ ok: true, talk });
+    expect(await takeLine({ device: reader, store: memoryStore(), target, here: true, talk: true })).toMatchObject({ ok: true, talk });
+    // a build that keeps no talk keys up is given none, and locks out as before
+    expect(await takeLine({ device: reader, store: memoryStore(), target, here: true })).not.toHaveProperty("talk");
+    served.fails.set("GET /v1/people", { status: 200, body: { ...body, talk: "AAAAA" } });
+    expect(await readOwnRecord(target, ACCOUNT)).toMatchObject({ ok: false, code: "unexpected" });
+  });
 });
 
 describe("taking a served line before signing on it", () => {

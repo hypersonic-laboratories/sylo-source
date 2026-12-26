@@ -161,6 +161,11 @@ export async function postHead(
 
 /** Registers a device the newest head lists, by its own proof (rule 24), with its core's version where it says one (from 1.51). */
 export async function registerDevice(target: BackendTarget, device: Uint8Array, platform: DevicePlatform, proof: Prover, core?: number): Promise<boolean> {
+  return (await registration(target, device, platform, proof, core)) === "registered";
+}
+
+/** As `registerDevice`, saying why not: the backend's code. A device registered again changes nothing, so it also shows whether its proofs are taken. */
+export async function registration(target: BackendTarget, device: Uint8Array, platform: DevicePlatform, proof: Prover, core?: number): Promise<string> {
   const path = `/v1/devices/${encodeBase64url(device)}`;
   const answer = await sendRegistration(
     platform,
@@ -168,5 +173,5 @@ export async function registerDevice(target: BackendTarget, device: Uint8Array, 
     (body) => call(target, "PUT", path, body, proof),
     (sent) => sent.status === 400,
   );
-  return answer.status === 200;
+  return answer.status === 200 ? "registered" : (errorOf(answer) ?? `status ${answer.status}`);
 }

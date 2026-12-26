@@ -128,6 +128,21 @@ describe("fcmSender", () => {
     expect(Buffer.byteLength(JSON.stringify(JSON.parse(body).message.data))).toBeLessThan(4096);
   });
 
+  it("sends a chat's alert as data only, at high priority and kept an hour, with no collapse key and nothing for Google to draw (rule 238)", async () => {
+    const google = fakeGoogle();
+    const alert = "A".repeat(3072);
+    const send = sender(google, { now: 0 });
+    for (const sealed of [true, false]) {
+      expect(await send.send({ token: REGISTRATION, environment: undefined, sealed }, "chat", { alert })).toBe("sent");
+    }
+    const body = google.calls[1]?.body ?? "";
+    expect(JSON.parse(body)).toEqual({
+      message: { token: REGISTRATION, data: { kind: "chat", alert }, android: { priority: "HIGH", ttl: "3600s" } },
+    });
+    expect(google.calls[2]?.body).toBe(body);
+    expect(Buffer.byteLength(JSON.stringify(JSON.parse(body).message.data))).toBeLessThan(4096);
+  });
+
   it("sends an unsealed target exactly the fixed alert even when a notice is at hand", async () => {
     const google = fakeGoogle();
     const notice = { id: "AQEBAQEBAQEBAQEBAQEBAQ", envelope: "c2VhbGVk" };
@@ -217,7 +232,8 @@ describe("fcmSender", () => {
 
 describe("an FCM notification in the phone's language", () => {
   it("names every kind's words by the string resource that holds them, beside the English body", () => {
-    for (const kind of Object.keys(ALERTS) as NotifyKind[]) {
+    // A chat's has no words of Google's to draw: it is data only (rule 238).
+    for (const kind of (Object.keys(ALERTS) as NotifyKind[]).filter((each) => each !== "chat")) {
       const { message } = JSON.parse(fcmMessage(REGISTRATION, kind));
       expect(message.notification).toEqual({ body: ALERTS[kind] });
       expect(message.android.notification).toEqual({ tag: collapseKey(kind), body_loc_key: `sylo_alert_${kind}` });

@@ -13,6 +13,7 @@ const cleared: string[] = [];
 const held = new Map<string, string>();
 // the order of the steps that matter: an iPhone's notice keys wiped and the key page's retire, then the session ending
 const order: string[] = [];
+const signOut = vi.fn((_how: { readonly again: boolean }) => void order.push("session ends"));
 
 const letGo = () => ({ unlink: () => {}, letGo: () => {} });
 vi.mock("expo-router", () => ({ router: { replace: () => {} } }));
@@ -26,7 +27,10 @@ vi.mock("@/features/chat/store", () => ({ useChat: { getState: () => ({ reset: (
 vi.mock("@/features/mepedia/keeping/live-link", () => ({ liveKeeping: letGo() }));
 vi.mock("@/features/mepedia/noted/live-link", () => ({ liveNoted: letGo(), liveWritten: letGo() }));
 vi.mock("@/features/sidechats/store", () => ({ useSideChats: { getState: () => ({ reset: () => {} }) } }));
-vi.mock("@/session/session", () => ({ signedOutRoute: () => "/", useSession: { getState: () => ({ signOut: () => void order.push("session ends") }) } }));
+vi.mock("@/session/session", () => ({
+  signedOutRoute: () => "/",
+  useSession: { getState: () => ({ signOut: (how: { readonly again: boolean }) => signOut(how) }) },
+}));
 // the web build's key page: ending the session retires this computer's device on it first (features/web-device)
 vi.mock("@/features/web-device/use-key-page", () => ({ retireKeyPage: async () => void order.push("key page retired") }));
 // an iPhone's notice keys in the shared keychain group (core/notifications/notice-keys.ts): every way a session ends wipes them
@@ -161,6 +165,15 @@ describe("ending the session", () => {
     }
   });
 
+  it("says whether the person left or is only sent back to sign in, as the chat's own way back does", async () => {
+    signOut.mockClear();
+    await endSession({ navigate: false });
+    await endSession({ navigate: false, again: true });
+    expect(signOut.mock.calls).toEqual([[{ again: false }], [{ again: true }]]);
+    const screen = fs.readFileSync(new URL("../app/(app)/chat/index.tsx", import.meta.url), "utf8");
+    expect(screen).toContain("const signInAgain = useCallback(() => void endSession({ again: true }), []);");
+  });
+
   it("empties the days of the journal the last person's Sylo kept, and what was read of them", async () => {
     useJournal.setState({ days: [{ day: "2026-10-23", count: 2, notable: 1, moreEntries: false }], live: true, more: false, cursor: "2026-10-23" });
     await endSession({ navigate: false });
@@ -230,7 +243,7 @@ describe("ending the session", () => {
 
   it("the app's sign-out reaches the device store only to forget the sign-in: the credential, profile, phone check and pending sign-in", () => {
     const text = fs.readFileSync(new URL("../session/owner.ts", import.meta.url), "utf8");
-    const from = text.indexOf("readonly signOut = (): void =>");
+    const from = text.indexOf("readonly signOut = (");
     const body = text.slice(from, text.indexOf("readonly tellDeleted", from));
     expect(from).toBeGreaterThan(0);
     const forgets = [...body.matchAll(/\bforget[A-Za-z]*\(store\)/g)].map((match) => match[0]);

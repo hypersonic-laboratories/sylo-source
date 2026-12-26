@@ -114,9 +114,6 @@ function skillsSigned(
   return given ?? shown?.map((skill) => Uint8Array.from(skill.hash.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16)));
 }
 
-/** A chat's notification (rule 238): the kind and the alert its sender sealed, 2304 bytes, nothing else. */
-const CHAT_NOTIFY = /^\{"kind":"chat","alert":"[A-Za-z0-9_-]{3072}"\}$/;
-
 export class TestPerson {
   readonly crypto: SyloCrypto;
   readonly device: DevDevice;
@@ -1170,10 +1167,7 @@ export class TestBackend {
     }
     const body: unknown = JSON.parse(new TextDecoder().decode(received.body));
     // The body is what the real backend takes: a kind, and a sealed notice beside it when one was made, nothing else (rule 108); or a chat's alert (rule 238).
-    if (
-      !(postNotifyBodySchema.safeParse(body).success || CHAT_NOTIFY.test(JSON.stringify(body))) ||
-      (this.refuseNotices && JSON.stringify(body).includes('"notice"'))
-    ) {
+    if (!postNotifyBodySchema.safeParse(body).success || (this.refuseNotices && JSON.stringify(body).includes('"notice"'))) {
       throw new Refusal(400, "invalid_request");
     }
     this.notified.push({ account, body });

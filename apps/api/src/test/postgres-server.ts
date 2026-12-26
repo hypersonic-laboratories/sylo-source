@@ -32,7 +32,9 @@ const stdinEnded = new Promise<void>((resolve) => {
 const log: string[] = [];
 let started = false;
 const port = await freePort();
-const dir = await mkdtemp(join(tmpdir(), "sylo-api-pg-"));
+// `SYLO_PG_PARENT` puts the folder where a caller looks at its files (tools/dev-qa/chats-stack.ts); the tests leave it out.
+// biome-ignore lint/style/noProcessEnv: a process of its own, which no Config reaches; its one read of the environment.
+const dir = await mkdtemp(join(process.env.SYLO_PG_PARENT ?? tmpdir(), "sylo-api-pg-"));
 const server = new EmbeddedPostgres({
   // The whole folder, so the package's own cleanup on Ctrl+C (`persistent: false`) deletes it too.
   databaseDir: dir,

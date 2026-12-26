@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 pub use sylo_crypto_native::REFUSED;
 
+pub mod alert;
 pub mod notice;
 
 /// How a call ended, as the WebAssembly module's `call` gives it: the status (0 done, 1 refused, 2 misuse) and the output's tape.

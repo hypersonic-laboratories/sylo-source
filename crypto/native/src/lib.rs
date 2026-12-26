@@ -6,6 +6,7 @@
 //! are the platform's (`device.*`): the Secure Enclave, `StrongBox` or the TEE on a phone, the platform's own on the desktop. The core builds
 //! what each key signs and takes the platform's signature back, so no platform key passes through here either; see [`REFUSED`].
 
+pub mod alert;
 pub mod https;
 pub mod notice;
 pub mod soft;

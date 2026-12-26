@@ -237,10 +237,10 @@ export const DEFAULT_APNS_APP = "im.sylo.app";
 /** An iOS bundle id as a registration's `app` names it (rule 105): labels of letters, digits and hyphens joined by dots, 155 characters at most. */
 export const APNS_APP = /^(?=.{3,155}$)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 /**
- * What your Sylo asks the backend to notify the person of (rule 108): a message it wrote them, a card that waits for their answer, a task it finished, or an item
- * another person sent them, which is told by its kind alone.
+ * What your Sylo asks the backend to notify the person of (rule 108): a message it wrote them, a card that waits for their answer, a task it finished, an item
+ * another person sent them, which is told by its kind alone, or a message another person wrote in a chat, whose alert its sender sealed (rule 238).
  */
-export const notifyKinds = ["message", "card", "task", "people"] as const;
+export const notifyKinds = ["message", "card", "task", "people", "chat"] as const;
 /** An APNs device token: its 8 to 100 bytes in lowercase hex. An FCM registration token: 1 to 4096 of these characters (rule 105). */
 export const APNS_TOKEN = /^(?:[0-9a-f]{2}){8,100}$/;
 export const FCM_TOKEN = /^[A-Za-z0-9_:-]{1,4096}$/;
@@ -525,30 +525,39 @@ export const putStorageRoomBodySchema = z.strictObject({
 });
 /** A deposit (rule 99): a header of at most 4096 bytes and a scope-keys object of at most 4096, sealed, for the intent it names. */
 export const putDepositBodySchema = z.strictObject({ intent: bytes(1, 4096), deposit: bytes(1, 8208) });
+/**
+ * What a push token's app opens (rule 105), each false when absent: `sealed`, a notice of your Sylo's; `chats`, from change `chats`, the alert of a
+ * chat with another person.
+ */
+const opens = { sealed: z.boolean().exactOptional(), chats: z.boolean().exactOptional() };
 /** A device's push token (rule 105): an APNs token with the environment its build is signed for, or an FCM token with none. */
 export const putPushTokenBodySchema = z.discriminatedUnion("service", [
   z.strictObject({
     service: z.literal("apns"),
     token: z.string().regex(APNS_TOKEN),
     environment: z.enum(apnsEnvironments),
-    sealed: z.boolean().exactOptional(),
+    ...opens,
     /** From 1.57: the bundle id of the app the token is for, which the backend takes only from its deployment's list; absent, `DEFAULT_APNS_APP`. */
     app: z.string().regex(APNS_APP).exactOptional(),
   }),
-  z.strictObject({ service: z.literal("fcm"), token: z.string().regex(FCM_TOKEN), sealed: z.boolean().exactOptional() }),
+  z.strictObject({ service: z.literal("fcm"), token: z.string().regex(FCM_TOKEN), ...opens }),
 ]);
 /**
  * What your Sylo asks to notify the person of (rule 108): a kind, and, for a device whose app opens a sealed notice (rule 105), the notice's id and
  * its envelope, which the backend cannot open. The id is 16 bytes and the envelope at most 2304, so 3072 characters (rule 109). Another person's item
- * takes no notice: your Sylo can't open it then, so it has nothing to say.
+ * takes no notice: your Sylo can't open it then, so it has nothing to say. A chat's alert takes `alert` alone, always of one size, so its length says
+ * nothing of the message (rule 238).
  */
 export const NOTICE_ENVELOPE_CHARS = 3072;
+/** A chat's sealed alert, in bytes (rule 238; crypto objects rule 382). */
+export const CHAT_ALERT_BYTES = 2304;
 export const postNotifyBodySchema = z.discriminatedUnion("kind", [
   z.strictObject({
-    kind: z.enum(notifyKinds).exclude(["people"]),
+    kind: z.enum(notifyKinds).exclude(["people", "chat"]),
     notice: z.strictObject({ id: bytes(16, 16), envelope: bytes(1, (NOTICE_ENVELOPE_CHARS * 3) / 4) }).exactOptional(),
   }),
   z.strictObject({ kind: z.literal("people") }),
+  z.strictObject({ kind: z.literal("chat"), alert: bytes(CHAT_ALERT_BYTES, CHAT_ALERT_BYTES) }),
 ]);
 
 /** Whether bytes begin as a PNG or a JPEG does: the one check of a report's screenshot (rule 114). */

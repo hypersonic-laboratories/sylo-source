@@ -80,6 +80,8 @@ pub enum Tag {
     /// A phone's notice keys sealed for its notification extension (`crate::notice_keys`), which never leave the phone; no spec defines it, as
     /// no other party reads it.
     NoticeKeys,
+    /// The key a phone's notification code opens alerts with, sealed to it (rule 382).
+    AlertKeys,
     /// A card's reference, which a purchase from the card store names in place of the card (rule 153).
     CardRef,
     /// HPKE `info` when a recording part's key is wrapped (rule 170).
@@ -196,6 +198,7 @@ impl Tag {
             Self::KeyReleaseRecipient => "sylo/v1/keyrelease-recipient",
             Self::DeviceVault => "sylo/v1/device-vault",
             Self::NoticeKeys => "sylo/v1/notice-keys",
+            Self::AlertKeys => "sylo/v1/alert-keys",
             Self::CardRef => "sylo/v1/card-ref",
             Self::PartKey => "sylo/v1/part-key",
             Self::Segment => "sylo/v1/segment",

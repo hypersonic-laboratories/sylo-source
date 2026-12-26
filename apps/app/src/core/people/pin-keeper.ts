@@ -22,6 +22,7 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { type Answered, type DevicesRoutes, devicesRoutes, readCoreRecord, type StoredRecord } from "../devices/backend.ts";
 import type { ProvenRequest, RecordContext } from "../devices/device.ts";
 import { appLog } from "../diagnostics/app-log.ts";
+import type { ContactNotes } from "./contact-talk.ts";
 import type { ContactsChat, ContactsClient, ListEntry } from "./contacts-client.ts";
 import type { FurthestPins, PinPlace } from "./furthest-pins.ts";
 import type { Mismatched } from "./mismatched.ts";
@@ -56,6 +57,8 @@ export type PinChecked =
       readonly epoch: number;
       /** The contact's identity key the pin holds: what its safety code is made of (the people spec, rule 33). */
       readonly identity?: Uint8Array;
+      /** The first id of the line it stands on: with the count of the contact's lock-outs there, what their chats go by (the chats spec, rule 21). */
+      readonly first?: Uint8Array;
       /** How many times the contact had locked a device out where the pin stands: each time gives them a new identity (rule 35.4). */
       readonly rotations?: number;
     }
@@ -82,7 +85,8 @@ export interface SignPinInput {
   readonly firstId?: Uint8Array;
 }
 
-export type PinSigned = { readonly ok: true; readonly pin: Uint8Array } | { readonly ok: false; readonly code: string };
+/** A pin signed, and the number of the statement the walk to it began at: the held pin's, 0 at first sight. */
+export type PinSigned = { readonly ok: true; readonly pin: Uint8Array; readonly from?: number } | { readonly ok: false; readonly code: string };
 
 /** This device's part in the pins: a full device's only (`AppDevice.pinsDevice`). */
 export interface PinsDevice {
@@ -95,6 +99,17 @@ export interface PinsDevice {
   pinPlace(contact: Uint8Array, pin: Uint8Array): PinPlace | undefined;
   /** Whether a walk of `contact`'s line may start from `pin`: what `signContactPin` refuses as `no_start` otherwise. */
   isPinStart(contact: Uint8Array, pin: Uint8Array): boolean;
+  /**
+   * The core's `verify_talk_card` (crypto objects spec, rule 376) of the talk card a contact was served with, on their line as served, from `pin`,
+   * which passes its check here, and against the card this device holds of them. A phone's or a computer's core of version 5 or above alone.
+   */
+  checkTalkCard?(input: {
+    readonly contact: Uint8Array;
+    readonly line: readonly Uint8Array[];
+    readonly pin: Uint8Array;
+    readonly card: Uint8Array;
+    readonly held: Uint8Array | undefined;
+  }): { readonly ok: true; readonly rotations: number; readonly n: number } | { readonly ok: false; readonly code: string };
   requestProof(request: ProvenRequest): Uint8Array;
   sealRecord(scope: string, ctx: RecordContext, plaintext: Uint8Array): Uint8Array | undefined;
   openRecord(scope: string, ctx: RecordContext, envelope: Uint8Array): Uint8Array | undefined;
@@ -116,6 +131,8 @@ export interface PinSource {
   blocked(): Promise<Answered<ReadonlySet<string>>>;
   /** The furthest pin this device met of each contact, the one note of it on this device: every walk goes on from there. */
   readonly furthest: Pick<FurthestPins, "from" | "signed">;
+  /** What is noted of a contact for their chats (./contact-talk.ts); left out where the build keeps no talk keys up. */
+  readonly notes?: Pick<ContactNotes, "pinned"> | undefined;
 }
 
 /**
@@ -128,6 +145,7 @@ export function pinSource(
   device: () => Promise<PinsDevice | undefined>,
   blocked: () => Promise<Answered<ReadonlySet<string>>>,
   furthest: PinSource["furthest"],
+  notes?: PinSource["notes"],
 ): PinSource {
   return {
     device,
@@ -136,6 +154,7 @@ export function pinSource(
     person: (account) => readOwnRecord(target, account),
     record: (account) => readCoreRecord(target, PIN_KIND, account),
     blocked,
+    notes,
   };
 }
 
@@ -592,6 +611,8 @@ export class PinKeeper {
       if (held === undefined) {
         return undefined;
       }
+      // whichever device signed it: where it stands is noted before it moves
+      await this.#source.notes?.pinned(device, record.account, checked);
       this.#reached(record.account, checked);
       const walk = this.#walkFor(device, record.account, checked, served, ahead);
       const signed = walk === undefined ? undefined : await this.#signAgain(device, held, contact, walk, tally);
@@ -685,7 +706,10 @@ export class PinKeeper {
     const signed = device.signContactPin({ contact, line: read.line, card: read.card, from: record.pin, ...at });
     if (signed.ok && isWorthKeeping(device, signed.pin, walk) && (await this.#source.furthest.signed(device, contact, signed.pin))) {
       const kept = await this.#keep(device, record, signed.pin);
-      tally.signed += kept === undefined ? 0 : 1;
+      if (kept !== undefined) {
+        tally.signed += 1;
+        await this.#source.notes?.pinned(device, record.account, device.checkContactPin(signed.pin), { from: signed.from ?? 0, line: read.line });
+      }
       return kept?.pin;
     }
     const code = signed.ok ? "not_served" : signed.code;

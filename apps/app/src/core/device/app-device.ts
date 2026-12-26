@@ -28,6 +28,8 @@ import type {
   Result,
   Rotation,
   SyloCrypto,
+  TalkCard,
+  TalkMade,
   TapeMap,
 } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
@@ -41,7 +43,7 @@ import type { KeySet } from "@sylo/protocol/keyrelease/binding";
 import { HandsRegistry } from "../browser/hands-registry.ts";
 import type { SealedViewDevice } from "../browser/sealed.ts";
 import { sealedViewDevice } from "../browser/sealed-device.ts";
-import { CACHE_SCOPE, cacheContext } from "../cache/device-sealer.ts";
+import { CACHE_SCOPE, CHATS_SCOPE, cacheContext } from "../cache/device-sealer.ts";
 import { type CallSigned, type CallsDevice, ENVELOPE_MS } from "../calls/device.ts";
 import { type BlobRead, partBlobContext, RECORDING_SCOPE } from "../calls/recording.ts";
 import { type AccountLabel, type AccountLabels, type ApprovalDevice, type ApprovalSigned, type ApprovalWords, approvalWords } from "../chat/approval.ts";
@@ -68,8 +70,9 @@ import {
 import type { PinPlace } from "../people/furthest-pins.ts";
 import type { LinksDevice } from "../people/link-context.ts";
 import { isOnLine, type LineChecked, type LineSigner, type OnLine, USE_PHONE } from "../people/own-line.ts";
-import { PEERS_CORE } from "../people/peers-core.ts";
+import { PEERS_CORE, TALK_CORE } from "../people/peers-core.ts";
 import type { PinChecked, PinSigned, PinsDevice, SignPinInput } from "../people/pin-keeper.ts";
+import type { EpochStand, TalkDevice, TalkMadeHere } from "../people/talk-keys.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { randomBytes } from "../platform/random.ts";
 import { type BackendTarget, BackendUnreachable, fetchChain, postHead, registerDevice } from "../recovery/backend.ts";
@@ -92,7 +95,9 @@ import { APP_FRONT, PeersReleases, readPeersTimes } from "./peers-release.ts";
 import { platformKeys } from "./platform-keys";
 import type { RemoteGrantDevice } from "./remote-grant.ts";
 import {
+  againName,
   copyRecord,
+  dropCopy,
   dropForDeletedAccount,
   dropForLeftServer,
   dropSuperseded,
@@ -102,7 +107,9 @@ import {
   keepsNext,
   keptStake,
   markStored,
+  mendVault,
   readKept,
+  rewriteVault,
   settleStored,
   vaultName,
 } from "./rotation-keep.ts";
@@ -467,6 +474,8 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   #superseded: boolean = false;
   /** Whether the core makes rotations (`#coreRotates`), once asked. */
   #rotates: boolean | undefined;
+  /** This device's part in the account's talk keys, once asked for: one object for this instance's life. */
+  #talk: TalkDevice | undefined;
   /** The id of the session intent this device signed last: what a sub-intent names as its `parent` (rule 67). */
   #lastSession: Uint8Array | undefined;
   /**
@@ -1652,20 +1661,34 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
         this.#kept = next;
         return;
       }
-      const vaultPk = kept.keys.publicKey(keyAlias(kept.tag, "vault"));
-      if (keepsNext(kept.keys, kept.tag) || vaultPk === undefined || !("sealVault" in held)) {
+      if (!("sealVault" in held)) {
         throw new DeviceUnavailable("this device's record can't be sealed again now", { code: "mark:unsealed" });
       }
-      const sealed = held.sealVault(vaultPk);
-      if (!sealed.ok) {
-        throw new DeviceUnavailable(`the crypto core refused to seal this device: ${sealed.code}`, { code: `mark:${sealed.code}` });
-      }
-      kept.keys.store(vaultName(kept.tag), sealed.vault);
+      await this.#sealAgain(kept.keys, kept.tag, held);
     }).catch((error: unknown) => {
       this.#markKept = undefined;
       throw error;
     });
     return this.#markKept;
+  }
+
+  /**
+   * Seals this platform device's kept record again and writes it over its vault, inside a turn. A copy an earlier write left beside the vault is seen to
+   * first, since writing again starts with the copy (`settleCopy`). Throws where that can't be now, with the record that opens as it was: while a
+   * rotation's new key is kept, once one took this device's place, or once the device was forgotten, which takes its vault key.
+   */
+  async #sealAgain(keys: PlatformKeys, tag: string, device: PlatformDevice): Promise<void> {
+    await settleCopy(this.#crypto, keys, tag);
+    // asked after that wait, and from here on everything is done in one go
+    const vaultPk = this.#superseded || keepsNext(keys, tag) ? undefined : keys.publicKey(keyAlias(tag, "vault"));
+    if (vaultPk === undefined) {
+      throw new DeviceUnavailable("this device's record can't be sealed again now", { code: "mark:unsealed" });
+    }
+    const sealed = device.sealVault(vaultPk);
+    if (!sealed.ok) {
+      throw new DeviceUnavailable(`the crypto core refused to seal this device: ${sealed.code}`, { code: `mark:${sealed.code}` });
+    }
+    rewriteVault(keys, tag, sealed.vault);
   }
 
   /**
@@ -1997,6 +2020,19 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   /** What `sealCache` sealed for `slot`, or undefined when it doesn't open. */
   openCache(slot: string, envelope: Uint8Array): Uint8Array | undefined {
     return this.openRecord(CACHE_SCOPE, cacheContext(encodeBase64url(this.id), slot), envelope);
+  }
+
+  /**
+   * `plaintext` sealed for `slot` of this phone's own store of chats (core/chats/chat-shelf.ts); undefined when the core refuses. `name` is the id the phone's
+   * device had when the store was begun: a lock-out made here gives the device another, and what waits to be sent must still open.
+   */
+  sealChats(name: string, slot: string, plaintext: Uint8Array): Uint8Array | undefined {
+    return this.#sealRecord(CHATS_SCOPE, cacheContext(name, slot), plaintext);
+  }
+
+  /** What `sealChats` sealed for `slot`, or undefined when it doesn't open. */
+  openChats(name: string, slot: string, envelope: Uint8Array): Uint8Array | undefined {
+    return this.openRecord(CHATS_SCOPE, cacheContext(name, slot), envelope);
   }
 
   /** Keeps `heads` in place of this device's: only inside a turn (`#inTurn`), which `adoptChain` and `#keepSigned` take. */
@@ -3004,6 +3040,102 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     return transfer.ok ? { ok: true, head: head.head, transfer: transfer.box, device, ...(head.line === undefined ? {} : { line: head.line }) } : transfer;
   }
 
+  /**
+   * This device's part in the account's own talk keys (crypto objects spec, change `talk`): undefined on a dev device, on a WebAssembly core and
+   * on a native one below version 5, which do nothing of it. The core's handles are closed as soon as the public keys are read: whoever seals or
+   * opens a chat opens the record it needs for as long as it needs it.
+   */
+  talkDevice(): TalkDevice | undefined {
+    const maker = this.#lineMaker();
+    if (maker === undefined || (this.#crypto.coreVersion ?? 0) < TALK_CORE) {
+      return undefined;
+    }
+    this.#talk ??= this.#talkPart(maker);
+    return this.#talk;
+  }
+
+  #talkPart(maker: PlatformDevice): TalkDevice {
+    const chain = (): BundleChain => this.#openedChain();
+    const answered = <T extends object>(run: () => Result<T>): ({ readonly ok: true } & T) | { readonly ok: false; readonly code: string } => {
+      const outcome = refusedOnThrow(run);
+      return outcome.ok ? outcome : { ok: false, code: outcome.code };
+    };
+    const handedOn = ({ id, envelope, card, keys, talk }: TalkMade): TalkMadeHere => {
+      talk.drop();
+      return { id, envelope, card, keys };
+    };
+    return {
+      account: () => this.account(),
+      ownsIdentity: () => !this.#identityMoved(),
+      rotationPending: () => this.rotationPending(),
+      adoptChain: (heads) => this.adoptChain(heads),
+      vault: () => {
+        const security = answered(() => chain().vaultSecurity());
+        if (security.ok) {
+          return security.security === 0 ? "none" : "ready";
+        }
+        return security.code === "vault_unsupported" ? "update" : "broken";
+      },
+      epoch: (scope) => this.#epochStand(scope),
+      headAddingVault: () => this.headAddingVault(),
+      headAddingEpoch: (scope) => this.headAddingEpoch(scope),
+      dropLapsedAt: (target) => this.dropLapsedAt(target),
+      checkCard: (card) => answered(() => chain().verifyOwnTalkCard(card)),
+      make: (n) =>
+        answered(() => {
+          const made = maker.makeTalk({ chain: chain(), n, now: this.#now() });
+          return made.ok ? { ok: true as const, ...handedOn(made) } : made;
+        }),
+      rotated: () =>
+        answered(() => {
+          const left = maker.rotatedTalk({ chain: chain(), now: this.#now() });
+          return left.ok ? { ok: true as const, made: left.made === null ? null : handedOn(left.made) } : left;
+        }),
+      rotatedStored: () => this.#talkStored(maker),
+      open: (record) =>
+        answered(() => {
+          const opened = maker.openTalk({ chain: chain(), ...record, seen: null });
+          if (!opened.ok) {
+            return opened;
+          }
+          opened.talk.drop();
+          return { ok: true as const, keys: opened.keys };
+        }),
+      requestProof: (request) => this.requestProof(request),
+    };
+  }
+
+  /** Whether the last head gives an epoch of `scope` to seal to now, and when its first one starts where none has yet (rules 24 and 371). */
+  #epochStand(scope: string): EpochStand {
+    const now = this.#now();
+    const current = this.#openedChain().currentEpoch(scope, now);
+    if (current.ok) {
+      return "current";
+    }
+    if (current.code === "unknown_kem") {
+      return "unknown_kem";
+    }
+    const starts = this.#openedChain()
+      .last()
+      .scopes.filter((entry) => entry.scope === scope)
+      .map((entry) => entry.from);
+    return starts.length === 0 ? "none" : { ahead: Math.min(...starts) - now };
+  }
+
+  /**
+   * The talk keys this device's lock-out left are stored (rule 383): the core lets go of them, and the device's kept record is sealed again
+   * without them, which a build before this one can then open. A record that isn't sealed again now still opens here with them in it, and is
+   * sealed at a later start: nothing waits on it. Never over a rotation's new key, nor once one took this device's place.
+   */
+  #talkStored(maker: PlatformDevice): Promise<void> {
+    return this.#inTurn(async () => {
+      maker.talkStored();
+      if (this.#kept.kind === "platform") {
+        await this.#sealAgain(this.#kept.keys, this.#kept.tag, maker);
+      }
+    }).catch(() => undefined);
+  }
+
   /** The platform device, where this device's core has the calls a line statement is made with (a native instance that knows `peers`). */
   #lineMaker(): PlatformDevice | undefined {
     const isNative = this.#kept.kind === "platform" && this.#holder.kind === "platform" && this.#coreRotates();
@@ -3282,6 +3414,14 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       signContactPin: (input) => this.signContactPin(input),
       pinPlace: (contact, pin) => this.#pinPlace(contact, pin),
       isPinStart: (contact, pin) => refusedOnThrow(() => this.#pinStart(contact, pin)).ok,
+      ...(this.#coreRotates() && (this.#crypto.coreVersion ?? 0) >= TALK_CORE
+        ? {
+            checkTalkCard: (input) => {
+              const checked = refusedOnThrow(() => this.#checkTalkCard(input));
+              return checked.ok ? { ok: true, rotations: checked.rotations, n: checked.n } : { ok: false, code: checked.code };
+            },
+          }
+        : {}),
       requestProof: (request) => this.requestProof({ ...request, account: this.account() }),
       sealRecord: (scope, ctx, plaintext) => this.#sealRecord(scope, ctx, plaintext),
       openRecord: (scope, ctx, envelope) => this.openRecord(scope, ctx, envelope),
@@ -3299,9 +3439,24 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
           line: checked.line,
           epoch: checked.epoch,
           identity: checked.identity,
+          first: checked.first,
           rotations: checked.rotations,
         }
       : { ok: false, code: checked.code };
+  }
+
+  /** A contact's talk card checked (rule 376) on their line as served, from `pin`, which must pass its own check against this device's chain. */
+  #checkTalkCard({ contact, line, pin, card, held }: Parameters<NonNullable<PinsDevice["checkTalkCard"]>>[0]): Result<TalkCard> {
+    const pinned = this.#openedChain().verifyContactPin({ pin });
+    if (!pinned.ok) {
+      return pinned;
+    }
+    const [first] = line;
+    if (first === undefined) {
+      return { ok: false, code: "stale_line" };
+    }
+    // the pin already fixes statement 0: a first id is for a contact with none (rule 350)
+    return this.#crypto.verifyTalkCard({ contact, first, line: line.slice(pinned.n), pin: pinned, firstId: null, held: held ?? null, card });
   }
 
   /**
@@ -3372,11 +3527,11 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       return { ok: false, code: "full_device_required" };
     }
     const signed = refusedOnThrow(() => this.#signContactPin(input));
-    return signed.ok ? { ok: true, pin: signed.pin } : { ok: false, code: signed.code };
+    return signed.ok ? { ok: true, pin: signed.pin, from: signed.from } : { ok: false, code: signed.code };
   }
 
-  #signContactPin(input: SignPinInput): Result<{ readonly pin: Uint8Array }> {
-    const start = input.from === undefined ? { ok: true as const, held: null } : this.#pinStart(input.contact, input.from);
+  #signContactPin(input: SignPinInput): Result<{ readonly pin: Uint8Array; readonly from: number }> {
+    const start = input.from === undefined ? { ok: true as const, held: null, from: 0 } : this.#pinStart(input.contact, input.from);
     if (!start.ok) {
       return start;
     }
@@ -3424,7 +3579,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       at: this.#now(),
     };
     const signed = this.#holder.background("contact-pin", members);
-    return signed.ok ? { ok: true, pin: signed.signed } : signed;
+    return signed.ok ? { ok: true, pin: signed.signed, from: start.from } : signed;
   }
 
   /**
@@ -3455,10 +3610,10 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
    * start (`no_start`): a removed device's, another device's from before the rotation, one forged under this device's name. The contact is then
    * left for the person to link again; nothing is pinned on the backend's word.
    */
-  #pinStart(contact: Uint8Array, pin: Uint8Array): Result<{ readonly held: Pinned }> {
+  #pinStart(contact: Uint8Array, pin: Uint8Array): Result<{ readonly held: Pinned; readonly from: number }> {
     const checked = this.#openedChain().verifyContactPin({ pin });
     if (checked.ok) {
-      return compareBytes(checked.contact, contact) === 0 ? { ok: true, held: checked } : { ok: false, code: "contact_mismatch" };
+      return compareBytes(checked.contact, contact) === 0 ? { ok: true, held: checked, from: checked.n } : { ok: false, code: "contact_mismatch" };
     }
     if (checked.code !== "stale_pin") {
       return { ok: false, code: NO_START };
@@ -3474,7 +3629,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     if (!(kid instanceof Uint8Array) || !this.#ownKids().some((own) => compareBytes(own, kid) === 0)) {
       return { ok: false, code: NO_START };
     }
-    return { ok: true, held: signed };
+    return { ok: true, held: signed, from: signed.n };
   }
 
   /** Where `pin` says it stands on `contact`'s line, as the core reads it: checked by nothing here, `#pinStart` and `checkContactPin` do that. */
@@ -4228,7 +4383,8 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       return { ok: false, code: onLine.here ? "line_missing" : USE_PHONE };
     }
     const chain = this.#openedChain();
-    const begun = refusedOnThrow(() => device.beginRotation({ chain, now: this.#now(), ...rotationAsk(plan, onLine) }));
+    const talk = plan.talk === true && this.talkDevice() !== undefined;
+    const begun = refusedOnThrow(() => device.beginRotation({ chain, now: this.#now(), ...rotationAsk(plan, onLine), talk }));
     if (!begun.ok) {
       return { ok: false, code: begun.code };
     }
@@ -5101,9 +5257,11 @@ function refuseWhileKept(keys: PlatformKeys, tag: string): void {
   }
 }
 
-/** Erases the vault a platform device opens from, unless its tag keeps a new root key. */
+/** Erases the vault a platform device opens from and the copy a stopped write left beside it, unless its tag keeps a new root key. */
 function eraseVault(keys: PlatformKeys, tag: string): void {
   refuseWhileKept(keys, tag);
+  // the copy first: one left alone by a stop between the two would bring the device back at the next open
+  keys.erase(againName(tag));
   keys.erase(vaultName(tag));
 }
 
@@ -5124,16 +5282,77 @@ async function keepVault(keys: PlatformKeys, made: MadeKeys, device: PlatformDev
 }
 
 /**
+ * The platform device a phone kept, as `openVaultOf` says. A vault sealed again whose write was stopped or refused left a copy beside it
+ * (`rewriteVault`): where the vault is damaged and the copy opens, that is the device, and the vault is mended from it. A mending that fails costs
+ * nothing: the copy stays, the device is still the answer, `copyOnly` says so, and the next open mends again. A vault that isn't damaged is never
+ * written over, whatever kept it from opening now: the copy may be from before a lock-out, with the old root key.
+ */
+async function openPlatform(crypto: SyloCrypto, keys: PlatformKeys, tag: string): Promise<OpenedPlatform> {
+  const vault = keys.load(vaultName(tag));
+  const opened = await openVaultOf(crypto, keys, tag, vault);
+  const copy = keys.load(againName(tag));
+  if (copy === undefined) {
+    return opened;
+  }
+  if ("device" in opened) {
+    // another instance may have written the vault in that wait, and been refused: the copy is then the one record that opens
+    const now = keys.load(vaultName(tag));
+    if (vault === undefined || now === undefined || compareBytes(now, vault) !== 0) {
+      return { ...opened, copyOnly: true };
+    }
+    dropCopy(keys, tag);
+    return opened;
+  }
+  if (!isDamaged(opened)) {
+    return opened;
+  }
+  const kept = await openVaultOf(crypto, keys, tag, copy);
+  if (!("device" in kept)) {
+    // the copy says what became of the device: one that only fails to open now isn't gone
+    return isDamaged(kept) ? opened : kept;
+  }
+  try {
+    mendVault(keys, tag, copy);
+    return kept;
+  } catch {
+    return { ...kept, copyOnly: true };
+  }
+}
+
+/**
+ * Sees to a copy an earlier write left beside the vault (`rewriteVault`), before the vault is written again. Throws where the copy may still be the only
+ * record that opens, or none opened and one may yet; where both are damaged nothing is lost by writing over them.
+ */
+async function settleCopy(crypto: SyloCrypto, keys: PlatformKeys, tag: string): Promise<void> {
+  if (keys.load(againName(tag)) === undefined) {
+    return;
+  }
+  const opened = await openPlatform(crypto, keys, tag);
+  if ("device" in opened) {
+    opened.device.drop();
+  }
+  if ("device" in opened ? opened.copyOnly === true : !isDamaged(opened)) {
+    throw new DeviceUnavailable("the vault isn't mended from its copy yet", { code: "mark:copy_only" });
+  }
+}
+
+/**
+ * `copyOnly`: the copy beside the vault may be the only record that opens. `failed`: `now` where the platform's key didn't answer, `content` where the
+ * core refused what the record holds.
+ */
+type OpenedPlatform = { readonly device: PlatformDevice; readonly copyOnly?: true } | { readonly gone: string } | { readonly failed: "now" | "content" };
+
+/** Whether a kept record isn't there or isn't whole, whatever the platform's keys say: nothing is lost where it is written over. */
+function isDamaged(opened: OpenedPlatform): boolean {
+  return "gone" in opened ? opened.gone === "vault" || opened.gone === "vault_read" : "failed" in opened && opened.failed === "content";
+}
+
+/**
  * The platform device a phone kept, from its vault, opened with the vault key's answer to the point the core asks about, and checked against
  * the keys the platform holds under its tag now. `gone` names what is gone or another (a restore to another phone, a key the platform dropped):
  * `vault`, `vault_key`, `vault_read`, `key:<role>`; `failed` when what the phone holds didn't open now.
  */
-async function openPlatform(
-  crypto: SyloCrypto,
-  keys: PlatformKeys,
-  tag: string,
-): Promise<{ readonly device: PlatformDevice } | { readonly gone: string } | { readonly failed: true }> {
-  const vault = keys.load(vaultName(tag));
+async function openVaultOf(crypto: SyloCrypto, keys: PlatformKeys, tag: string, vault: Uint8Array | undefined): Promise<OpenedPlatform> {
   const vaultPk = keys.publicKey(keyAlias(tag, "vault"));
   if (vault === undefined || vaultPk === undefined) {
     return { gone: vault === undefined ? "vault" : "vault_key" };
@@ -5151,11 +5370,11 @@ async function openPlatform(
     shared = await keys.agree(keyAlias(tag, "vault"), asked.point);
   } catch {
     asked.request.drop();
-    return { failed: true };
+    return { failed: "now" };
   }
   const opened = crypto.openVault({ request: asked.request, vault, shared });
   if (!opened.ok) {
-    return { failed: true };
+    return { failed: opened.code === "open_failed" || opened.code === "invalid_object" ? "content" : "now" };
   }
   const lost = opened.device.info().keys.find((key) => {
     const now = keys.publicKey(keyAlias(tag, key.role));

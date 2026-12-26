@@ -4,11 +4,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use p256::elliptic_curve::PrimeField as _;
-use p256::elliptic_curve::point::AffineCoordinates as _;
-use p256::elliptic_curve::sec1::{FromSec1Point as _, ToSec1Point as _};
-use p256::{AffinePoint, ProjectivePoint, Scalar};
-
 use crate::cbor::{self, Map, Value};
 use crate::chain::{Chain, Verifier};
 use crate::error::Code;
@@ -18,34 +13,12 @@ use crate::object::Role;
 use crate::platform::{PlatformDevice, PlatformKey};
 use crate::random::Random;
 use crate::root::EpochPlan;
-use crate::test_support::{Counter, T0};
+use crate::test_support::{Counter, ExtensionKey, T0};
 use crate::vault;
 
 const HOUR: u64 = 3_600_000;
 const MINUTE: u64 = 60_000;
 const NID: &str = "AAECAwQFBgcICQoLDA0ODw";
-
-/// A P-256 key standing in for the one the extension's group holds in the Secure Enclave.
-struct ExtensionKey(Scalar);
-
-impl ExtensionKey {
-    fn new(random: &mut dyn Random) -> Self {
-        let mut bytes = [0u8; 32];
-        random.fill(&mut bytes).unwrap();
-        Self(Option::<Scalar>::from(Scalar::from_repr(bytes.into())).unwrap())
-    }
-
-    #[expect(clippy::arithmetic_side_effects, reason = "P-256's group law is modular")]
-    fn public(&self) -> Vec<u8> {
-        (ProjectivePoint::GENERATOR * self.0).to_affine().to_sec1_point(false).as_bytes().to_vec()
-    }
-
-    #[expect(clippy::arithmetic_side_effects, reason = "P-256's group law is modular")]
-    fn agree(&self, point: &[u8]) -> Vec<u8> {
-        let point = AffinePoint::from_sec1_bytes(point).unwrap();
-        (ProjectivePoint::from(point) * self.0).to_affine().x().to_vec()
-    }
-}
 
 fn keys(random: &mut dyn Random) -> Vec<PlatformKey> {
     [Role::Background, Role::Biometric, Role::Passcode]

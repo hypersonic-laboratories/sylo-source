@@ -228,6 +228,27 @@ export class ScriptedPerson {
     }
   }
 
+  /** After a lock-out no pin of before counts, so the phone that is left checks each contact again and signs each again (rule 35, step 6). */
+  async pinsAgain(): Promise<void> {
+    for (const [account, contact] of Object.entries(this.#state.contacts)) {
+      const pinned = this.#device.pinned(decodeBase64url(contact.pin) ?? new Uint8Array());
+      if (!pinned.ok) {
+        throw new PeopleError(`${this.user}'s pin of a contact can't be read: ${pinned.code}`);
+      }
+      if (!pinned.counts) {
+        const served = await this.#backend.person(account);
+        if (!served.ok) {
+          throw new PeopleError(`couldn't read a contact's record: ${said(served)}`);
+        }
+        const again = this.#device.signPin(decodeBase64url(account) ?? new Uint8Array(), served.value, pinned.first, this.#now());
+        if (!again.ok) {
+          throw new PeopleError(`a contact can't be pinned again: ${again.code}`);
+        }
+        this.#withContact(account, { ...contact, pin: encodeBase64url(again.pin) });
+      }
+    }
+  }
+
   /** A contact by name or the start of their account id, who must be a dev user of this computer's. */
   testContact(who: string): { readonly account: string; readonly name: string } {
     const [account, contact] = this.#find(who);

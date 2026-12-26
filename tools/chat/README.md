@@ -214,7 +214,9 @@ links, labels, updates its card, removes, blocks, answers "Not them", stops all 
 that a second dev user can check a removal left it seeing exactly what it saw before. On staging and dev it also sends, reads, answers and
 takes back requests and questions through each one's own Sylo, mutes and reports, and `requests-run` tries the whole path between two dev users.
 There the steps run as `bench-…` and `dev-…` users alone. `pnpm chat people --help` lists them;
-the maintainers' run sheet for two accounts, which says what a run needs on staging, is `people-harness.md` in `docs/ops`.
+the maintainers' run sheet for two accounts, which says what a run needs on staging, is `people-harness.md` in `docs/ops`. `chats-run` puts
+each of two dev users on a scripted phone and runs a chat between them, a lock-out and a block among its steps; its run sheet, with the local stack it
+runs on (`pnpm dev:chats-stack`), is `chats-run.md` in `docs/ops`.
 
 ## Files
 

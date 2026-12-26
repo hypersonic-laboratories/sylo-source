@@ -650,11 +650,11 @@ describe("what SessionBridge does with it", () => {
 
   it("settles the bar's snapshot and wipes the cache at a launch only as the wipes say", () => {
     expect(bridge).toContain("if (isSettled) shell.adopt(shellOwnerOf(kept.credential));");
-    expect(bridge).toContain("if (signedOut) wipes.signedOut();");
+    expect(bridge).toContain("if (signedOut) wipes.signedOut(isUnsure);");
     // and nowhere else at a launch
     expect(bridge.match(/shell\.adopt\(shellOwnerOf\(kept\.credential\)\)/g)).toHaveLength(1);
     expect(bridge.match(/if \(signedOut[^)]*\) /g)).toHaveLength(1);
-    expect(bridge).toContain("wipeCache: () => closeCache({ wipe: true }),");
+    expect(bridge).toContain("wipeCache: (isUnsure) => closeCache({ wipe: true, isUnsure }),");
     // and the app's log, which every environment's build on the phone writes to, is cleared with them
     const made = bridge.slice(bridge.indexOf("heldWipes({"), bridge.indexOf("// a sign-in that named no device"));
     expect(made).toContain("wipeNoticeKeys,");

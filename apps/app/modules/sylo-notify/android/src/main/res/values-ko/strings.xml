@@ -12,6 +12,7 @@
   <string name="sylo_alert_people">누군가 무언가를 보냈어요</string>
   <string name="sylo_alert_ask">누군가 질문을 보냈어요</string>
   <string name="sylo_alert_group">그룹에 새 소식이 있어요</string>
+  <string name="sylo_alert_chat">새 메시지가 왔어요</string>
   <string name="sylo_alert_card_from">%1$s: 확인이 필요해요</string>
   <string name="sylo_alert_channel">내 사일로의 메시지</string>
 </resources>

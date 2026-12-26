@@ -3,17 +3,22 @@
 // second phone of the deleted account joined with the recovery words, against a backend of several people (core/device/test-accounts.ts).
 import { type InstanceOptions, SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
-import { encodeBase64url } from "@sylo/protocol/base64url";
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionRefusals } from "../auth/refusals.ts";
 import { SessionTokenSource } from "../auth/session-tokens.ts";
 import { enrollOrSignInAgain } from "../auth/sign-in-again.ts";
 import { SignInClient } from "../auth/sign-in-client.ts";
+import { openKeptChats } from "../chats/chat-shelf.ts";
+import type { KeptChats } from "../chats/kept-chats.ts";
+import { plainDevice } from "../chats/test-store.ts";
+import { AppDevice } from "../device/app-device.ts";
 import type { KeyPurpose } from "../device/key-store.ts";
 import { shelved } from "../device/shelf.ts";
 import { type AccountsBackend, accountsBackend, DELETION_WAIT_MS } from "../device/test-accounts.ts";
 import { fakeKeys } from "../device/test-keys.ts";
 import { thisDevice } from "../device/this-device.ts";
+import { notePin } from "../people/pin-history.ts";
 import { type DeviceStore, memoryStore } from "../platform/device-store.ts";
 import { asOnPhone, withWebCrypto } from "../platform/test-hermes.ts";
 import { platformKitStore } from "../recovery/kit-store.ts";
@@ -32,6 +37,7 @@ vi.mock("../errors/reporting.ts", () => ({ reportError: () => undefined }));
 // As Metro builds the app for a phone: the native seams, not the web build's.
 vi.mock("../device/crypto", () => import("../device/crypto.native.ts"));
 vi.mock("../device/platform-keys", () => import("../device/platform-keys.native.ts"));
+vi.mock("../cache/private-folder", () => import("../cache/private-folder.native.ts"));
 vi.mock("@sylo/crypto-mobile", () => ({
   createSyloCrypto: (options: InstanceOptions): SyloCrypto => withWebCrypto(() => SyloCrypto.instantiate(phone.module ?? {}, options)),
 }));
@@ -71,6 +77,7 @@ function keyModule(checking: { allow: boolean } = { allow: true }) {
     },
     agree: (alias: string, point: Uint8Array) => keys.agree(alias, point),
     remove: (alias: string) => keys.remove(alias),
+    privateFolder: (name: string) => `/private/${name}`,
     store: (name: string, bytes: Uint8Array) => keys.store(name, bytes),
     load: (name: string) => keys.load(name) ?? null,
     erase: (name: string) => keys.erase(name),
@@ -91,7 +98,7 @@ function launch(store: DeviceStore, server: AccountsBackend, kit?: ReturnType<ty
   asOnPhone();
   vi.stubGlobal("fetch", server.fetch);
   const refusals = new SessionRefusals();
-  const device = thisDevice(store, "staging", ORIGIN, { fetch: refusals.watching(), ...(kit === undefined ? {} : { kit }) });
+  const device = thisDevice(store, "staging", ORIGIN, { fetch: refusals.watching(), talkKeys: true, ...(kit === undefined ? {} : { kit }) });
   const client = new SignInClient(ORIGIN, refusals.watching(server.fetch));
   const enroll = enrollOrSignInAgain(device.enroll, { store, identity: () => device.identity(), signInAgain: () => undefined });
   const signIn = async (email: string) => {
@@ -114,6 +121,36 @@ function launch(store: DeviceStore, server: AccountsBackend, kit?: ReturnType<ty
     };
   };
   return { device, signIn, refusals };
+}
+
+/** Notes of a contact the account `me` has: where their pin stood, as a build that keeps talk keys notes it, and one a link leaves. */
+async function noteContacts(store: DeviceStore, me: string): Promise<void> {
+  await notePin(store, me, "contact", { first: Uint8Array.of(1), n: 0, line: Uint8Array.of(1) });
+  await store.set(`sylo.people.notices.${me}`, "[]");
+}
+
+/** Which of them, and of the list that finds them, are kept for `me`. */
+async function notesOf(store: DeviceStore, me: string): Promise<string[]> {
+  const names = [`pins.${me}.contact`, `noted.${me}`, `notices.${me}`];
+  const kept = await Promise.all(names.map((name) => store.get(`sylo.people.${name}`)));
+  return ["pins", "noted", "notices"].filter((_, index) => kept[index] !== undefined);
+}
+
+const CHAT = "d.a-chat-with-sam";
+const WAITING = [{ id: new Uint8Array(16), words: "See you on Friday", at: NOW }];
+
+/** Whether anything of `me`'s chats lies on this phone. */
+function keepsChatsOf(me: string): boolean {
+  return (openKeptChats(plainDevice(decodeBase64url(me) ?? new Uint8Array(), new Uint8Array(16)))?.waitingChats().length ?? 0) > 0;
+}
+
+/** Chats of the account `me` on this phone, with something in one that waits to be sent. */
+function keepChats(me: string): KeptChats {
+  const store = openKeptChats(plainDevice(decodeBase64url(me) ?? new Uint8Array(), new Uint8Array(16)));
+  if (store?.keepWaiting(CHAT, WAITING) !== true) {
+    throw new Error("this phone keeps no chats");
+  }
+  return store;
 }
 
 async function accountOn(app: { readonly device: { account(): Promise<Uint8Array | undefined> } }): Promise<string> {
@@ -181,6 +218,9 @@ describe("deleting an account from a phone", () => {
     const aAccount = await accountOn(app);
     const aTag = JSON.parse((await store.get("sylo.device")) ?? "{}").platform as string;
     expect((await shelved(store)).map((entry) => entry.account)).toEqual([bAccount]);
+    await noteContacts(store, aAccount);
+    await noteContacts(store, bAccount);
+    const chats = keepChats(aAccount);
 
     expect(await a.deletion.ask()).toEqual({ ok: true });
     // A session that ends before the wait does erases nothing: it ended some other way, and there is no deletion to tell of.
@@ -188,6 +228,8 @@ describe("deleting an account from a phone", () => {
     await a.deletion.refresh();
     expect(a.signedOut).not.toHaveBeenCalled();
     expect(await store.get("sylo.device")).toBeDefined();
+    expect(await notesOf(store, aAccount)).toEqual(["pins", "noted", "notices"]);
+    expect(chats.waiting(CHAT)).toEqual(WAITING);
     expect(await takeDeletedNotice(store)).toBe(false);
 
     vi.setSystemTime(NOW + DELETION_WAIT_MS);
@@ -202,6 +244,11 @@ describe("deleting an account from a phone", () => {
     expect(await store.get("sylo.device")).toBeUndefined();
     expect(keys.keys.publicKey(`sylo.${aTag}.background`)).toBeUndefined();
     expect(keys.keys.load(`sylo.vault.${aTag}`)).toBeUndefined();
+    // and nothing here says whom A knew: an iPhone's Keychain outlives the app
+    expect(await notesOf(store, aAccount)).toEqual([]);
+    expect(chats.isOpen).toBe(false);
+    expect(keepsChatsOf(aAccount)).toBe(false);
+    expect(await notesOf(store, bAccount)).toEqual(["pins", "noted", "notices"]);
     // B's device is where it was, the index names it alone, and B's sign-in takes it up with no words.
     expect((await shelved(store)).map((entry) => entry.account)).toEqual([bAccount]);
     const bAgain = await app.signIn("b@example.com");
@@ -436,6 +483,40 @@ describe("deleting an account from a phone", () => {
     await session.devices()?.erase(account);
     expect(kitStore.items.get(account)).toBe(shown?.words.join(" "));
     expect(kitStore.calls.some((call) => call.startsWith("forget:"))).toBe(false);
+  });
+
+  it("a phone that was removed or locked out keeps none of the account's chats once it erases its keys, and keeps them while it can't", async () => {
+    const store = memoryStore();
+    phone.native = keyModule();
+    const app = launch(store, backend());
+    const session = await app.signIn("a@example.com");
+    expect(await session.standing()).toBe("on");
+    const account = await accountOn(app);
+    const chats = keepChats(account);
+    // an erase that is refused leaves the device, and what it keeps, as they are
+    const kept = await store.get("sylo.device");
+    const refused = vi.spyOn(AppDevice.prototype, "forget").mockRejectedValueOnce(new Error("rotation_kept"));
+    await expect(session.devices()?.erase(account)).rejects.toThrow("rotation_kept");
+    refused.mockRestore();
+    expect(await store.get("sylo.device")).toBe(kept);
+    expect(chats.waiting(CHAT)).toEqual(WAITING);
+    await session.devices()?.erase(account);
+    expect(await store.get("sylo.device")).toBeUndefined();
+    expect(chats.isOpen).toBe(false);
+    expect(keepsChatsOf(account)).toBe(false);
+  });
+
+  it("a removed phone that erases its keys keeps nothing its chats with contacts went by", async () => {
+    const store = memoryStore();
+    phone.native = keyModule();
+    const app = launch(store, backend());
+    const session = await app.signIn("a@example.com");
+    expect(await session.standing()).toBe("on");
+    const account = await accountOn(app);
+    await noteContacts(store, account);
+    await session.devices()?.erase(account);
+    expect(await store.get("sylo.device")).toBeUndefined();
+    expect(await notesOf(store, account)).toEqual(["notices"]);
   });
 
   it("once purged, is told by the first of the app's calls the backend refuses, and lands there without waiting for its timer", async () => {

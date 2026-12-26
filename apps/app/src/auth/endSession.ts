@@ -48,7 +48,7 @@ import { forgetTabPreload } from "../nav/tab-preload";
 
 import { forgetServerProfile } from "./profile";
 
-export async function endSession({ navigate = true }: { remote?: boolean; navigate?: boolean } = {}) {
+export async function endSession({ navigate = true, again = false }: { remote?: boolean; navigate?: boolean; again?: boolean } = {}) {
   // an iPhone's notice keys go first, whichever way the session ends (Log out, the account deleted, the keys erased once another device
   // removed this one): the notification extension opens nothing of this account's from now on, even where no keeper is left to wipe them, as
   // when the account is gone and the backend no longer says the device is its (core/notifications/notice-keys.ts; never throws, nothing on the
@@ -57,7 +57,8 @@ export async function endSession({ navigate = true }: { remote?: boolean; naviga
   // every way out of a session, on the web: this computer's device on the key page is retired first, while the login that frames it still stands
   // (it wipes at once and sends the retire on; 3 s at most, never throws, nothing where there is no key page: features/web-device)
   await retireKeyPage();
-  useSession.getState().signOut();
+  // `again`: the session was over already and the person is only sent back to sign in, so what waits to be sent to their contacts stays (core/chats)
+  useSession.getState().signOut({ again });
   // the next sign-in is told again whether it is a guest's (core/guest.ts); until its welcome it is not
   setGuest(false);
   // whoever opens the app next starts at its entry, not where this person was (nav/resume-place.ts)

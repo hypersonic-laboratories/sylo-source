@@ -34,6 +34,8 @@ export interface ListedRedemption {
 export interface ServedPerson {
   readonly line: readonly Uint8Array[];
   readonly card: Uint8Array | undefined;
+  /** The newest talk card, where the read gives one (`get_person`; backend API spec, rule 237). */
+  readonly talk?: Uint8Array | undefined;
 }
 
 /** A look's answer (rule 229): the inviter, the invite card's box, when it runs out, `used` when this account used it, and the inviter's record. */

@@ -6,6 +6,7 @@ import type { ContactCard, ContactPhoto } from "@sylo/crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { DeviceStore } from "../platform/device-store.ts";
 import type { PeopleAnswer } from "./backend.ts";
+import type { ContactNotes } from "./contact-talk.ts";
 import type { FurthestPins } from "./furthest-pins.ts";
 import type { JoinedLinks } from "./joined-links.ts";
 import type { RecordRoutes } from "./link-records.ts";
@@ -121,6 +122,8 @@ export interface LinksContext {
   readonly joined: Pick<JoinedLinks, "of" | "keep" | "drop">;
   /** Where this device keeps its contacts' photo boxes (./photo-boxes.ts); undefined where the build shows no photos. */
   readonly photos?: PhotoPlace;
+  /** What is noted of a contact for their chats (./contact-talk.ts); left out where the build keeps no talk keys up. */
+  readonly notes?: ContactNotes;
   /** This build's link host; undefined where the build makes no invite link. */
   readonly linkHost: string | undefined;
   /** The id of this account's own line statement 0, as this device remembers it (./own-line.ts); undefined with no line yet. */

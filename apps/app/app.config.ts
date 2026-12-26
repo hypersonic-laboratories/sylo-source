@@ -108,6 +108,7 @@ export const ALERT_WORDS = {
   people: { en: "Someone sent you something", es: "Alguien te envió algo", ko: "누군가 무언가를 보냈어요" },
   ask: { en: "Someone asked you something", es: "Alguien te preguntó algo", ko: "누군가 질문을 보냈어요" },
   group: { en: "New in a group", es: "Novedades en un grupo", ko: "그룹에 새 소식이 있어요" },
+  chat: { en: "New message", es: "Mensaje nuevo", ko: "새 메시지가 왔어요" },
 } as const satisfies Record<string, Record<(typeof ALERT_LANGUAGES)[number], string>>;
 
 /**

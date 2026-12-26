@@ -22,6 +22,7 @@ import type { Endpoints } from "@/core/config/endpoints";
 import type { ConnectCore } from "@/core/connect/connect-core";
 import type { DeletionCore } from "@/core/deletion/deletion-core";
 import type { TakeInSource } from "@/core/desktop/home-commands";
+import type { TalkSource } from "@/core/device/this-device";
 import type { DevicesCore } from "@/core/devices/devices-core";
 import type { ExportSource } from "@/core/export/export-core";
 import type { FeedbackSender } from "@/core/feedback/feedback";
@@ -137,6 +138,11 @@ export type SessionState = {
    */
   links: People | undefined;
   /**
+   * The account's own talk keys on this phone (core/people/talk-keeper.ts), which its chats with people go by, behind `RELEASE.chats`: while chats are
+   * closed no screen is given them, so nothing is said of them.
+   */
+  talk: TalkSource | undefined;
+  /**
    * The requests and questions between the person and their contacts, as their cards (features/people/requests), once the chat is up and where the build keeps
    * contacts; none in a companion. On a connection that doesn't speak them there are no cards.
    */
@@ -159,7 +165,7 @@ export type SessionState = {
   /** This device has been on an account before (it keeps that it was, through sign-outs), so sign-in says welcome back. Nothing says whose. */
   returning: boolean;
   signIn: (credential: Credential) => void;
-  signOut: () => void;
+  signOut: (how?: { readonly again?: boolean }) => void;
   /** A name and character given here: kept on this device until your Sylo shows it took them. */
   meet: (profile: Profile) => void;
 };
@@ -202,6 +208,7 @@ export const useSession = create<SessionState>()(() => ({
   feedback: undefined,
   people: undefined,
   links: undefined,
+  talk: undefined,
   requests: undefined,
   sealedView: undefined,
   pairing: undefined,

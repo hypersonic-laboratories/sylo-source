@@ -264,7 +264,7 @@ async function checkRedemption(ctx: LinksContext, device: LinksDevice, invite: L
     invite: parts.invite,
     key: key.key,
     ...(card === undefined ? {} : { card }),
-    person: { line: person.line, card: person.card },
+    person: { line: person.line, card: person.card, talk: person.talk },
     firstId: first,
   };
 }

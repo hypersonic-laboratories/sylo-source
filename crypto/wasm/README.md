@@ -5,6 +5,12 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **A chat's alert on a phone** (crypto objects spec, change `talk`, rules 374 and 382). On a native instance alone: `Talk.sealAlertKeys({ chain,
+  newest, alertPk, people })`, the one way the alert secret leaves the core, sealed to the key the phone keeps for its notification code; and
+  `requestAlert(sealed)` and `openAlert({ request, sealed, shared, alert, now })`, which open that item and an alert in one step and give a
+  `ChatAlert`. They are for phones alone: the desktop app refuses the three to its page. The new types are `AlertPerson`, `ChatAlert` and
+  `AlertRequest`. No caller has to change and the core's version stays 5. The module has
+  none of it: it grew by 0.4 KiB raw (0.2 KiB compressed), a tag's name and a word in a refusal, to 1645.7 KiB and 591.2 KiB, within its budgets.
 - **Chats between two people** (crypto objects spec, change `talk`, rules 374 and 377 to 383). The core's version is 5. New on `SyloCrypto`, none
   taking a key, in the module too: `directChat(a, b)` and `chatRun({ chat, before, seq, hash })`, a chat's name and its running hash;
   `verifyChatEntries({ chat, entries, from, first })`, the check of a chat's log, whose `ChatLog` a caller keeps and gives back as `from`. `first` has
@@ -633,9 +639,9 @@ passes in or gets back (a secret it imports, a plaintext, a dev device's file) a
 
 `pnpm build:wasm` builds both `.wasm` files into `dist/wasm/` (they aren't committed), once the crate gates have passed in the same checkout
 (the root [`README.md`](../../README.md#set-up)); the Rust job in CI builds them after the crate gates.
-`sylo_crypto_vectors.wasm` is the test build, with the core's vector dispatcher and the test-only inputs, and the two calls that make a
-line statement (`firstLineMembers` and `signLineStatement`), which the release module leaves out. It isn't among the package's
-exports: the vector tests load it from `dist/wasm/` by path. `instantiate` refuses it unless the caller passes `allowTestInputs: true`, which
+`sylo_crypto_vectors.wasm` is the test build, with the core's vector dispatcher and the test-only inputs, and with the calls only a full
+device makes (a rotation, a line's statements, a card, talk keys), which the release module leaves out: the app's own tests run a phone's part
+on them. It isn't among the package's exports: the vector tests load it from `dist/wasm/` by path. `instantiate` refuses it unless the caller passes `allowTestInputs: true`, which
 only tests and the tools that stand in for a phone do, and always for `production`; `testInputs` says which build an instance is.
 
 ## Results and errors

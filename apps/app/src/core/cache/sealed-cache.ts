@@ -51,6 +51,9 @@ type Entry = { readonly key: number; readonly bytes: number; readonly at: number
 type Index = { readonly next: number; readonly slots: Readonly<Record<string, Entry>> };
 const EMPTY_INDEX: Index = { next: 1, slots: {} };
 
+/** Who the envelopes on a shelf are sealed for, as its cache wrote it; none on one that holds nothing. */
+export const ownerOn = (shelf: CacheShelf): string | undefined => shelf.getText(OWNER_KEY);
+
 export function isSlotName(slot: string): boolean {
   return SLOT.test(slot);
 }
@@ -116,18 +119,33 @@ export class SealedCache {
       this.drop(slot);
       return false;
     }
-    const was = this.#index.slots[slot];
-    const key = was?.key ?? this.#index.next;
+    const before = this.#index;
+    const was = before.slots[slot];
+    const key = was?.key ?? before.next;
     if (!this.#put(shelfKey(key), envelope)) {
       return false;
     }
     this.#index = {
-      next: was === undefined ? this.#index.next + 1 : this.#index.next,
-      slots: { ...this.#index.slots, [slot]: { key, bytes: envelope.byteLength, at: this.#now() } },
+      next: was === undefined ? before.next + 1 : before.next,
+      slots: { ...before.slots, [slot]: { key, bytes: envelope.byteLength, at: this.#now() } },
     };
+    // where nothing is ever let go, an index that names the slot already says all it has to
+    if (was !== undefined && this.#limits.total === Number.POSITIVE_INFINITY) {
+      return true;
+    }
     this.#evict(slot);
-    this.#writeIndex();
+    if (!this.#writeIndex() && was === undefined) {
+      // a slot the index on the shelf doesn't name is gone at the next launch: it was never kept
+      this.#remove(shelfKey(key));
+      this.#index = before;
+      return false;
+    }
     return true;
+  }
+
+  /** The slots with something kept that go by `kind`, or by it and more after a colon. */
+  slotsOf(kind: string): readonly string[] {
+    return Object.keys(this.#index.slots).filter((slot) => slot === kind || slot.startsWith(`${kind}:`));
   }
 
   drop(slot: string): void {
@@ -210,11 +228,9 @@ export class SealedCache {
     return index;
   }
 
-  #writeIndex(): void {
+  #writeIndex(): boolean {
     const envelope = this.#seal(INDEX_SLOT, this.#index);
-    if (envelope !== undefined) {
-      this.#put(INDEX_KEY, envelope);
-    }
+    return envelope !== undefined && this.#put(INDEX_KEY, envelope);
   }
 
   /** A shelf that refuses a write (full storage) keeps what it had: the cache never throws into the app. */

@@ -1,8 +1,11 @@
 // The app's own key-value shelves (MMKV on a phone, IndexedDB on the web and in the desktop window: ./idb-shelf.ts), apart from its settings: where
-// the sealed cache (./cache.ts) and the vault's sealed copy of its records (core/vault/vault-copy.ts) lie. Only sealed envelopes are ever put on one.
+// the sealed cache (./cache.ts) and the vault's sealed copy of its records (core/vault/vault-copy.ts) lie. Only sealed envelopes are ever put on one,
+// but for the one word that a wipe of the chats is owed (core/chats/chat-shelf.ts).
 import { createMMKV, type MMKV } from "react-native-mmkv";
 
 import { type AtRest, type IdbFactory, type IdbShelf, loadIdbShelf, pageIdb, wipeIdbShelf } from "./idb-shelf.ts";
+// biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes private-folder.native.ts on phones and private-folder.ts on the web.
+import { privateFolder } from "./private-folder";
 import type { CacheShelf } from "./sealed-cache.ts";
 
 /** The shelf the vault's copy of its records lies on, apart from the cache's. */
@@ -54,26 +57,46 @@ export function shelfNamed(id: string): CacheShelf | undefined {
     return shelves.get(id) ?? undefined;
   }
   if (!shelves.has(id)) {
-    try {
-      const kv: MMKV = createMMKV({ id });
-      shelves.set(id, {
-        getBytes: (key) => {
-          const buffer = kv.getBuffer(key);
-          return buffer === undefined ? undefined : new Uint8Array(buffer);
-        },
-        setBytes: (key, value) => kv.set(key, value.slice().buffer),
-        getText: (key) => kv.getString(key),
-        setText: (key, value) => kv.set(key, value),
-        remove: (key) => {
-          kv.remove(key);
-        },
-        clear: () => kv.clearAll(),
-      });
-    } catch {
-      shelves.set(id, null);
-    }
+    shelves.set(id, mmkvShelf(id) ?? null);
   }
   return shelves.get(id) ?? undefined;
+}
+
+/**
+ * The phone's shelf `id` in a folder that no backup of the phone holds, for what must never leave it even sealed. None on the web and on the desktop, and none
+ * in a phone build from before that folder: it is never made anywhere else instead.
+ */
+export function privateShelfNamed(id: string): CacheShelf | undefined {
+  if (isWeb()) {
+    return;
+  }
+  if (!shelves.get(id)) {
+    const path = privateFolder(id);
+    shelves.set(id, path === undefined ? null : (mmkvShelf(id, path) ?? null));
+  }
+  return shelves.get(id) ?? undefined;
+}
+
+/** An MMKV store as a shelf: in its own folder, or in MMKV's, which a phone's backups take in. */
+function mmkvShelf(id: string, path?: string): CacheShelf | undefined {
+  try {
+    const kv: MMKV = createMMKV(path === undefined ? { id } : { id, path });
+    return {
+      getBytes: (key) => {
+        const buffer = kv.getBuffer(key);
+        return buffer === undefined ? undefined : new Uint8Array(buffer);
+      },
+      setBytes: (key, value) => kv.set(key, value.slice().buffer),
+      getText: (key) => kv.getString(key),
+      setText: (key, value) => kv.set(key, value),
+      remove: (key) => {
+        kv.remove(key);
+      },
+      clear: () => kv.clearAll(),
+    };
+  } catch {
+    return;
+  }
 }
 
 /**

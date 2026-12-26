@@ -30,6 +30,11 @@ export interface RotationPlan {
    * objects spec, rule 357). Left out or empty, the rotation is made as on an account with no line.
    */
   readonly line?: OnLine;
+  /**
+   * The account has a talk card and this build keeps its talk keys up: the rotation makes the next ones too, kept with the new root key until they
+   * are stored (rule 383). They hold up nothing: a rotation that can't make them is made without.
+   */
+  readonly talk?: true;
 }
 
 /**

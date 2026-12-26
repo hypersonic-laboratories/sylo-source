@@ -20,6 +20,7 @@ use p256::elliptic_curve::{Field as _, PrimeField as _};
 use p256::{AffinePoint, FieldBytes, ProjectivePoint, Scalar};
 use zeroize::Zeroizing;
 
+use crate::alert_keys;
 use crate::cbor::{self, Map, Value};
 use crate::error::{Code, Result};
 use crate::es256::{self, PUBLIC_LEN};
@@ -28,17 +29,20 @@ use crate::random::Random;
 use crate::secret::Secret;
 
 /// What one kind of sealed storage is told apart by: the tag its key-encryption key is derived under and the `type` it is written with, so
-/// bytes sealed as one kind never open as another, even to the same key.
+/// bytes sealed as one kind never open as another, even to the same key. `limit` is the most bytes it has, sealed.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Sealing {
     tag: Tag,
     kind: &'static str,
+    limit: usize,
 }
 
 /// A device's vault: what it keeps between launches, sealed to its vault key.
-const VAULT: Sealing = Sealing { tag: Tag::DeviceVault, kind: "device-vault" };
+const VAULT: Sealing = Sealing { tag: Tag::DeviceVault, kind: "device-vault", limit: VAULT_LIMIT };
 /// A phone's notice keys (`crate::notice_keys`), sealed to the key its notification extension holds.
-pub(crate) const NOTICE: Sealing = Sealing { tag: Tag::NoticeKeys, kind: "notice-vault" };
+pub(crate) const NOTICE: Sealing = Sealing { tag: Tag::NoticeKeys, kind: "notice-vault", limit: VAULT_LIMIT };
+/// What a phone's notification code opens a chat's alerts with (`crate::alert_keys`), sealed to the key it holds.
+pub(crate) const ALERT: Sealing = Sealing { tag: Tag::AlertKeys, kind: "alert-vault", limit: alert_keys::LIMIT + 1024 };
 /// The largest sealed vault: an ARK, an id and up to eight keys' public halves, with room to spare.
 const VAULT_LIMIT: usize = 4096;
 /// The length of an x-coordinate, the platform's ECDH answer.
@@ -121,7 +125,7 @@ struct Sealed {
 }
 
 fn decode(sealing: Sealing, vault: &[u8]) -> Result<Sealed> {
-    let value = cbor::decode(vault, VAULT_LIMIT).map_err(|_| Code::InvalidObject)?;
+    let value = cbor::decode(vault, sealing.limit).map_err(|_| Code::InvalidObject)?;
     let map = value.as_map().ok_or(Code::InvalidObject)?;
     let bytes = |name: &str| map.get(name).and_then(Value::as_bytes).ok_or(Code::InvalidObject);
     if map.get("v").and_then(Value::as_int) != Some(1) || map.get("type").and_then(Value::as_text) != Some(sealing.kind) || map.len() != 5 {

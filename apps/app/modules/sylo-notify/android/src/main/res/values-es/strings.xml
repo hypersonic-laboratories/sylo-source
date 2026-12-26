@@ -12,6 +12,7 @@
   <string name="sylo_alert_people">Alguien te envió algo</string>
   <string name="sylo_alert_ask">Alguien te preguntó algo</string>
   <string name="sylo_alert_group">Novedades en un grupo</string>
+  <string name="sylo_alert_chat">Mensaje nuevo</string>
   <string name="sylo_alert_card_from">%1$s te necesita</string>
   <string name="sylo_alert_channel">Mensajes de tu Sylo</string>
 </resources>

@@ -25,7 +25,7 @@ than a report may be, and a made-up log would prove nothing.
 a card before chats open.
 
 **The notification.** `kind` is `chat`, and beside it only the sealed alert, always of one size. An app that didn't say it opens these gets none.
-There is no collapse key: Apple would draw the last one alone, with words the others needed.
+There is no collapse key: Apple would draw the last one alone, with words the others needed. On `production` the ask is refused, so nothing is sent.
 
 **The purge** takes the cards. The edge's wipe first has the person's object tell each chat, and isn't done until each answered, so no chat goes on as
 if the person were there.
@@ -35,4 +35,4 @@ if the person were there.
 **Order.** The backend goes out before the edge and the app that ask. The relay's rule 161 stays as it is: a home account asks for no `chat`
 notification in this version.
 
-**Migration:** one table for talk cards, `0054_talk_cards.sql`.
+**Migration:** one table for talk cards, `0054_talk_cards.sql`, and one column for a push token's `chats`, `0055_push_chats.sql`.

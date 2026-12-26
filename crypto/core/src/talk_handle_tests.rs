@@ -20,21 +20,21 @@ use crate::random::Random;
 use crate::talk;
 use crate::talk_handle::{NewAlert, NewEntries, NewSet, Newest, Talk};
 use crate::talk_tests::{READY, rotate, talker};
-use crate::test_support::Counter;
+use crate::test_support::{Counter, ExtensionKey};
 
 const NONE: RunPlace = RunPlace { seq: 0, run: [0; HASH_LEN] };
 const NO_ENTRY: LogPlace = LogPlace { n: 0, id: [0; HASH_LEN] };
 
 /// A person with a talk handle, and what a device keeps beside it.
-struct Friend {
-    account: Lined,
-    chain: Chain,
-    card: Vec<u8>,
-    talk: Talk,
+pub(crate) struct Friend {
+    pub(crate) account: Lined,
+    pub(crate) chain: Chain,
+    pub(crate) card: Vec<u8>,
+    pub(crate) talk: Talk,
 }
 
 impl Friend {
-    fn new(random: &mut dyn Random) -> Self {
+    pub(crate) fn new(random: &mut dyn Random) -> Self {
         Self::of(talker(random), 1, random)
     }
 
@@ -44,11 +44,11 @@ impl Friend {
         Self { account, chain, card: made.card, talk: Talk::new(made.keys) }
     }
 
-    fn id(&self) -> [u8; HASH_LEN] {
+    pub(crate) fn id(&self) -> [u8; HASH_LEN] {
         *self.chain.account()
     }
 
-    fn newest(&self) -> Newest<'_> {
+    pub(crate) fn newest(&self) -> Newest<'_> {
         Newest { chain: &self.chain, card: &self.card }
     }
 
@@ -149,6 +149,7 @@ fn a_handle_signs_and_seals_under_its_accounts_newest_card_alone() {
     let alert = NewAlert { chat: &chat, id: [7; 16], words: "K", to: &ben.card, at: READY };
     let line = ben.line();
     let own = NewEntries { chat: &chat, newest: log.newest, brings: None, line: &line, cut: NONE, other: None, at: READY };
+    let phone = ExtensionKey::new(random).public();
     let every = |talk: &mut Talk, newest: &Newest<'_>, random: &mut dyn Random| {
         [
             talk.make_key_set(newest, &set, random).err(),
@@ -156,9 +157,10 @@ fn a_handle_signs_and_seals_under_its_accounts_newest_card_alone() {
             talk.make_removal(newest, &chat, &[7; 16], READY, random).err(),
             talk.make_entries(newest, &own, random).err(),
             talk.make_alert(newest, &alert, random).err(),
+            talk.seal_alert_keys(newest, &phone, &[], random).err(),
         ]
     };
-    let refused = |code: Code| [Some(code); 5];
+    let refused = |code: Code| [Some(code); 6];
     assert_eq!(every(&mut ana.talk, &Newest { chain: &ana.chain, card: &next.card }, random), refused(Code::UnknownKey));
     assert_eq!(every(&mut ana.talk, &Newest { chain: &ana.chain, card: &ben.card }, random), refused(Code::WrongAccount));
     assert_eq!(every(&mut ana.talk, &Newest { chain: &ben.chain, card: &ben.card }, random), refused(Code::UnknownKey), "another account's chain and card");

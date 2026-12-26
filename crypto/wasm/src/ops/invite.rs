@@ -7,17 +7,17 @@
 //! device changes nothing of a person's contacts), so its calls are native instances' only, out of the module every Worker loads. So
 //! are a contact photo's (people spec 1.7, rules 61 and 62). A box's `n` is drawn here for every box, never taken from the caller.
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::Code;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::contact::{self, ContactCard};
 use sylo_crypto_core::invite;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::photo::{self, ContactPhoto};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::random::Random;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use super::int;
 use super::{Args, Fault, results, unknown};
 use crate::tape::Tape;
@@ -29,7 +29,7 @@ fn parts(args: Args<'_>) -> Result<Parts<'_>, Fault> {
     Ok((args.bytes("secret")?, args.bytes("inviter")?, args.bytes("invite")?))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 /// A card as the caller gives it (rule 55): `from`, `to`, `rev`, `name`, `creature`, `at` and optionally `birthday`. An account id of the
 /// wrong size is a card not of rule 55's shape, as the core refuses one.
 fn card_of(card: Args<'_>) -> Result<ContactCard, Fault> {
@@ -45,7 +45,7 @@ fn card_of(card: Args<'_>) -> Result<ContactCard, Fault> {
     })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 fn card_tape(card: &ContactCard) -> Result<Tape, Fault> {
     Ok(results([
         ("from", Tape::bytes(&card.from)),
@@ -93,7 +93,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
 }
 
 /// A contact card's calls (rules 55 and 56): native instances only.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) fn card(operation: &str, args: Args<'_>, random: &mut dyn Random) -> Result<Tape, Fault> {
     match operation {
         "contact_card.seal" => {
@@ -110,7 +110,7 @@ pub(super) fn card(operation: &str, args: Args<'_>, random: &mut dyn Random) -> 
 }
 
 /// A photo as the caller gives it (rule 61): `from`, `to`, `rev`, `at` and `jpeg`, null for none.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 fn photo_of(given: Args<'_>) -> Result<ContactPhoto, Fault> {
     let account = |name: &str| given.bytes(name).and_then(|bytes| <[u8; 32]>::try_from(bytes).map_err(|_| Fault::from(Code::MalformedPhoto)));
     Ok(ContactPhoto {
@@ -123,7 +123,7 @@ fn photo_of(given: Args<'_>) -> Result<ContactPhoto, Fault> {
 }
 
 /// A contact photo's calls (rules 61 and 62): native instances only.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) fn photo(operation: &str, args: Args<'_>, random: &mut dyn Random) -> Result<Tape, Fault> {
     match operation {
         "contact_photo.clean" => Ok(results([("jpeg", Tape::bytes(&photo::clean(args.bytes("picture")?)?))])),

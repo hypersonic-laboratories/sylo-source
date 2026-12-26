@@ -503,16 +503,18 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
         "talk.make_removal",
         "talk.make_entries",
         "talk.make_alert",
+        "talk.seal_alert_keys",
+        "alert.request",
+        "alert.open",
         "chat.card_good",
       ]) {
         expect(rawCall(w, operation, { handle }), operation).toEqual({ status: 2, value: `no operation \`${operation}\`` });
       }
     });
 
-    test("the test build signs a dev account's first line statement with its identity key, and has none of a line's other native-only calls", async () => {
+    test("the test build signs a dev account's first line statement with its identity key", async () => {
       // A dev chain has no trusted signer, so its first statement is the identity key's (crypto objects rule 357): the test build makes it
-      // for the tools that stand in for a phone, as a native instance does. A head held back for its statement, a card and a rotation
-      // stay a native instance's here too.
+      // for the tools that stand in for a phone, as a native instance does.
       const w = watched(await fixtures.vectors(), { environment: "staging", allowTestInputs: true });
       const { device, chain, id } = account(w.crypto);
       const { members } = ok(w.crypto.firstLineMembers({ chain, at: T0 + 1 }));
@@ -521,10 +523,13 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
       expect(ok(chain.verifyOwnLine({ held: [], statements: [statement], now: T0 + 2 }))).toMatchObject({ n: 0, replaced: false });
       // Words and an identity both, or neither, are a misuse, as on a native instance.
       expect(() => w.crypto.signLineStatement({ members })).toThrow(SyloCryptoError);
-      device.deviceEntry();
-      const handle = w.calls.at(-1)?.[1].handle ?? null;
-      expect(handle).not.toBeNull();
+    });
+
+    test("what only a full device does is in the test build, for the app's own tests of a phone's part, and in no release module", async () => {
       for (const operation of [
+        "background.prepare",
+        "contact_card.seal",
+        "contact_photo.clean",
         "line.act_finish",
         "line.act_words",
         "device.sign_head_on_line",
@@ -534,8 +539,21 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
         "device.rotate_begin",
         "device.rotate_finish",
         "device.rotate_handoff",
+        "device.rotated_talk",
+        "device.talk_stored",
+        "device.make_talk",
+        "device.open_talk",
+        "talk_card.verify",
+        "talk.make_key_set",
+        "talk.seal_alert_keys",
+        "alert.request",
+        "alert.open",
+        "chat.card_good",
       ]) {
-        expect(rawCall(w, operation, { handle }), operation).toEqual({ status: 2, value: `no operation \`${operation}\`` });
+        const missing = { status: 2, value: `no operation \`${operation}\`` };
+        const phone = watched(await fixtures.vectors(), { environment: "staging", allowTestInputs: true });
+        expect(rawCall(phone, operation, {}), operation).not.toEqual(missing);
+        expect(rawCall(watched(await fixtures.release(), { environment: "staging" }), operation, {}), operation).toEqual(missing);
       }
     });
 

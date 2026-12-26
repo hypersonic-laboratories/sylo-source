@@ -21,7 +21,7 @@ import { FakePeopleBackend, memoryFiles } from "../../src/fake-people-backend.ts
 import { LabTimeout } from "../../src/lab-client.ts";
 import { PeopleStore, ScriptedPerson } from "../../src/people.ts";
 import { PeopleBackend, type PersonReason } from "../../src/people-backend.ts";
-import { identityLine, PeopleDevice } from "../../src/people-device.ts";
+import { devKeys, identityLine, PeopleDevice } from "../../src/people-device.ts";
 import { RequestsPath } from "../../src/people-path.ts";
 import { PAGE, type Pauses, PeersSigner, RequestsPerson, type SyloLine } from "../../src/people-requests.ts";
 import { type RequestStep, requestStep } from "../../src/people-requests-cli.ts";
@@ -206,7 +206,7 @@ export async function pair(names: readonly [string, string] = ["Ana", "Ben"], ac
   serve(edge);
   const side = async (test: TestPerson, name: string): Promise<Side> => {
     const core = SyloCrypto.instantiate(build, { environment: "local", allowTestInputs: true, maxCallBytes: 262_144 });
-    const opened = PeopleDevice.open({ crypto: test.crypto, test: core, device: test.device, heads: test.heads });
+    const opened = PeopleDevice.open({ crypto: test.crypto, test: core, keys: devKeys(test.device, core), heads: test.heads });
     if (!opened.ok) {
       throw new Error(opened.code);
     }

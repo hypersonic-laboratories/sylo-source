@@ -161,6 +161,7 @@ object NoticeNotifier {
         "people" -> R.string.sylo_alert_people
         "ask" -> R.string.sylo_alert_ask
         "group" -> R.string.sylo_alert_group
+        "chat" -> R.string.sylo_alert_chat
         else -> R.string.sylo_alert_message
       },
     )

@@ -9015,6 +9015,10 @@ msgstr "Some sites block the cloud browser. Your own Chrome gets through."
 msgid "Some things couldn't go back yet. Your Sylo keeps trying, and {computer} keeps its copy, so nothing is lost."
 msgstr "Some things couldn't go back yet. Your Sylo keeps trying, and {computer} keeps its copy, so nothing is lost."
 
+#: src/core/people/talk-words.ts
+msgid "Someone else may have your account's keys. Lock out your other devices to get new ones."
+msgstr "Someone else may have your account's keys. Lock out your other devices to get new ones."
+
 #: src/core/auth/sign-in-screen.tsx
 msgid "Someone you text, who takes care of things for you and keeps what you share private."
 msgstr "Someone you text, who takes care of things for you and keeps what you share private."
@@ -10632,6 +10636,10 @@ msgstr "This phone can't keep Sylo's keys in secure hardware. Sylo needs a phone
 msgid "This phone is ready now. Sign in once more to finish setting it up."
 msgstr "This phone is ready now. Sign in once more to finish setting it up."
 
+#: src/core/people/talk-words.ts
+msgid "This phone's date or time is wrong. Set it right to chat with people."
+msgstr "This phone's date or time is wrong. Set it right to chat with people."
+
 #: src/core/billing/plan-lines.ts
 msgid "This plan isn’t sold in your App Store country right now."
 msgstr "This plan isn’t sold in your App Store country right now."
@@ -11197,6 +11205,10 @@ msgstr "Update Sylo on {hostName} to send from here."
 #: src/apps/code/pictures.ts
 msgid "Update Sylo on your Mac to see this picture"
 msgstr "Update Sylo on your Mac to see this picture"
+
+#: src/core/people/talk-words.ts
+msgid "Update Sylo to chat with people."
+msgstr "Update Sylo to chat with people."
 
 #: src/features/update/UpdateRequired.tsx
 msgid "Update Sylo to keep using this account"
@@ -12486,6 +12498,10 @@ msgstr "Your account has its new keys. Sylo's servers are still catching up, so 
 #: src/core/recovery/recovery-entry-screen.tsx
 msgid "Your account has no recovery words yet. On a device that's on your account, open Settings, then Recovery words, to make them."
 msgstr "Your account has no recovery words yet. On a device that's on your account, open Settings, then Recovery words, to make them."
+
+#: src/core/people/talk-words.ts
+msgid "Your account has no room for chats with people right now."
+msgstr "Your account has no room for chats with people right now."
 
 #: src/core/deletion/words.ts
 msgid "Your account is being deleted now, so it can't be kept any more."

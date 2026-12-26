@@ -164,6 +164,7 @@ export interface PeopleInput {
   readonly person: LinksContext["person"];
   readonly firstId: LinksContext["firstId"];
   readonly setUp?: LinksContext["setUp"];
+  readonly notes?: LinksContext["notes"];
   readonly store: DeviceStore;
   readonly furthest: LinksContext["furthest"];
   /** The links this phone joined that wait for their pin (./joined-links.ts); left out, kept in `store` all the same. */
@@ -264,6 +265,7 @@ class PeopleCore implements People {
       ...(input.photos === undefined ? {} : { photos: input.photos }),
       firstId: input.firstId,
       ...(input.setUp === undefined ? {} : { setUp: input.setUp }),
+      ...(input.notes === undefined ? {} : { notes: input.notes }),
       now: input.now ?? (() => Date.now()),
       random: input.random ?? randomBytes,
     };

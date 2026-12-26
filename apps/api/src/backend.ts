@@ -198,7 +198,7 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     delete_deposit: deleteDeposit(pool),
     put_push_token: putPushToken(pool, core, config.apnsApps),
     delete_push_token: deletePushToken(pool, core),
-    post_notify: postNotify(pool, core, deps.push ?? {}, log),
+    post_notify: postNotify({ pool, core, senders: deps.push ?? {}, log }, config.deployment),
     post_feedback: postFeedback({ pool, core, log, notice: deps.feedback?.notice, perDay: deps.feedback?.perDay ?? FEEDBACK_PER_DAY }),
     post_deletion: postDeletion(pool, config.deletionWaitMs, { email: deps.email, log }),
     delete_deletion: deleteDeletion(pool, { email: deps.email, log }),

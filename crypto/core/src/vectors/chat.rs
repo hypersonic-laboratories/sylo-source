@@ -6,15 +6,16 @@ use alloc::vec::Vec;
 use super::peers::u32_of;
 use super::{Failure, In, Out, Outcome, Steady, Tape, Tree, misuse, to_map};
 use crate::alert::{self, Alert, Known};
+use crate::alert_keys::{self, Person};
 use crate::cbor::Map;
 use crate::chat::{self, Epoch, LogPlace, RunPlace, SetOf};
 use crate::chat_log::{self, KnownLine, Log};
 use crate::chat_message::{self, Place};
 use crate::secret::Secret;
-use crate::talk::{Holder, Keys, Number, Unchecked};
+use crate::talk::{AlertKey, Holder, Keys, Number, Unchecked};
 
 /// The operations this file runs.
-pub(super) const OPERATIONS: [&str; 15] = [
+pub(super) const OPERATIONS: [&str; 17] = [
     "direct_chat",
     "chat_run",
     "make_key_set",
@@ -30,6 +31,8 @@ pub(super) const OPERATIONS: [&str; 15] = [
     "card_good",
     "make_alert",
     "open_alert",
+    "seal_alert_keys",
+    "open_alert_keys",
 ];
 
 /// The account and the number `inputs` names.
@@ -131,15 +134,45 @@ fn make_alert(inputs: In<'_>) -> Outcome {
     Out::new().bytes("alert", &alert::make(&keys, &said, &mut Tape(inputs.bytes("random")?, 0))?).done()
 }
 
-fn open_alert(inputs: In<'_>) -> Outcome {
+/// The alert secret `inputs` gives, with the account and the number it is of.
+fn alert_key_of(inputs: In<'_>) -> Result<AlertKey, Failure> {
     let holder = holder_of(inputs)?;
-    let keys = Keys::new(holder.account, holder.number, Secret::zeroed(), Secret::copy_from(inputs.bytes("secret")?)?)?;
-    let people = inputs.items("people")?.into_iter().map(|person| {
-        let Holder { account, number } = holder_of(person)?;
-        Ok(Known { account, identity: person.array_of("identity")?, number })
-    });
-    let said = alert::open(&keys, inputs.bytes("alert")?, &people.collect::<Result<Vec<_>, Failure>>()?, inputs.uint("now")?)?;
+    Ok(AlertKey::new(holder.account, holder.number, Secret::copy_from(inputs.bytes("secret")?)?))
+}
+
+/// What the phone keeps of one person.
+fn known_of(person: In<'_>) -> Result<Known, Failure> {
+    let Holder { account, number } = holder_of(person)?;
+    Ok(Known { account, identity: person.array_of("identity")?, number })
+}
+
+fn open_alert(inputs: In<'_>) -> Outcome {
+    let people = inputs.items("people")?.into_iter().map(known_of).collect::<Result<Vec<_>, _>>()?;
+    let said = alert::open(&alert_key_of(inputs)?, inputs.bytes("alert")?, &people, inputs.uint("now")?)?;
     Out::new().text("words", &said.words).bytes("from", &said.from).text("chat", &said.chat).bytes("id", &said.id).int("at", said.at)?.done()
+}
+
+fn seal_alert_keys(inputs: In<'_>) -> Outcome {
+    let people = inputs.items("people")?.into_iter().map(|person| Ok(Person { known: known_of(person)?, name: person.text("name")? }));
+    let people = people.collect::<Result<Vec<_>, Failure>>()?;
+    let sealed = alert_keys::seal(&alert_key_of(inputs)?, inputs.bytes("pk")?, &people, &mut Tape(inputs.bytes("random")?, 0))?;
+    Out::new().bytes("sealed", &sealed).done()
+}
+
+/// Asks about the item's point with the case's random value, and opens it with the answer the case gives to that point.
+fn open_alert_keys(inputs: In<'_>) -> Outcome {
+    let sealed = inputs.bytes("sealed")?;
+    let (blind, _) = alert_keys::request(sealed, &mut Tape(inputs.bytes("random")?, 0))?;
+    let keys = alert_keys::open(&blind, sealed, inputs.bytes("shared")?)?;
+    let (key, people) = keys.expose();
+    let Holder { account, number } = key.holder();
+    let person = |(known, name): (&Known, &str)| {
+        let out = Out::new().bytes("account", &known.account).bytes("identity", &known.identity).text("name", name);
+        Ok(Tree::Map(out.int("rotations", known.number.rotations.into())?.int("n", known.number.n.into())?.0))
+    };
+    let people = people.map(person).collect::<Result<Vec<_>, Failure>>()?;
+    let out = Out::new().bytes("account", &account).int("rotations", number.rotations.into())?.int("n", number.n.into())?;
+    out.bytes("secret", key.expose()).tree("people", Tree::Array(people)).done()
 }
 
 pub(super) fn run(operation: &str, inputs: In<'_>) -> Outcome {
@@ -176,6 +209,8 @@ pub(super) fn run(operation: &str, inputs: In<'_>) -> Outcome {
         "card_good" => card_good(inputs),
         "make_alert" => make_alert(inputs),
         "open_alert" => open_alert(inputs),
+        "seal_alert_keys" => seal_alert_keys(inputs),
+        "open_alert_keys" => open_alert_keys(inputs),
         _ => Err(misuse(alloc::format!("no chat operation `{operation}`"))),
     }
 }

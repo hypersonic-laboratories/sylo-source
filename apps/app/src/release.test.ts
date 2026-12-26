@@ -189,6 +189,29 @@ describe("RELEASE.peers", () => {
   });
 });
 
+describe("RELEASE.talkKeys", () => {
+  it("is on exactly where peers is, whose line a talk card needs, and never in production", async () => {
+    for (const env of ["staging", "local", "production", undefined]) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", undefined);
+      vi.resetModules();
+      const { RELEASE } = await import("./release");
+      expect(RELEASE.talkKeys).toBe(RELEASE.peers);
+      expect(RELEASE.talkKeys).toBe(env === "staging" || env === "local");
+    }
+  });
+});
+
+describe("RELEASE.chats", () => {
+  it("is closed in every build", async () => {
+    for (const env of ["staging", "local", "production", undefined]) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.resetModules();
+      expect((await import("./release")).RELEASE.chats).toBe(false);
+    }
+  });
+});
+
 describe("RELEASE.hub", () => {
   it("is on in the builds that carry a Hub seed, internal staging and local included", async () => {
     expect(await hub("staging")).toBe(true);

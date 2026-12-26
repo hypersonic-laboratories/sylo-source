@@ -1,7 +1,8 @@
 //! Peers (crypto objects spec, rules 344 to 359): the checks every holder of a chain makes of a card and a line, the check of a contact's
 //! line and card against a pin, a contact pin's own check, the item a person's Sylo signs, seals and opens with the `peers` secret a
-//! sub-intent released, and the check of a signed item against a card that needs no key. What only a full device makes (a card, a line statement the words or the identity key sign, a head held back for
-//! its statement) is a native instance's alone, but for the test build's two line statement calls: no Worker or page holds an ARK or the recovery words.
+//! sub-intent released, and the check of a signed item against a card that needs no key. What only a full device makes (a card, a line
+//! statement the words or the identity key sign, a head held back for its statement) is a native instance's alone: no Worker or page holds an
+//! ARK or the recovery words.
 
 use sylo_crypto_core::cbor::Value;
 use sylo_crypto_core::chain::Chain;
@@ -188,9 +189,9 @@ pub(super) fn item(operation: &str, args: Args<'_>, sylo: &Sylo, chain: &Chain, 
 }
 
 /// A line statement's making (rule 357): the first statement's members from its chain, and a statement the recovery words sign, or the
-/// identity key on a chain with no trusted signer. Native instances, and the module's test build alone besides: there a dev account, whose
-/// chain has no trusted signer, signs its first statement for the tools that stand in for a phone (crypto/wasm/README.md). The release module
-/// leaves both calls out, as it does the rest of a line's making below.
+/// identity key on a chain with no trusted signer. Native instances, and the module's test build, where a dev account, whose chain has no
+/// trusted signer, signs its first statement for the tools that stand in for a phone (crypto/wasm/README.md). The release module leaves both
+/// calls out, as it does the rest of a line's making below.
 #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) mod statement {
     use sylo_crypto_core::bip39;
@@ -228,7 +229,7 @@ pub(super) mod statement {
 }
 
 /// What only a full device makes (rules 346 and 357): native instances only.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) mod device {
     use sylo_crypto_core::bip39;
     use sylo_crypto_core::kem::KEM_X25519;

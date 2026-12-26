@@ -62,10 +62,18 @@ export interface ListedInvite {
   readonly undone?: number;
 }
 
-/** A person record as served: the line from statement 0 and the newest card, unchecked. */
+/** A person record as served: the line from statement 0, the newest card, and the newest talk card where there is one (rule 237), unchecked. */
 export interface ServedPerson {
   readonly line: readonly Uint8Array[];
   readonly card: Uint8Array | undefined;
+  readonly talk?: Uint8Array;
+}
+
+/** A record of the person's own as the backend keeps it, still sealed. */
+export interface StoredRecord {
+  readonly id: string;
+  readonly version: number;
+  readonly envelope: Uint8Array;
 }
 
 /** A look's answer (rule 229). */
@@ -117,6 +125,9 @@ function refusalOf(json: unknown): string {
   const detail = member("detail");
   return detail === undefined ? code : `${code}: ${detail}`;
 }
+
+/** The bytes of a member that may be missing: null where its text isn't base64url. */
+const bytesIf = (text: string | undefined): Uint8Array | undefined | null => (text === undefined ? undefined : (decodeBase64url(text) ?? null));
 
 function bytesOf(texts: readonly string[] | undefined): Uint8Array[] | undefined {
   const all = (texts ?? []).map((text) => decodeBase64url(text));
@@ -207,11 +218,52 @@ export class PeopleBackend {
     return { ok: true, value: heads };
   }
 
-  /** Stores the next head, and a card stored after it if it passes (rule 22); `card` in the answer is the card's refusal, if it had one. */
-  async postHead(head: Uint8Array, card?: Uint8Array): Promise<Answer<{ readonly seq: number; readonly card?: string }>> {
-    const body = { head: encodeBase64url(head), ...(card === undefined ? {} : { card: encodeBase64url(card) }) };
+  /**
+   * Stores the next head, and a card stored after it if it passes (rule 22); `card` in the answer is the card's refusal, if it had one. A lock-out's head comes with
+   * its `handoff`, the line statement that is stored with it or not at all (rule 209).
+   */
+  async postHead(head: Uint8Array, card?: Uint8Array, handoff?: Uint8Array): Promise<Answer<{ readonly seq: number; readonly card?: string }>> {
+    const body = {
+      head: encodeBase64url(head),
+      ...(card === undefined ? {} : { card: encodeBase64url(card) }),
+      ...(handoff === undefined ? {} : { line: encodeBase64url(handoff) }),
+    };
     const answer = await this.#read("POST", "/v1/bundle", responseSchemas.post_bundle_head, { body });
     return answer.ok ? { ok: true, value: defined({ seq: answer.value.seq, card: answer.value.card }) } : answer;
+  }
+
+  /** `put_device` (rule 24): the device a request proof comes from, registered under its own id. */
+  async putDevice(device: Uint8Array, platform: string): Promise<Answer<null>> {
+    const answer = await this.#read("PUT", `/v1/devices/${encodeBase64url(device)}`, responseSchemas.put_device, { body: { platform }, proof: true });
+    return answer.ok ? { ok: true, value: null } : answer;
+  }
+
+  /** `put_push_token` (rule 105): where the device hears of what comes, and that it shows a notification for a chat only when it says so (rule 238). */
+  async putPushToken(device: Uint8Array, token: string): Promise<Answer<null>> {
+    const body = { service: "fcm", token, chats: true };
+    const answer = await this.#read("PUT", `/v1/devices/${encodeBase64url(device)}/push`, responseSchemas.put_push_token, { body, proof: true });
+    return answer.ok ? { ok: true, value: null } : answer;
+  }
+
+  async deletePushToken(device: Uint8Array): Promise<Answer<null>> {
+    const answer = await this.#call("DELETE", `/v1/devices/${encodeBase64url(device)}/push`, { proof: true });
+    return answer.ok ? { ok: true, value: null } : answer;
+  }
+
+  /** `put_talk_card` (rule 236): the card a chat's words are sealed to. */
+  async putTalkCard(card: Uint8Array): Promise<Answer<{ readonly n: number }>> {
+    const answer = await this.#read("PUT", "/v1/people/talk-card", responseSchemas.put_talk_card, { body: { card: encodeBase64url(card) }, proof: true });
+    return answer.ok ? { ok: true, value: { n: answer.value.n } } : answer;
+  }
+
+  /** The person's own records of one kind (rule 35), each at its newest version. */
+  records(scope: string, kind: string): Promise<Answer<readonly StoredRecord[]>> {
+    return this.#paged(`/v1/records/${scope}/${kind}`, responseSchemas.list_records, (page) =>
+      page.records.flatMap(({ id, version, envelope }) => {
+        const bytes = envelope === undefined ? undefined : decodeBase64url(envelope);
+        return bytes === undefined ? [] : [{ id, version, envelope: bytes }];
+      }),
+    );
   }
 
   /** `put_card` (rule 203). */
@@ -235,13 +287,13 @@ export class PeopleBackend {
         return answer;
       }
       const read = bytesOf(answer.value.line);
-      const card = answer.value.card === undefined ? undefined : decodeBase64url(answer.value.card);
-      if (read === undefined || (answer.value.card !== undefined && card === undefined)) {
+      const [card, talk] = [bytesIf(answer.value.card), bytesIf(answer.value.talk)];
+      if (read === undefined || card === null || talk === null) {
         return UNEXPECTED;
       }
       line.push(...read);
       if (answer.value.more !== true || read.length === 0) {
-        return { ok: true, value: { line, card } };
+        return { ok: true, value: { line, card, ...(talk === undefined ? {} : { talk }) } };
       }
     }
     return UNEXPECTED;

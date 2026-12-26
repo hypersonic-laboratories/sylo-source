@@ -104,6 +104,9 @@ export async function keepLink(ctx: LinksContext, device: LinksDevice, link: Lin
     appLog.record("people.links", { outcome: "failed", step: "keep", code: kept.code });
     return kept;
   }
+  // what their chats go by: where the pin stands, on this line and on any before, and the card they are sealed to, from the same answer
+  await ctx.notes?.pinned(device, link.account, device.checkContactPin(signed.pin), { from: signed.from ?? 0, line: link.person.line });
+  await ctx.notes?.served(device, { contact: link.account, link: body.invite, pin: signed.pin, served: link.person });
   // a removal of this account that waited here is older than this link
   await ctx.outbox.drop(link.account);
   // the records first: a pin the Sylo holds and the records don't would be one no device knows to remove

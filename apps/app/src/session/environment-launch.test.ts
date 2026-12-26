@@ -185,11 +185,11 @@ async function launch(store: DeviceStore, environment: Environment, backend: Bac
   }
   const sources = { account: () => device.account(), edgeToken: () => sessions.edgeToken(), useAccount: (named: string) => device.useAccount(named) };
   const standing = await knownStanding(store, credential.user, sources);
-  const sealer = await device.cache();
+  const cache = await device.cache();
   const signer = await device.signer(() => sessions.backendToken());
   const account = encodeBase64url((await device.account()) ?? new Uint8Array());
   const phase = sessionPhase({ ...useSession.getState(), loaded: true, credential, standing, profile: kept.profile });
-  return { kept, device, client, enroll, sessions, phase, standing, account, owner: sealer?.owner, signs: signer !== undefined };
+  return { kept, device, client, enroll, sessions, phase, standing, account, owner: cache === "removed" ? cache : cache?.owner, signs: signer !== undefined };
 }
 
 /** A sign-in on a launch, as the sign-in page and SessionBridge do it: the identity named, the sign-in kept, the device enrolled or taken up. */
@@ -245,7 +245,7 @@ async function stagingPhone() {
   await saveProfile(chain.raw, { name: "Mo", character: "hedgehog", isHeld: true });
   await savePhoneChecked(chain.raw, signedUp.user);
   const cache = shelf();
-  if (signedUp.sealer === undefined) {
+  if (typeof signedUp.sealer !== "object") {
     throw new Error("no sealer");
   }
   new SealedCache(cache, signedUp.sealer).write("chat", "what was said on staging");
@@ -434,7 +434,7 @@ describe("a production build installed over a signed-in staging build", () => {
     expect(after[`production.${DEVICE_KEY}`]).not.toBe(state[DEVICE_KEY]);
     expect(after[`production.${MARKER_KEY}`]).toBe("production");
     // the staging cache opens nothing under production's device: it is gone before anything is read
-    if (signedIn.sealer === undefined) {
+    if (typeof signedIn.sealer !== "object") {
       throw new Error("no sealer");
     }
     expect(signedIn.sealer.owner).not.toContain(seeded.account);

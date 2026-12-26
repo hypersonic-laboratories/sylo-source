@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { publishCard, saveMyCard, syncCards } from "./cards.ts";
 import { completeLinks } from "./complete.ts";
 import { readContacts, setLabel } from "./contact-store.ts";
+import type { ContactNotes } from "./contact-talk.ts";
 import { cancelInvite, makeInvite, openInvites } from "./invites.ts";
 import { isStopping } from "./link-context.ts";
 import { CONTACT_KIND, type ContactBody, INVITE_KIND, type InviteBody } from "./link-records.ts";
@@ -780,6 +781,27 @@ describe("removal, blocking and rows that went away (rules 58 and 60)", () => {
     await completeLinks(sam.ctx);
     return { sam, hamed };
   }
+
+  it("what the two's chats go by is noted as the link is kept, and the card held of a contact goes as they are removed", async () => {
+    const { sam, hamed } = people();
+    await withCard(sam, "Sam");
+    await withCard(hamed, "Hamed");
+    const told: unknown[][] = [];
+    const notes: ContactNotes = {
+      pinned: async (_device, contact, pin, walk) => void told.push(["pinned", contact, pin.ok, walk?.from]),
+      served: async (_device, read) => void told.push(["served", read.contact, read.link]),
+      removed: async (me, contact) => void told.push(["removed", me, contact]),
+    };
+    Object.assign(hamed.ctx, { notes });
+    await invitedAndJoined(sam, hamed);
+    const [kept] = await contacts(hamed);
+    expect(told).toEqual([
+      ["pinned", sam.account, true, 0],
+      ["served", sam.account, kept?.body.invite],
+    ]);
+    expect(await removeContact(hamed.ctx, kept?.id ?? "")).toEqual({ ok: true });
+    expect(told.at(-1)).toEqual(["removed", hamed.account, sam.account]);
+  });
 
   it("removes silently: the other side's row, its reads of the record and the remover's last card are as they were", async () => {
     const { sam, hamed } = await linked();

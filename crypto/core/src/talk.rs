@@ -174,7 +174,12 @@ impl Keys {
     /// # Errors
     /// [`Code::Internal`] only if a derivation fails.
     pub fn public(&self) -> Result<Public> {
-        Ok(Public { pk: *self.recipient()?.public(), spk: self.signing()?.public()?, apk: *self.alert_recipient()?.public() })
+        Ok(Public { pk: *self.recipient()?.public(), spk: self.signing()?.public()?, apk: *self.alert_key()?.recipient()?.public() })
+    }
+
+    /// What opens this person's alerts, apart from the talk secret (rule 382).
+    pub(crate) fn alert_key(&self) -> Result<AlertKey> {
+        Ok(AlertKey::new(self.account, self.number, Secret::copy_from(self.alert.expose())?))
     }
 
     /// The talk secret and the alert secret, as the vectors give them back. Tests only: no binding hands either to its caller.
@@ -191,15 +196,8 @@ impl Keys {
         Ok(Seed::from_secret(self.derived(&self.talk, Tag::TalkSign)?))
     }
 
-    pub(crate) fn alert_recipient(&self) -> Result<Recipient> {
-        Recipient::derive(KEM_X25519.into(), self.derived(&self.alert, Tag::TalkAlert)?.expose())
-    }
-
-    /// `HKDF(secret, T(tag, account, rotations, n))`: the account and the number are in every derivation, so the same two secrets under
-    /// another account or number give other keys.
     fn derived(&self, secret: &Secret<SECRET_LEN>, tag: Tag) -> Result<Secret<32>> {
-        let items = [Value::bytes(&self.account), Value::Int(i64::from(self.number.rotations)), Value::Int(i64::from(self.number.n))];
-        hash::hkdf(secret.expose(), &hash::tagged(tag, &items)?)
+        derived(&self.holder(), secret, tag)
     }
 
     /// The box's context and payload for the record `item` (rule 373).
@@ -210,6 +208,47 @@ impl Keys {
             .with("talk", Value::bytes(self.talk.expose()))?
             .with("alert", Value::bytes(self.alert.expose()))?;
         Ok((box_context(&self.account, item, self.number)?, Zeroizing::new(cbor::encode(&Value::Map(payload))?)))
+    }
+}
+
+/// `HKDF(secret, T(tag, account, rotations, n))`: the account and the number are in every derivation, so the same two secrets under another
+/// account or number give other keys.
+fn derived(of: &Holder, secret: &Secret<SECRET_LEN>, tag: Tag) -> Result<Secret<32>> {
+    let items = [Value::bytes(&of.account), Value::Int(i64::from(of.number.rotations)), Value::Int(i64::from(of.number.n))];
+    hash::hkdf(secret.expose(), &hash::tagged(tag, &items)?)
+}
+
+/// The alert secret of one account and number (rule 372), wiped when dropped: it opens that person's alerts (rule 382) and nothing else.
+/// `Debug` shows whose it is alone.
+pub struct AlertKey {
+    of: Holder,
+    secret: Secret<SECRET_LEN>,
+}
+
+impl fmt::Debug for AlertKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AlertKey").field("number", &self.of.number).finish_non_exhaustive()
+    }
+}
+
+impl AlertKey {
+    pub(crate) const fn new(account: [u8; HASH_LEN], number: Number, secret: Secret<SECRET_LEN>) -> Self {
+        Self { of: Holder { account, number }, secret }
+    }
+
+    /// The account and the number it belongs to.
+    pub const fn holder(&self) -> Holder {
+        self.of
+    }
+
+    /// The secret, for the item it is sealed in (`crate::alert_keys`) and nothing else.
+    pub(crate) fn expose(&self) -> &[u8] {
+        self.secret.expose()
+    }
+
+    /// The alert recipient (rule 372).
+    pub(crate) fn recipient(&self) -> Result<Recipient> {
+        Recipient::derive(KEM_X25519.into(), derived(&self.of, &self.secret, Tag::TalkAlert)?.expose())
     }
 }
 

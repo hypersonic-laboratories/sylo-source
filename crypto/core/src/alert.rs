@@ -25,7 +25,7 @@ use crate::object::{self, ObjectType};
 use crate::random::Random;
 use crate::secret::Secret;
 use crate::sign::SigningKey;
-use crate::talk::{Card, Keys, Number, Unchecked};
+use crate::talk::{AlertKey, Card, Keys, Number, Unchecked};
 
 /// The one size of an alert (rule 382).
 pub const ALERT_LEN: usize = 2304;
@@ -168,7 +168,7 @@ fn inside(data: &[u8], names: &[&str]) -> Result<Map> {
     exact(Some(&value), names).cloned()
 }
 
-/// Opens an alert (rule 382, operation `open_alert`) for the account whose alert secret `keys` holds. `people` are those the reader knows, and
+/// Opens an alert (rule 382, operation `open_alert`) for the account whose alert secret `key` is. `people` are those the reader knows, and
 /// `now` its clock.
 ///
 /// # Errors
@@ -178,21 +178,21 @@ fn inside(data: &[u8], names: &[&str]) -> Result<Map> {
 /// else; [`Code::BadSignature`] for one the identity kept didn't sign; [`Code::StaleCard`] for one older than the number kept;
 /// [`Code::UnknownKey`] and [`Code::BadSignature`] for a statement not signed under that card; [`Code::WrongChat`] for a chat that isn't the two
 /// people's; [`Code::StaleItem`] for a time more than 75 minutes from `now`.
-pub fn open(keys: &Keys, alert: &[u8], people: &[Known], now: u64) -> Result<Said> {
+pub fn open(key: &AlertKey, alert: &[u8], people: &[Known], now: u64) -> Result<Said> {
     invalid(alert.len() == ALERT_LEN)?;
     let whole = inside(alert, &["v", "part", "body", "pad"])?;
     let bytes = |name: &str| whole.get(name).and_then(Value::as_bytes).ok_or(Code::InvalidObject);
     let (part, body) = (bytes("part")?, bytes("body")?);
     invalid(is_int(whole.get("v"), 1, 1) && bytes("pad")?.iter().all(|byte| *byte == 0))?;
 
-    let part = envelope::open_with(&keys.alert_recipient()?, KEM_X25519.into(), &part_context()?, Authentication::Optional, part)?;
+    let part = envelope::open_with(&key.recipient()?, KEM_X25519.into(), &part_context()?, Authentication::Optional, part)?;
     let part = Zeroizing::new(inside(&part.plaintext, &["k", "s"])?);
     invalid(is_bytes(part.get("k"), 32))?;
     let secret = Secret::<32>::copy_from(bytes_of(&part, "k")?)?;
     let statement = part.get("s").and_then(Value::as_bytes).ok_or(Code::InvalidObject)?;
     let statement = object::decode(ObjectType::ChatAlert, statement)?;
     let said = &statement.map;
-    if array_of(said, "to")? != keys.holder().account {
+    if array_of(said, "to")? != key.holder().account {
         return Err(Code::WrongAccount);
     }
     let sender = named(said)?;
@@ -220,7 +220,7 @@ pub fn open(keys: &Keys, alert: &[u8], people: &[Known], now: u64) -> Result<Sai
     }
     check_signature(&statement, &card.card)?;
     let chat = text_of(said, "chat")?;
-    if direct_chat(&keys.holder().account, &sender.account).as_ref() != Ok(&chat) {
+    if direct_chat(&key.holder().account, &sender.account).as_ref() != Ok(&chat) {
         return Err(Code::WrongChat);
     }
     let at = u64_of(said, "at")?;

@@ -464,6 +464,8 @@ const TALK_OPERATIONS = [
   "card_good",
   "make_alert",
   "open_alert",
+  "seal_alert_keys",
+  "open_alert_keys",
   "verify_bundle",
   "chain_state",
   "decode_object",

@@ -32,6 +32,11 @@ declare class SyloKeysModule extends NativeModule {
   store(name: string, bytes: Uint8Array): void;
   load(name: string): Uint8Array | null;
   erase(name: string): void;
+  /**
+   * The folder `name` that no backup of the phone holds, made when it isn't there, for what JavaScript keeps in files of its own. Not in a binary built before
+   * it. Throws when the phone can't leave the folder out of its backups.
+   */
+  privateFolder?(name: string): string;
   biometrics(): string;
   softwareFallback(): boolean;
   /**

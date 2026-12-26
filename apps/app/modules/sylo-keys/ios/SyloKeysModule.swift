@@ -230,6 +230,10 @@ public final class SyloKeysModule: Module {
       _ = SecItemDelete(BlobKeychain.query(name) as CFDictionary)
     }
 
+    Function("privateFolder") { (name: String) -> String in
+      try privateFolder(name)
+    }
+
     Function("biometrics") { () -> String in
       let context = LAContext()
       var error: NSError?
@@ -525,6 +529,21 @@ private func loadBlob(name: String) throws -> Data? {
 
 private let lockAlias = "lock"
 private let lockBlob = "lock.sealed"
+
+/// The folder `name` in one of the app's under Application Support, left out of the phone's backups. It is marked each time it is asked for, before anything
+/// is put in it, and a folder that can't be marked is given to nobody.
+private func privateFolder(_ name: String) throws -> String {
+  guard name.range(of: "^[a-z][a-z-]{0,63}$", options: .regularExpression) != nil else {
+    throw KeyFailureException("a folder's name is lowercase letters and dashes")
+  }
+  let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+  var folder = support.appendingPathComponent("sylo-private", isDirectory: true).appendingPathComponent(name, isDirectory: true)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  var values = URLResourceValues()
+  values.isExcludedFromBackup = true
+  try folder.setResourceValues(values)
+  return folder.path
+}
 
 /// A name the page's calls may use: never the lock's own key or sealed copy.
 private func pageName(_ name: String) throws {

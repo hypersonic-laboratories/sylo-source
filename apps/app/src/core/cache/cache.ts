@@ -44,6 +44,17 @@ type Keeper = {
   readonly forget: () => void;
 };
 
+/** A wipe of the cache, as whoever keeps something beside it hears of it. */
+export interface CacheWipe {
+  /** Who the cache opens for at once (its sealer's owner): this account's own device too, under the new id a lock-out made here gave it. */
+  readonly next?: string | undefined;
+  /**
+   * It isn't known that the person is gone from here: a launch found no sign-in, or the device wouldn't open. The cache goes, as it is had again; what isn't to be
+   * had again stays, for whoever comes next to open or to clear (core/chats/chat-shelf.ts).
+   */
+  readonly isUnsure?: boolean | undefined;
+}
+
 let cache: SealedCache | undefined;
 let shelf: CacheShelf | undefined;
 let openedWith: CacheSealer | undefined;
@@ -53,14 +64,14 @@ let openedAtRest: AtRest | undefined;
 const sealNothing = new WeakSet<CacheSealer>();
 const keepers = new Set<Keeper>();
 const readyListeners = new Set<() => void>();
-const wipeListeners = new Set<() => void>();
+const wipeListeners = new Set<(wipe: CacheWipe) => void>();
 const sealerListeners = new Set<(sealer: CacheSealer) => void>();
 
 /**
  * Hears every wipe (`closeCache({ wipe: true })`): sign-out, another account on this device, a device that keeps nothing. For what the app keeps of the person
  * outside this shelf and unsealed, which must go in the same breath (state/shell.ts, the shell's snapshot).
  */
-export function onCacheWipe(listener: () => void): () => void {
+export function onCacheWipe(listener: (wipe: CacheWipe) => void): () => void {
   wipeListeners.add(listener);
   return () => wipeListeners.delete(listener);
 }
@@ -106,7 +117,7 @@ function opened(sealer: CacheSealer, given: CacheShelf | undefined, atRest: AtRe
   }
   // another account or device on this phone now: what was kept for the last one goes before anything is read
   if (cache !== undefined) {
-    closeCache({ wipe: true });
+    closeCache({ wipe: true, next: sealer.owner });
   }
   try {
     cache = new SealedCache(where, sealer, CACHE_LIMITS);
@@ -202,7 +213,7 @@ function passThrough(owner: string): CacheSealer {
 }
 
 /** Closes the cache: written first, or wiped (signing out, another account) so nothing of the person's stays on the device. */
-export function closeCache({ wipe }: { readonly wipe: boolean }): void {
+export function closeCache({ wipe, next, isUnsure }: { readonly wipe: boolean } & CacheWipe): void {
   const open = cache;
   cache = undefined;
   openedWith = undefined;
@@ -217,7 +228,7 @@ export function closeCache({ wipe }: { readonly wipe: boolean }): void {
     noteWipe();
     // what else the app keeps of the person on this device goes with the sealed shelf (the shell's snapshot, state/shell.ts)
     for (const listener of [...wipeListeners]) {
-      listener();
+      listener({ next, isUnsure });
     }
     for (const keeper of keepers) {
       keeper.forget();

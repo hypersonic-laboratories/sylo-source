@@ -153,6 +153,26 @@ describe("apnsSender", () => {
     expect(apns.received.map((each) => each.headers["apns-expiration"])).toEqual([undefined, undefined]);
   });
 
+  it("sends a chat's alert beside its fixed words, with nothing Apple could replace it by or count, kept an hour (rule 238)", async () => {
+    const apns = await fakeApns();
+    const alert = "A".repeat(3072);
+    const send = sender({ production: apns.origin, development: apns.origin }, keyPair().privateKey, { now: 0 });
+    // Whether the app opens a sealed notice says nothing of a chat's alert: the caller picks the tokens that take one.
+    for (const sealed of [true, false]) {
+      expect(await send.send({ token: TOKEN, environment: "production", sealed }, "chat", { alert })).toBe("sent");
+    }
+    const [first, second] = apns.received;
+    expect(JSON.parse(first?.body ?? "")).toEqual({
+      aps: { alert: { body: "New message", "loc-key": "New message" }, sound: "default", "mutable-content": 1 },
+      kind: "chat",
+      alert,
+    });
+    expect(second?.body).toBe(first?.body);
+    expect(Buffer.byteLength(first?.body ?? "")).toBeLessThan(4096);
+    expect(first?.headers).toMatchObject({ "apns-expiration": "3600", "apns-priority": "10", "apns-push-type": "alert", "apns-topic": "im.sylo.app" });
+    expect(Object.keys(first?.headers ?? {})).not.toContain("apns-collapse-id");
+  });
+
   it("sends a task's own alert, collapsing with the others", async () => {
     const apns = await fakeApns();
     await sender({ production: apns.origin, development: apns.origin }, keyPair().privateKey, { now: 0 }).send(

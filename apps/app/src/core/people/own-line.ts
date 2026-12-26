@@ -78,7 +78,8 @@ export interface RecordTarget {
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
-type Prove = (request: { readonly method: string; readonly target: string; readonly body: Uint8Array }) => Uint8Array;
+/** How a request is proven: by this device, for exactly the bytes sent. */
+export type Prove = (request: { readonly method: string; readonly target: string; readonly body: Uint8Array }) => Uint8Array;
 
 /** What a route came to when it didn't answer what was asked: the backend's code and the core's (`detail`), or `network`. */
 export interface RecordRefused {
@@ -149,15 +150,19 @@ function refusedOf(answer: Answered | undefined): RecordRefused {
   };
 }
 
-/** The account's own record as the backend serves it: its whole line from statement 0 (empty for an account with none), and its newest card. */
+/**
+ * An account's record as the backend serves it: its whole line from statement 0 (empty for an account with none), its newest card, and its newest
+ * talk card under the identity it has now (backend API spec, rule 237).
+ */
 export interface OwnRecord {
   readonly line: readonly Uint8Array[];
   readonly card: Uint8Array | undefined;
+  readonly talk: Uint8Array | undefined;
 }
 
 /**
- * Reads this account's own record (`get_person` of itself, rule 204): the line page by page from number 0, and the card. Nothing of it
- * is trusted until checked (`takeLine`).
+ * Reads this account's own record (`get_person` of itself, rule 204): the line page by page from number 0, and both cards. Nothing of it
+ * is trusted until checked (`takeLine`; for the talk card, ./talk-keys.ts).
  */
 export async function readOwnRecord(target: RecordTarget, account: Uint8Array): Promise<({ readonly ok: true } & OwnRecord) | RecordRefused> {
   const line: Uint8Array[] = [];
@@ -168,7 +173,7 @@ export async function readOwnRecord(target: RecordTarget, account: Uint8Array): 
     }
     line.push(...read.statements);
     if (!read.more) {
-      return { ok: true, line, card: read.card };
+      return { ok: true, line, card: read.card, talk: read.talk };
     }
     if (read.statements.length === 0) {
       // more to come and nothing given: an answer that would never end
@@ -180,12 +185,14 @@ export async function readOwnRecord(target: RecordTarget, account: Uint8Array): 
 
 const UNEXPECTED: RecordRefused = Object.freeze({ ok: false, code: "unexpected" });
 
-/** One page of the account's own record: the statements from number `from` on, whether more follow, and the card. */
-async function readPage(
-  target: RecordTarget,
-  account: Uint8Array,
-  from: number,
-): Promise<{ readonly ok: true; readonly statements: Uint8Array[]; readonly more: boolean; readonly card: Uint8Array | undefined } | RecordRefused> {
+interface Page extends Omit<OwnRecord, "line"> {
+  readonly ok: true;
+  readonly statements: Uint8Array[];
+  readonly more: boolean;
+}
+
+/** One page of the account's own record: the statements from number `from` on, whether more follow, and the cards. */
+async function readPage(target: RecordTarget, account: Uint8Array, from: number): Promise<Page | RecordRefused> {
   const answer = await call(target, "GET", `/v1/people/${encodeBase64url(account)}?n=${from}`);
   if (answer?.status !== 200) {
     return refusedOf(answer);
@@ -203,10 +210,11 @@ async function readPage(
     statements.push(statement);
   }
   const card = parsed.data.card === undefined ? undefined : decodeBase64url(parsed.data.card);
-  if (parsed.data.card !== undefined && card === undefined) {
+  const talk = parsed.data.talk === undefined ? undefined : decodeBase64url(parsed.data.talk);
+  if ((parsed.data.card !== undefined && card === undefined) || (parsed.data.talk !== undefined && talk === undefined)) {
     return UNEXPECTED;
   }
-  return { ok: true, statements, more: parsed.data.more === true, card };
+  return { ok: true, statements, more: parsed.data.more === true, card, talk };
 }
 
 /** Publishes a first statement (`put_line`, rule 209), proven by this device. The same statement again is a safe retry. */
@@ -220,6 +228,15 @@ export async function putCard(target: RecordTarget, card: Uint8Array, prove: Pro
   const answer = await call(target, "PUT", "/v1/people/card", JSON.stringify({ card: encodeBase64url(card) }), prove);
   const parsed = answer?.status === 200 ? responseSchemas.put_card.safeParse(answer.json) : undefined;
   return parsed?.success === true ? { ok: true, epoch: parsed.data.epoch } : refusedOf(answer);
+}
+
+/**
+ * Publishes a talk card (`put_talk_card`, rule 236), proven by this device. The same card again changes nothing, so it is a safe retry; of two
+ * devices' cards of one number the backend takes one, and answers the other `card_taken`.
+ */
+export async function putTalkCard(target: RecordTarget, card: Uint8Array, prove: Prove): Promise<{ readonly ok: true } | RecordRefused> {
+  const answer = await call(target, "PUT", "/v1/people/talk-card", JSON.stringify({ card: encodeBase64url(card) }), prove);
+  return answer?.status === 200 && responseSchemas.put_talk_card.safeParse(answer.json).success ? { ok: true } : refusedOf(answer);
 }
 
 // What a device remembers of its account's line: statement 0, by its id and the time it was signed. Kept by account, in the clear: it is
@@ -271,6 +288,8 @@ export type TakenLine =
       readonly ok: true;
       readonly line: OnLine;
       readonly card: Uint8Array | undefined;
+      /** The talk card served with the line, unchecked: what tells a lock-out that the account has one (crypto objects spec, rule 383). */
+      readonly talk?: Uint8Array;
       readonly mismatch?: string;
       readonly remember?: () => Promise<void>;
     }
@@ -346,7 +365,7 @@ export async function takeLine(input: TakeInput): Promise<TakenLine> {
   }
   const { kept } = remembered;
   if (read.line.length === 0) {
-    return noLine(input, kept, read.card) ?? untaken("stale_line");
+    return noLine(input, kept, read) ?? untaken("stale_line");
   }
   const checked = input.device.checkLine(read.line);
   if (!checked.ok) {
@@ -356,21 +375,27 @@ export async function takeLine(input: TakeInput): Promise<TakenLine> {
   if (refusal !== undefined && input.lockOut !== true) {
     return untaken(refusal);
   }
+  const cards = cardsOf(read, input.talk);
   const isNew = kept === undefined || !same(kept.id, checked.first.id);
   const remember = isNew ? (): Promise<void> => keepFirst(input.store, account, checked.first) : undefined;
   if (input.lockOut !== true) {
     // not a reason to stop the act: a store that won't take it leaves the next look to remember it
     await remember?.().catch(() => undefined);
-    return { ok: true, line: { statements: read.line, here: input.here }, card: read.card };
+    return { ok: true, line: { statements: read.line, here: input.here }, ...cards };
   }
   // a lock-out remembers the served statement 0 itself, once it has signed on it
   return {
     ok: true,
     line: { statements: read.line, here: input.here },
-    card: read.card,
+    ...cards,
     ...(refusal === undefined ? {} : { mismatch: refusal }),
     ...(remember === undefined ? {} : { remember }),
   };
+}
+
+/** The cards a record came with: the talk card only for a build that keeps talk keys up. */
+function cardsOf({ card, talk }: OwnRecord, talks = false): { readonly card: Uint8Array | undefined; readonly talk?: Uint8Array } {
+  return { card, ...(talks && talk !== undefined ? { talk } : {}) };
 }
 
 interface TakeInput {
@@ -379,6 +404,8 @@ interface TakeInput {
   readonly target: RecordTarget;
   readonly here: boolean;
   readonly lockOut?: boolean;
+  /** Whether this build keeps the account's talk keys up here: the served talk card is then handed on, which has a lock-out make the next keys. */
+  readonly talk?: boolean;
 }
 
 /** What this device remembers of the account's statement 0, or `unavailable` when its store can't say; a lock-out goes on as with none. */
@@ -394,12 +421,12 @@ async function rememberedFor(input: TakeInput, account: Uint8Array): Promise<{ r
  * No line served. An account with none makes its heads as it always did. One this device remembers a line of is being shown none:
  * nothing else is signed as if it had none (undefined); a lock-out is, and a backend that holds the line answers `line_missing`.
  */
-function noLine(input: TakeInput, kept: { readonly id: Uint8Array } | undefined, card: Uint8Array | undefined): TakenLine | undefined {
+function noLine(input: TakeInput, kept: { readonly id: Uint8Array } | undefined, read: OwnRecord): TakenLine | undefined {
   const line: OnLine = { statements: [], here: input.here };
   if (kept === undefined) {
-    return { ok: true, line, card };
+    return { ok: true, line, ...cardsOf(read, input.talk) };
   }
-  return input.lockOut === true ? { ok: true, line, card, mismatch: "stale_line" } : undefined;
+  return input.lockOut === true ? { ok: true, line, ...cardsOf(read, input.talk), mismatch: "stale_line" } : undefined;
 }
 
 /** A line that wasn't taken, with `code`: what `takeLine` answers, for the flows' tests to stand in with. */
@@ -511,6 +538,11 @@ export interface PublishInput {
   readonly prompt: string;
   /** Whether the person may be asked for a check now: the app is in front. Left out, they may. */
   readonly mayAsk?: () => boolean;
+  /**
+   * Run once the first statement is signed and before it goes out, with the talk card served, where this build keeps talk keys up: an account that has
+   * one needs its next one beside a new line (crypto objects spec, rule 357). A code keeps the statement from going out.
+   */
+  readonly beforeFirst?: (talk: Uint8Array | undefined) => Promise<true | { readonly why: string; readonly again?: number }>;
 }
 
 function proverOf(device: RecordDevice): Prove {
@@ -590,7 +622,11 @@ function promptWait(code: string): { readonly again?: number } {
 }
 
 /** The account's first statement, signed: the one this run already holds, or a new one, after the check its signer needs. */
-async function signedStatement(input: PublishInput, account: string): Promise<{ readonly statement: Uint8Array } | Published> {
+async function signedStatement(
+  input: PublishInput,
+  account: string,
+  replaces: Uint8Array | undefined,
+): Promise<{ readonly statement: Uint8Array } | Published> {
   const held = signedFirst.get(account);
   if (held !== undefined) {
     return { statement: held };
@@ -603,7 +639,7 @@ async function signedStatement(input: PublishInput, account: string): Promise<{ 
     // nobody is shown a check for an app they aren't looking at
     return { state: "waiting", why: "background" };
   }
-  const signed = await input.device.firstStatement({}, input.prompt);
+  const signed = await input.device.firstStatement(replaces === undefined ? {} : { replaces }, input.prompt);
   if (!signed.ok) {
     return { state: "waiting", why: signed.code, ...promptWait(signed.code) };
   }
@@ -611,21 +647,31 @@ async function signedStatement(input: PublishInput, account: string): Promise<{ 
   return { statement: signed.statement };
 }
 
+/** What the backend serves of an account whose first statement goes out: its talk card, and the statement 0 the new one replaces. */
+interface FirstOver {
+  readonly replaces?: Uint8Array | undefined;
+  readonly talk?: Uint8Array | undefined;
+}
+
 /**
  * Publishes this account's first statement (rule 357), once every full device's core knows `peers`: signed by this device's trusted
  * `biometric` key after its check, or by the identity key on a chain with no trusted signer. The signed statement is held for this run
  * of the app, so a try that didn't land sends the same bytes again and asks nobody twice. Once the backend holds it, it is the statement
- * 0 this device remembers: it made it.
+ * 0 this device remembers: it made it. `served` is the record as it stands: a statement 0 in it is the one a line that starts over replaces.
  */
-async function publishFirst(input: PublishInput): Promise<Published | "stored"> {
+export async function publishFirst(input: PublishInput, served: FirstOver = {}): Promise<Published | "stored"> {
   const known = await coresKnow(input);
   if (known !== true) {
     return { state: "waiting", why: known };
   }
   const account = encodeBase64url(input.device.account());
-  const signed = await signedStatement(input, account);
+  const signed = await signedStatement(input, account, served.replaces);
   if (!("statement" in signed)) {
     return signed;
+  }
+  const isReady = (await input.beforeFirst?.(served.talk)) ?? true;
+  if (isReady !== true) {
+    return { state: "waiting", ...isReady };
   }
   // Asked again right before the post: a first statement stored in front of a rotation this device made meanwhile would leave that
   // rotation's head, made for an account with no line, answered `line_missing` for good.
@@ -679,8 +725,7 @@ function notTaken(taken: Extract<TakenLine, { ok: false }>): Published {
  * statement published where the account has no line and every full device's core knows `peers`; then the card, where the backend
  * serves none of the current epoch. Each step that doesn't go leaves the rest for a later look. Nothing is looked at while this device
  * keeps a rotation it hasn't seen through: a head added in front of the rotation's would take its place. A line that doesn't pass is
- * reported and left. Starting a line over (rule 357) has no screen yet, so nothing here does it: the device's `firstStatement` takes the
- * statement 0 it would replace, for the flow that will, which must tell the person first.
+ * reported and left: starting it over is the person's to ask for (./line-over.ts).
  */
 export async function publishRecord(input: PublishInput): Promise<Published> {
   if (await input.device.rotationPending().catch(() => true)) {
@@ -698,12 +743,12 @@ export async function publishRecord(input: PublishInput): Promise<Published> {
   if (listed !== true) {
     return { state: "waiting", why: listed };
   }
-  let taken = await takeLine({ device: input.device, store: input.store, target: input.target, here: true });
+  let taken = await takeLine({ device: input.device, store: input.store, target: input.target, here: true, talk: input.beforeFirst !== undefined });
   if (!taken.ok) {
     return notTaken(taken);
   }
   if (taken.line.statements.length === 0) {
-    const first = await publishFirst(input);
+    const first = await publishFirst(input, { talk: taken.talk });
     if (first !== "stored") {
       return first;
     }

@@ -94,7 +94,7 @@ const fn is_refused(c: char) -> bool {
 }
 
 /// A name of rule 55: 1 to 64 code points, none refused, neither starting nor ending with `White_Space`, in NFC.
-fn is_card_name(name: &str) -> bool {
+pub(crate) fn is_card_name(name: &str) -> bool {
     let count = name.chars().count();
     (1..=NAME_MAX).contains(&count)
         && !name.chars().any(is_refused)

@@ -110,6 +110,7 @@ describe("the wiring, as written", () => {
   it("the session passes the release switch, and nothing else turns it on", () => {
     expect(bridge.match(/peers: RELEASE\.peers/g) ?? []).toHaveLength(1);
     expect(bridge).toContain("device?.line(backendToken)");
+    expect(bridge.match(/talkKeys: RELEASE\.talkKeys/g) ?? []).toHaveLength(1);
     // the app's sources name the option in one more place only: the device, which reads it
     expect(bridge.match(/\bpeers:/g) ?? []).toHaveLength(1);
     // the contact pins and the lists at the Sylo go under the same switch: the keeper, the lists' client, and the device's source for it

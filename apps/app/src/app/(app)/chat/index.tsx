@@ -722,7 +722,7 @@ export default function Chat() {
   const helpers = newSideChat ? undefined : uncensoredToggle ? undefined : helpersNode;
   const leadHelpers = !newSideChat && uncensoredToggle ? helpersNode : undefined;
   // signed out at your Sylo's end: the way back in is the start, as after Log out (this device's session is already gone over there)
-  const signInAgain = useCallback(() => void endSession(), []);
+  const signInAgain = useCallback(() => void endSession({ again: true }), []);
   // a Sylo on the person's computer: the strip over the composer while it is away, and the header's line (features/chat/home-chat.ts)
   const home = useChat((s) => s.home);
   const computer = useComputerName();

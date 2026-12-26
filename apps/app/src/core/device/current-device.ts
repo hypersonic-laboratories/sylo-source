@@ -5,6 +5,7 @@
 import type { AccountLabels, ApprovalSigned } from "../chat/approval.ts";
 import { delegatedHome } from "../home/device.ts";
 import type { Published } from "../people/own-line.ts";
+import type { TalkKeeper } from "../people/talk-keeper.ts";
 import type { BackendTarget } from "../recovery/backend.ts";
 import type { ServerCore } from "../server/core.ts";
 import { completeScopes } from "./account-scopes.ts";
@@ -44,6 +45,11 @@ export interface CurrentDeviceInput {
    * that does: run after the scopes are complete, one device at a time, never waited for. Left out, nothing is read or published.
    */
   readonly publish?: Publish;
+  /**
+   * The looks at the account's own talk keys (core/people/talk-keeper.ts), in a build that keeps them up: set going once the look at the line is over, never
+   * waited for. Left out, no key is made and no card published.
+   */
+  readonly talk?: Pick<TalkKeeper<AppDevice>, "look" | "again">;
   /** Told the code of a served line this device refused, or of a look that threw, once each. */
   readonly reportRecord?: (failure: string) => void;
   readonly now?: () => number;
@@ -233,6 +239,7 @@ export class CurrentDevice {
         }
       }
       await this.#publish(device, target);
+      this.#input.talk?.look(device, target);
     })()
       .catch((error: unknown) => this.#tell(`scopes:threw:${error instanceof Error ? error.name : "NonError"}`, this.#input.reportScopes))
       .finally(() => {
@@ -268,6 +275,8 @@ export class CurrentDevice {
         this.#publishedEpoch = device.peersEpochOf();
         // nothing waits: a device that takes this one's place (after a rotation, a move) is looked at when it first comes
         this.#publishAfter = 0;
+        // nor do the talk keys, which had no line to publish a card under
+        this.#input.talk?.again();
         return;
       }
       if (outcome.state === "broken") {
@@ -329,6 +338,7 @@ export class CurrentDevice {
       this.#completing = undefined;
     });
     await this.#completing;
+    this.#input.talk?.look(device, target);
     return this.#lastLook;
   }
 

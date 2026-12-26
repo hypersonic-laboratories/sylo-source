@@ -340,7 +340,7 @@ async function freshPerson(ctx: LinksContext, device: LinksDevice, look: Look): 
     return failedCheck("reread", "network");
   }
   const again = device.checkPerson({ contact: look.inviter, line: read.line, card: read.card, firstId: look.first });
-  return again.ok ? { line: read.line, card: read.card } : failedCheck("reread", again.code);
+  return again.ok ? { line: read.line, card: read.card, talk: read.talk } : failedCheck("reread", again.code);
 }
 
 function redemptionsKey(me: string): string {

@@ -1,26 +1,43 @@
 // Push tokens and notifications (docs/specs/backend-api/v1.md, rules 105 to 112): each device sets and removes its own token, with its request
 // proof; your Sylo asks, naming a kind and, beside it, a sealed notice the backend cannot open. Every listed device's token is sent the same fixed
-// alert, and the notice's envelope too if its app said it opens one. No token is logged or answered.
+// alert, and the notice's envelope too if its app said it opens one. A chat's alert, sealed by the other person's device, goes only to the tokens
+// whose app opens one (rule 238). No token is logged or answered.
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
+import { type Deployment, isLenient } from "../config.ts";
 import type { Core } from "../core.ts";
 import type { Logger } from "../log.ts";
-import type { ApnsEnvironment, NotifyKind, PushResult, PushSenders, PushService, SealedNotice } from "../push/notifications.ts";
+import {
+  type ApnsEnvironment,
+  type ChatAlert,
+  carriedTo,
+  type NotifyKind,
+  type PushResult,
+  type PushSenders,
+  type PushService,
+  type SealedNotice,
+} from "../push/notifications.ts";
 import { type Answer, ok, refusal } from "./answers.ts";
 import { listedDevices } from "./devices.ts";
 import type { RouteContext, RouteHandler } from "./pipeline.ts";
 import { asUser } from "./transaction.ts";
 
-type PushTokenBody =
-  | { readonly service: "apns"; readonly token: string; readonly environment: ApnsEnvironment; readonly sealed?: boolean; readonly app?: string }
-  | { readonly service: "fcm"; readonly token: string; readonly sealed?: boolean };
+type PushTokenBody = { readonly token: string; readonly sealed?: boolean; readonly chats?: boolean } & (
+  | { readonly service: "apns"; readonly environment: ApnsEnvironment; readonly app?: string }
+  | { readonly service: "fcm" }
+);
 
-/** What a notify body holds besides its kind (rule 108): the notice's id and envelope, which the backend never opens. */
-interface NotifyBody {
-  readonly kind: NotifyKind;
-  readonly notice?: { readonly id: Uint8Array; readonly envelope: Uint8Array };
-}
+/**
+ * What a notify body holds besides its kind: the notice's id and envelope (rule 108), or a chat's alert (rule 238), none of which the backend ever
+ * opens.
+ */
+type NotifyBody =
+  | {
+      readonly kind: Exclude<NotifyKind, "chat">;
+      readonly notice?: { readonly id: Uint8Array; readonly envelope: Uint8Array };
+    }
+  | { readonly kind: "chat"; readonly alert: Uint8Array };
 
 const setRow = z.strictObject({ device: z.instanceof(Uint8Array), push_service: z.string(), push_environment: z.string().nullable(), push_at: z.int() });
 const tokenRow = z.strictObject({
@@ -30,10 +47,11 @@ const tokenRow = z.strictObject({
   push_environment: z.enum(["development", "production"]).nullable(),
   push_sealed: z.boolean(),
   push_app: z.string().nullable(),
+  push_chats: z.boolean(),
 });
 
 /** What clears a registration's token and everything held with it. */
-const CLEARED = "push_service = NULL, push_token = NULL, push_environment = NULL, push_at = NULL, push_sealed = false, push_app = NULL";
+const CLEARED = "push_service = NULL, push_token = NULL, push_environment = NULL, push_at = NULL, push_sealed = false, push_app = NULL, push_chats = false";
 
 /** Rule 106's steps 1 and 2, which rule 107 shares: a device the newest head lists, and a proof by that device itself. */
 async function ownDevice(client: pg.PoolClient, core: Core, context: RouteContext): Promise<Answer | undefined> {
@@ -77,9 +95,9 @@ export function putPushToken(pool: pg.Pool, core: Core, apps: readonly string[])
         device,
       ]);
       const { rows } = await client.query(
-        "UPDATE api.devices SET push_service = $1, push_token = $2, push_environment = $3, push_at = $4, push_sealed = $5, push_app = $8 " +
+        "UPDATE api.devices SET push_service = $1, push_token = $2, push_environment = $3, push_at = $4, push_sealed = $5, push_app = $8, push_chats = $9 " +
           "WHERE user_id = $6 AND device = $7 RETURNING device, push_service, push_environment, push_at",
-        [body.service, body.token, environment, context.now, body.sealed === true, context.user.id, device, app],
+        [body.service, body.token, environment, context.now, body.sealed === true, context.user.id, device, app, body.chats === true],
       );
       if (rows.length === 0) {
         return refusal("not_registered");
@@ -110,13 +128,21 @@ export function deletePushToken(pool: pg.Pool, core: Core): RouteHandler {
 /**
  * `post_notify` (rules 108 to 110): one notification to each token of a device the newest head lists, through its service's sender, all at
  * once; the notice's envelope goes only to a token whose app opens one. A dead token is removed only if its registration still holds it; a
- * service without a sender sends nothing and keeps its tokens.
+ * service without a sender sends nothing and keeps its tokens. A chat's alert (rule 238) goes only to the tokens whose app opens one, and
+ * nothing of it is kept; it is refused where no chat is open, on every deployment held as `production` is, a standalone one too (rule 228).
  */
-export function postNotify(pool: pg.Pool, core: Core, senders: PushSenders, log: Logger): RouteHandler {
+export function postNotify(notifier: Notifier, deployment: Deployment): RouteHandler {
   return async ({ user, body }) => {
-    const { kind, notice } = body as NotifyBody;
-    const sealed = notice === undefined ? undefined : { id: encodeBase64url(notice.id), envelope: encodeBase64url(notice.envelope) };
-    return ok(await notifyDevices({ pool, core, senders, log }, user.id, kind, sealed));
+    const asked = body as NotifyBody;
+    if (asked.kind !== "chat") {
+      const { kind, notice } = asked;
+      const sealed = notice === undefined ? undefined : { id: encodeBase64url(notice.id), envelope: encodeBase64url(notice.envelope) };
+      return ok(await notifyDevices(notifier, user.id, kind, sealed));
+    }
+    if (!isLenient(deployment)) {
+      return refusal("invalid_request");
+    }
+    return ok(await notifyDevices(notifier, user.id, "chat", { alert: encodeBase64url(asked.alert) }));
   };
 }
 
@@ -130,22 +156,25 @@ export interface Notifier {
 
 /**
  * One notification of `kind` to each push token of a registration whose device the newest head lists, through its service's sender, all at
- * once (rules 108 to 110 and 139): how many it tried and how many their services took.
+ * once (rules 108 to 110 and 139): how many it tried and how many their services took. A token whose app opens no chat's alert is no target of
+ * one: it isn't tried, and gets nothing (rule 238).
  */
 export async function notifyDevices(
   notifier: Notifier,
   userId: string,
   kind: NotifyKind,
-  notice?: SealedNotice,
+  carried?: SealedNotice | ChatAlert,
 ): Promise<{ readonly tokens: number; readonly sent: number }> {
   const { pool, core, senders, log } = notifier;
   const listed = await listedDevices(pool, core, userId);
   const { rows } = await pool.query(
-    "SELECT device, push_service, push_token, push_environment, push_sealed, push_app FROM api.devices " +
+    "SELECT device, push_service, push_token, push_environment, push_sealed, push_app, push_chats FROM api.devices " +
       "WHERE user_id = $1 AND push_token IS NOT NULL ORDER BY device",
     [userId],
   );
-  const targets = rows.map((row: unknown) => tokenRow.parse(row)).filter((row) => listed.has(encodeBase64url(row.device)));
+  const targets = rows
+    .map((row: unknown) => tokenRow.parse(row))
+    .filter((row) => listed.has(encodeBase64url(row.device)) && (kind !== "chat" || row.push_chats));
   const results = await Promise.all(
     targets.map(async (target): Promise<PushResult | "off"> => {
       const sender = senders[target.push_service as PushService];
@@ -155,7 +184,7 @@ export async function notifyDevices(
       // Only an APNs token has an app: one left beside an FCM token by a backend from before the column is nothing.
       const named = target.push_service !== "apns" || target.push_app === null ? {} : { app: target.push_app };
       const to = { token: target.push_token, environment: target.push_environment ?? undefined, sealed: target.push_sealed, ...named };
-      return sender.send(to, kind, to.sealed ? notice : undefined).catch(() => "failed" as const);
+      return sender.send(to, kind, carriedTo(to, carried)).catch(() => "failed" as const);
     }),
   );
   const dead = targets.filter((_, index) => results[index] === "dead");
@@ -169,7 +198,7 @@ export async function notifyDevices(
   }
   const sent = results.filter((result) => result === "sent").length;
   const off = results.filter((result) => result === "off").length;
-  const sealed = notice === undefined ? 0 : targets.filter((target) => target.push_sealed).length;
+  const sealed = carried === undefined ? 0 : targets.filter((target) => kind === "chat" || target.push_sealed).length;
   log.event("notify", { kind, tokens: targets.length, sent, dead: dead.length, off, sealed });
   return { tokens: targets.length, sent };
 }

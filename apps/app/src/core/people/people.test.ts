@@ -480,6 +480,19 @@ describe("People", () => {
     expect(await people.forgetBlockedName(sam.account)).toEqual({ ok: true });
   });
 
+  it("tells what notes a contact's chats go by of a removal, where the build keeps such notes", async () => {
+    const world = new LinkWorld();
+    const sam = sideOf(world, crypto, 1);
+    const hamed = sideOf(world, crypto, 2);
+    await joinedBy(world, sam, hamed);
+    const removed: string[][] = [];
+    const nothing = async (): Promise<void> => undefined;
+    const people = peopleOf(hamed, { notes: { pinned: nothing, served: nothing, removed: async (...of) => void removed.push(of) } });
+    const view = await people.load();
+    expect(await people.remove(view.state === "ready" ? (view.contacts[0]?.id ?? "") : "")).toEqual({ ok: true });
+    expect(removed).toEqual([[hamed.account, sam.account]]);
+  });
+
   it("shows a web device the contacts the phone kept, with nothing to change and no invites", async () => {
     const world = new LinkWorld();
     const sam = sideOf(world, crypto, 1);

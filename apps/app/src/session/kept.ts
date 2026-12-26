@@ -16,6 +16,11 @@ export type Loaded = {
   phoneCheckedFor: string | undefined;
   /** This device kept that it was on an account (src/core/recovery/standing.ts): it has signed in before. */
   hasStood: boolean;
+  /**
+   * The person signed out in this run. A launch that finds no sign-in doesn't say that: a store may refuse the read or answer as an empty one, and the app
+   * itself sends a person back to sign in. What can't be had again is wiped only for this (core/cache/cache.ts `CacheWipe`).
+   */
+  hasLeft?: boolean;
 };
 
 /** How many times the sign-in is read before a store that keeps refusing counts as holding none, and the pause between reads. */

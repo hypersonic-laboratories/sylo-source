@@ -57,6 +57,7 @@ import { LEDE } from "./page-air";
 import { ErrorLine, Group, GroupTitle, PLATE_INSET, Row, SettingsPage, TextAction } from "./parts";
 import type { HeaderAction } from "./SettingsHeader";
 import { useSettingsShell } from "./shell/context";
+import { TalkNotice } from "./TalkNotice";
 import { useDeviceItems } from "./use-device-items";
 
 // `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
@@ -184,6 +185,7 @@ function DevicesPage({ state }: { state: DevicesState }) {
     <SettingsPage title={ITEM_WORDS.title} action={add}>
       <Lede text={ITEM_WORDS.lede} />
       {items.problem ? <ErrorLine text={items.problem} style={styles.problem} /> : null}
+      <TalkNotice state={state} />
       {state.rotated === undefined ? null : <AfterLockOut rotated={state.rotated} onDismiss={() => state.dismissRotated()} onSeen={() => state.seenWords()} />}
       {items.mine ? <ThisDevice item={items.mine} /> : null}
       <ThisComputerKey />

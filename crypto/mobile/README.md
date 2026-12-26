@@ -46,7 +46,10 @@ export const makeCrypto = (environment: Environment): SyloCrypto => SyloCrypto.i
   JavaScript. The app's core seals the phone's notice keys (`device.seal_notice_keys`: the current `conversation` and `core` epochs, and the
   previous ones for 75 minutes after a turn) to a Secure Enclave key of a keychain group the app shares with the extension alone; the
   extension hands the core the sealed item and that key's answer to a blinded point, and gets back only the notice's JSON (backend API spec,
-  rule 109), so the keys never reach its Swift. The extension and its config plugin are `apps/app/modules/sylo-keys/notice-extension/` and
+  rule 109), so the keys never reach its Swift. A chat's alert opens the same way with three more (`src/alert.rs`: `sylo_alert_request`,
+  `sylo_alert_open`, `sylo_alert_free`): the talk handle seals the alert secret and the people the phone knows to that key (`talk.seal_alert_keys`,
+  crypto objects spec, rule 382), and the extension gets back what the alert says and its sender's name. Android's background task asks its
+  instance (`alert.request`, `alert.open`). The extension and its config plugin are `apps/app/modules/sylo-keys/notice-extension/` and
   `apps/app/plugins/with-sylo-notice-extension.js`.
 - **A phone's instance reads an export file itself** for `PlatformDevice.importLogins({ file: { path } })` (crypto objects spec, rule
   194): `Instance::import_logins` reads the file at the path the person picked, at most one byte past the 5 MiB limit, and runs the import on

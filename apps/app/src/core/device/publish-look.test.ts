@@ -32,7 +32,11 @@ function held(answers: (Published | Error)[] | undefined, options: { peers?: boo
   const answered = options.slow === true ? new Promise<void>((resolve) => (answer = resolve)) : Promise.resolve();
   const store = memoryStore();
   const keys = fakeKeys();
+  /** What the talk keys' keeper (core/people/talk-keeper.ts) was asked, beside how many looks at the line were over by then. */
+  const talk: string[] = [];
+  let over = 0;
   const current = new CurrentDevice({
+    talk: { look: () => void talk.push(`look after ${over}`), again: () => void talk.push("again") },
     open: async () => {
       const device = await AppDevice.open(store, "staging", { now: () => clock.now, crypto, keys });
       if (options.stuck === true && device !== undefined) {
@@ -49,6 +53,7 @@ function held(answers: (Published | Error)[] | undefined, options: { peers?: boo
           publish: async (device: AppDevice) => {
             looks.push(device);
             await answered;
+            over += 1;
             const next = answers.shift() ?? { state: "published" as const };
             if (next instanceof Error) {
               throw next;
@@ -65,7 +70,7 @@ function held(answers: (Published | Error)[] | undefined, options: { peers?: boo
     await new Promise((resolve) => setTimeout(resolve, 5));
     return device;
   };
-  return { current, clock, looks, told, ready, answer: () => answer() };
+  return { current, clock, looks, told, talk, ready, answer: () => answer() };
 }
 
 describe("the look at the account's line and card", () => {
@@ -75,6 +80,18 @@ describe("the look at the account's line and card", () => {
     await h.ready();
     expect(h.looks).toEqual([]);
     expect(h.told).toEqual([]);
+  });
+
+  it("has the talk keys looked at once it is over, at once when it published the line their card needs", async () => {
+    const h = held([{ state: "waiting", why: "cores" }]);
+    await h.ready();
+    expect(h.talk).toEqual(["look after 1"]);
+    // a connection that sets no look at the line going asks for theirs all the same: the keeper has its own pace
+    await h.ready();
+    expect(h.talk).toEqual(["look after 1", "look after 1"]);
+    // a person who asks for the line now
+    expect(await h.current.publishNow(TARGET)).toEqual({ state: "published" });
+    expect(h.talk.slice(2)).toEqual(["look after 1", "again", "look after 2"]);
   });
 
   it("runs once for a device whose account has both, however often the app asks for the device", async () => {

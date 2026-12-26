@@ -183,6 +183,7 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
         ["talk.make_removal", { removal: envelope }],
         ["talk.make_entries", { entries: [envelope, other] }],
         ["talk.make_alert", { alert: envelope }],
+        ["talk.seal_alert_keys", { sealed: envelope }],
         ["chat.card_good", {}],
         ["drop", {}],
       ]);
@@ -209,6 +210,9 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
       expect(talk.makeCardEntries({ ...entry, brings: null, other: hash })).toEqual({ ok: true, entries: [envelope, other] });
       expect(talk.makeCardEntries({ ...entry, brings: other }).ok).toBe(true);
       expect(talk.makeAlert({ ...newest, chat, id, words: "K", to: other, at: T0 })).toEqual({ ok: true, alert: envelope });
+      const person = { account: hash, identity: prev, rotations: 0, n: 4, name: "Ana Ruiz" };
+      const contact = { ...person, label: "friends" };
+      expect(talk.sealAlertKeys({ ...newest, alertPk: other, people: [contact] })).toEqual({ ok: true, sealed: envelope });
 
       const chainHandle = expect.any(Number);
       const signs = { handle: 900, chain: chainHandle, newest: card };
@@ -224,6 +228,8 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
         ["talk.make_entries", { ...put, brings: null, other: hash }],
         ["talk.make_entries", { ...put, brings: other, other: null }],
         ["talk.make_alert", { ...signs, chat, id, words: "K", to: other, at: T0 }],
+        // what the item has of a person, and nothing else the caller keeps of them
+        ["talk.seal_alert_keys", { ...signs, alertPk: other, people: [person] }],
       ]);
 
       // What a call must be told is never left to a default: a message signed again under a new id would be there twice.
@@ -257,6 +263,34 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
       talk.drop();
       expect(asked).toEqual([["drop", { handle: 900, kind: "talk" }]]);
       expect(() => talk.openMessage(reading)).toThrow(SyloCryptoError);
+    });
+
+    test("a phone's notification code opens an alert with one request for each, used up whatever comes of it", async () => {
+      const [sealed, point, shared, alert, from, id] = [40, 65, 32, 2304, 32, 16].map((length, fill) => new Uint8Array(length).fill(fill + 1)) as [
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+      ];
+      const said = { name: "Ana Ruiz", words: "See you at 7?", from, chat: `d.${"A".repeat(43)}`, id, at: T0 };
+      const answers = new Map<string, TapeMap>([
+        ["alert.request", { handle: 900, point }],
+        ["alert.open", said],
+      ]);
+      const { crypto, asked } = phone(await load(), answers);
+      asked.length = 0;
+      const { request, ...rest } = ok(crypto.requestAlert(sealed));
+      expect(rest).toEqual({ ok: true, point });
+      const opening = { request, sealed, shared, alert, now: T0 + 1 };
+      expect(crypto.openAlert(opening)).toEqual({ ok: true, ...said });
+      expect(asked).toEqual([
+        ["alert.request", { sealed }],
+        ["alert.open", { ...opening, request: 900 }],
+      ]);
+      expect(() => crypto.openAlert(opening)).toThrow(SyloCryptoError);
+      expect(asked).toHaveLength(2);
     });
   });
 }

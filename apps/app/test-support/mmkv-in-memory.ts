@@ -5,13 +5,14 @@
  * reads a release flag now reaches the storage. The real module needs react-native, which Node cannot parse; this one keeps its values in memory,
  * for the life of the module, as a phone keeps them between launches.
  */
-type Value = string | number | boolean;
+type Value = string | number | boolean | ArrayBuffer;
 
 // biome-ignore lint/style/useNamingConvention: the stand-in keeps the real module's names (react-native-mmkv exports MMKV and createMMKV).
 export interface MMKV {
   getString(key: string): string | undefined;
   getNumber(key: string): number | undefined;
   getBoolean(key: string): boolean | undefined;
+  getBuffer(key: string): ArrayBuffer | undefined;
   set(key: string, value: Value): void;
   remove(key: string): boolean;
   contains(key: string): boolean;
@@ -29,6 +30,10 @@ export function createMMKV(options?: { id?: string }): MMKV {
     getString: (key) => (typeof disk.get(key) === "string" ? (disk.get(key) as string) : undefined),
     getNumber: (key) => (typeof disk.get(key) === "number" ? (disk.get(key) as number) : undefined),
     getBoolean: (key) => (typeof disk.get(key) === "boolean" ? (disk.get(key) as boolean) : undefined),
+    getBuffer: (key) => {
+      const value = disk.get(key);
+      return value instanceof ArrayBuffer ? value : undefined;
+    },
     set: (key, value) => {
       disk.set(key, value);
     },

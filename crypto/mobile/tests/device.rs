@@ -1605,6 +1605,119 @@ fn two_phones_open_a_chat_and_the_backend_checks_all_it_carries_with_no_key() {
     assert_eq!(ana.signs("seal_message", writing(Tape::Null)).0, 2);
 }
 
+/// What the iPhone's extension does with a chat's alert: the point, its key's answer, the alert; the status and what was written.
+#[expect(unsafe_code, reason = "the extension's C functions, called as its Swift calls them")]
+fn extension_shows(sealed: &[u8], answer: impl Fn(&[u8]) -> Vec<u8>, alert: &[u8], now: i64, room: usize) -> (i32, Vec<u8>) {
+    let mut point = [0u8; 65];
+    // SAFETY: `sealed` is its length's bytes and `point` 65 writable ones.
+    let opener = unsafe { sylo_crypto_mobile::alert::sylo_alert_request(sealed.as_ptr(), sealed.len(), point.as_mut_ptr()) };
+    assert!(!opener.is_null());
+    let shared = answer(&point);
+    let (mut out, mut written, now) = (vec![0u8; room], 0usize, u64::try_from(now).unwrap());
+    // SAFETY: the opener is the one just answered, each buffer is its length's bytes, and `out` and `written` are writable.
+    let status = unsafe {
+        sylo_crypto_mobile::alert::sylo_alert_open(
+            opener,
+            shared.as_ptr(),
+            shared.len(),
+            alert.as_ptr(),
+            alert.len(),
+            now,
+            out.as_mut_ptr(),
+            out.len(),
+            &raw mut written,
+        )
+    };
+    out.truncate(written);
+    (status, out)
+}
+
+#[test]
+fn a_phones_notification_code_draws_a_chats_alert_with_the_item_its_talk_handle_sealed_to_that_codes_key() {
+    let (ana, ben) = (Talker::new(49), Talker::new(50));
+    let code = Platform::new(&["background"], 51);
+    let chat = member(&ok(&ana.phone, "chat.direct", vec![("a", ana.who.account.clone()), ("b", ben.who.account.clone())]), "chat");
+    let id = Tape::bytes(&[7; 16]);
+    let says =
+        vec![("chat", chat.clone()), ("id", id.clone()), ("words", Tape::text("\"See you\" at 7?")), ("to", ben.card.clone()), ("at", Tape::Int(T0 + 12))];
+    let alert = member(&done(ana.signs("make_alert", says)), "alert");
+
+    let identity = member(&ok(&ana.phone, "device.info", vec![("handle", ana.who.device.clone())]), "identity");
+    let person = |name: &str| {
+        let number = vec![("rotations", Tape::Int(0)), ("n", Tape::Int(1))];
+        map([vec![("account", ana.who.account.clone()), ("identity", identity.clone()), ("name", Tape::text(name))], number].concat())
+    };
+    let sealing = |people: Vec<Tape>| vec![("alertPk", Tape::bytes(&code.vault_pk())), ("people", Tape::Array(people))];
+    let made = done(ben.signs("seal_alert_keys", sealing(vec![person("Ana Ruiz")])));
+    let Tape::Map(shown) = &made else { panic!("the sealed item") };
+    assert_eq!(shown.keys().map(String::as_str).collect::<Vec<_>>(), ["sealed"], "no secret");
+    let sealed = member(&made, "sealed");
+    assert_eq!(ben.signs("seal_alert_keys", sealing(vec![person("Ana"), person("Ben")])), (1, Tape::text("invalid_object")));
+    let newest = vec![("handle", ben.talk.clone()), ("chain", ben.who.chain.clone()), ("newest", ana.card.clone())];
+    assert_eq!(call(&ben.phone, "talk.seal_alert_keys", [newest, sealing(vec![])].concat()), (1, Tape::text("wrong_account")));
+
+    // The iPhone's extension, a process of its own, gets JSON; its own answer opens the item and no other key's does.
+    let (item, sent, now) = (bytes(&sealed), bytes(&alert), T0 + 13);
+    let (status, json) = extension_shows(&item, |point| code.agree(point), &sent, now, 4096);
+    let b64u = |value: &Tape| sylo_crypto_core::b64u::encode(&bytes(value));
+    let Tape::Text(name) = &chat else { panic!("a chat's name") };
+    let expected = format!(
+        r#"{{"name":"Ana Ruiz","words":"\"See you\" at 7?","from":"{}","chat":"{name}","id":"{}","at":{}}}"#,
+        b64u(&ana.who.account),
+        b64u(&id),
+        T0 + 12
+    );
+    assert_eq!((status, String::from_utf8(json).unwrap()), (0, expected));
+    assert_eq!(extension_shows(&item, |point| Platform::new(&["background"], 52).agree(point), &sent, now, 4096), (1, Vec::new()));
+    assert_eq!(extension_shows(&item, |point| code.agree(point), &sent, now + 2 * HOUR, 4096), (1, Vec::new()), "an alert two hours old");
+    assert_eq!(extension_shows(&item, |point| code.agree(point), &sent, now, 64), (2, Vec::new()), "too little room for it");
+
+    // Android's background task asks an instance, which holds no key for it.
+    let phone = instance("staging");
+    let asking = || ok(&phone, "alert.request", vec![("sealed", sealed.clone())]);
+    let opening = |asked: &Tape, alert: &Tape| {
+        let shared = Tape::bytes(&code.agree(&bytes(&member(asked, "point"))));
+        vec![("request", member(asked, "handle")), ("sealed", sealed.clone()), ("shared", shared), ("alert", alert.clone()), ("now", Tape::Int(now))]
+    };
+    let asked = asking();
+    let drawn = ok(&phone, "alert.open", opening(&asked, &alert));
+    let said = [
+        ("name", Tape::text("Ana Ruiz")),
+        ("words", Tape::text("\"See you\" at 7?")),
+        ("from", ana.who.account.clone()),
+        ("chat", chat),
+        ("id", id),
+        ("at", Tape::Int(T0 + 12)),
+    ];
+    assert_eq!(drawn, map(said.to_vec()));
+    assert_eq!(call(&phone, "alert.open", opening(&asked, &alert)).0, 2, "a request is used once");
+    assert_eq!(call(&phone, "alert.open", opening(&asking(), &sealed)), (1, Tape::text("invalid_object")));
+    let request = member(&asking(), "handle");
+    let dropping = |kind: &str| vec![("handle", request.clone()), ("kind", Tape::text(kind))];
+    assert_eq!(call(&phone, "drop", dropping("vault_request")), (2, Tape::text("not a vault request")));
+    ok(&phone, "drop", dropping("alert_request"));
+    assert_eq!(call(&phone, "alert.request", vec![("sealed", alert)]), (1, Tape::text("invalid_object")));
+}
+
+#[test]
+#[expect(unsafe_code, reason = "the extension's C functions, called as its Swift calls them")]
+fn the_alerts_c_functions_refuse_null_pointers_and_what_is_no_item() {
+    use sylo_crypto_mobile::alert::{sylo_alert_free, sylo_alert_open, sylo_alert_request};
+    let (mut point, mut written) = ([0u8; 65], 0usize);
+    // SAFETY: a valid buffer and point; the bytes simply aren't an item.
+    assert!(unsafe { sylo_alert_request(b"not an item".as_ptr(), 11, point.as_mut_ptr()) }.is_null());
+    // SAFETY: a null item with a length is the case under test: nothing is read or written.
+    assert!(unsafe { sylo_alert_request(core::ptr::null(), 11, point.as_mut_ptr()) }.is_null());
+    // SAFETY: a null point is the case under test: nothing is written.
+    assert!(unsafe { sylo_alert_request(point.as_ptr(), 65, core::ptr::null_mut()) }.is_null());
+    let null = core::ptr::null();
+    // SAFETY: a null opener is the case under test; every other pointer is null or valid.
+    let status = unsafe { sylo_alert_open(core::ptr::null_mut(), null, 0, null, 0, 0, core::ptr::null_mut(), 0, &raw mut written) };
+    assert_eq!((status, written), (2, 0));
+    // SAFETY: null is nothing to drop.
+    unsafe { sylo_alert_free(core::ptr::null_mut()) };
+}
+
 #[test]
 fn a_phone_that_locks_a_device_out_sends_the_talk_card_it_kept_with_its_new_account_key_however_often_it_starts_again() {
     let (phone, backend) = (instance("staging"), instance("production"));

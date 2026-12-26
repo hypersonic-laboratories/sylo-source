@@ -558,6 +558,9 @@ describe("a home account", () => {
     for (const kind of ["message", "card", "task"]) {
       expect(refused(await send(service(sylo, json("POST", "/v1/notify", { kind }))))).toEqual([409, { error: "home_account" }]);
     }
+    // Nor a chat's alert: no chat of theirs takes a message while the Sylo is home (rule 238).
+    const chat = { kind: "chat", alert: Buffer.alloc(2304).toString("base64url") };
+    expect(refused(await send(service(sylo, json("POST", "/v1/notify", chat))))).toEqual([409, { error: "home_account" }]);
     // But the alert that another person sent something, which the relay stored and nothing else would tell of.
     expect((await send(service(sylo, json("POST", "/v1/notify", { kind: "people" })))).status).toBe(200);
     // What the relay still may: read the chain and pass on a cancel.
@@ -1045,6 +1048,9 @@ describe("the computer's own requests", () => {
     const { rows } = await backend.pool.query("SELECT cap FROM api.unlock_log WHERE user_id = $1", [person.user.user]);
     expect(rows).toEqual([{ cap: "service" }]);
     expect((await accepted(host(person, json("POST", "/v1/notify", { kind: "message" })))).json).toEqual({ tokens: 0, sent: 0 });
+    // But not a chat's alert: the edge alone asks for one (rule 238), and no chat of a home account takes a message.
+    const chat = { kind: "chat", alert: Buffer.alloc(2304).toString("base64url") };
+    expect(refused(await send(host(person, json("POST", "/v1/notify", chat))))).toEqual([409, { error: "home_account" }]);
     const statement = ok(
       person.device.sign(
         "cancel",

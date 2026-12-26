@@ -12,28 +12,29 @@
 export interface HeldWipes {
   /** The launch's read ended. Whether the bar's snapshot is settled for the kept sign-in now (adopted, or deleted with none): false while held. */
   launched(launch: { readonly leaves: boolean; readonly credential: unknown }): boolean;
-  /** A launch, or a sign-out, with nobody signed in. */
-  signedOut(): void;
+  /** A launch, or a sign-out, with nobody signed in; `isUnsure` where it wasn't the person who signed out (./kept.ts `hasLeft`). */
+  signedOut(isUnsure: boolean): void;
   /** Someone signs in: called before the bar is adopted and the sign-in kept. */
   signedIn(): void;
 }
 
-export function heldWipes(does: { wipeCache(): void; wipeNoticeKeys(): void; forgetLog(): void }): HeldWipes {
+export function heldWipes(does: { wipeCache(isUnsure: boolean): void; wipeNoticeKeys(): void; forgetLog(): void }): HeldWipes {
   let holds = false;
   return {
     launched: (launch) => {
       holds = launch.leaves && launch.credential === undefined;
       return !holds;
     },
-    signedOut: () => {
+    signedOut: (isUnsure) => {
       if (!holds) {
-        does.wipeCache();
+        does.wipeCache(isUnsure);
       }
     },
     signedIn: () => {
       if (holds) {
         holds = false;
-        does.wipeCache();
+        // the store may only not have said whose the state is: who signs in finds their own chats, and another's are wiped as theirs open
+        does.wipeCache(true);
         does.wipeNoticeKeys();
         does.forgetLog();
       }

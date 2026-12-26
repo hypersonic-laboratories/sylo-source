@@ -18250,6 +18250,565 @@
       "error": "too_large"
     },
     {
+      "id": "seal-alert-keys-good",
+      "description": "The alert secret and two people, for the phone's notification code (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "Ana Ruiz"
+          },
+          {
+            "account": { "hex": "d218e4d688ca0841ac40bf163653d0b50f1682d6de170aaf3c8c3956e1077704" },
+            "rotations": 2,
+            "n": 4294967295,
+            "identity": { "hex": "0eb448383f540a184b4175bf8a4f8161610070e7a7a1818ad1a52c4e1d7fabef" },
+            "name": "\uc0ac\uc774"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "expected": {
+        "sealed": {
+          "hex": "a5617601626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        }
+      }
+    },
+    {
+      "id": "seal-alert-keys-nobody",
+      "description": "For a person with no contacts yet (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "expected": {
+        "sealed": {
+          "hex": "a5617601626374588cd4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5c76bfcb0b0455812472ba9e675070264237e01b15344c7fcce34185bee0c62ad47fa4a5f0d346281968a8b2f1a0c1b1719472e34d2ec94af6459f2d9ddd319ff6c7fefb523962706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        }
+      }
+    },
+    {
+      "id": "seal-alert-keys-longest-name",
+      "description": "A name of 64 code points of 4 bytes (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f\ud83c\udf3f"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "expected": {
+        "sealed": {
+          "hex": "a56176016263745901f8d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5db4bfc6690f4e8e3d4fe3db2e16cb724105c16af28fb6d2fee4b7aeed0c27084dacc66ffddacc8be7d972573c3f2a5cba0d820181dee72f6c7071a0ab7b127840f3e5a5eb901b7ac3bf4b6e7414e44e9596b0d4dd0a918a5609d5e7b7fd46c1d95f711f0a8026871765c1697869cf0f55e9955c8d74d2bd49d73399b00da2887bd489e1c4a47220572c21aaf6da196946b33f2aac6175a09737e9d84119707cc87a197e48232af94b2b0ff9975d734aa2c6ba896be1bb4e21f30986a0ba9e8042e9bac898b2fe747ca74f80186f759dd92469c20860beb13a4a47af72149ce2071e9da89dcd68ebfec1cfbd5e4435d49f567a9018570dbd887aa95c74a63b193f5810d2d298f24a322d181c67c30be1dba745ac9b5c85cd0506358cb28204f942af44b42dd891a166e3f1c1619dab25f2d61eea41b41cf091e89060334facadb5ec5d429da6053b11cd07a0b01700e9e2139ec6be5da81da45d8673c23d5bd7125e20e5a48747174195558e071261a8bc3eb6abf9261472d25fdb581849be143b159a475108baa64c624f770358f3b2fe83450a70f404031552317c1eecec8d996a52fd8faf53c6e5c39a9fd15a7a3ba61062706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        }
+      }
+    },
+    {
+      "id": "seal-alert-keys-twice",
+      "description": "Someone who is there twice, with another name (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "Ana Ruiz"
+          },
+          {
+            "account": { "hex": "d218e4d688ca0841ac40bf163653d0b50f1682d6de170aaf3c8c3956e1077704" },
+            "rotations": 2,
+            "n": 4294967295,
+            "identity": { "hex": "0eb448383f540a184b4175bf8a4f8161610070e7a7a1818ad1a52c4e1d7fabef" },
+            "name": "\uc0ac\uc774"
+          },
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "Ana"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "seal-alert-keys-no-number",
+      "description": "A card's number that starts at 0 (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 0,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "Ana Ruiz"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "seal-alert-keys-name-empty",
+      "description": "An empty name (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": ""
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "seal-alert-keys-name-65",
+      "description": "A name of 65 code points (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "seal-alert-keys-name-space",
+      "description": "A name that starts with a space (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": " Ana"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "seal-alert-keys-name-override",
+      "description": "A name that turns the direction of what follows (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "\u202eanA"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "seal-alert-keys-name-nfd",
+      "description": "A name not in NFC (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a2" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "Ande\u0301"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "seal-alert-keys-bad-key",
+      "description": "A key that is no point of the curve (rule 382)",
+      "operation": "seal_alert_keys",
+      "inputs": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "pk": { "hex": "0400000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001" },
+        "people": [
+          {
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "rotations": 0,
+            "n": 1,
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "name": "Ana Ruiz"
+          },
+          {
+            "account": { "hex": "d218e4d688ca0841ac40bf163653d0b50f1682d6de170aaf3c8c3956e1077704" },
+            "rotations": 2,
+            "n": 4294967295,
+            "identity": { "hex": "0eb448383f540a184b4175bf8a4f8161610070e7a7a1818ad1a52c4e1d7fabef" },
+            "name": "\uc0ac\uc774"
+          }
+        ],
+        "random": { "hex": "7cdaff1bd98c796a3397eea91a8c63ed576e081deabacbb4dc4bef9fea9f8999" }
+      },
+      "error": "invalid_key"
+    },
+    {
+      "id": "open-alert-keys-good",
+      "description": "The item with the phone key's answer (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "expected": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "people": [
+          {
+            "n": 1,
+            "name": "Ana Ruiz",
+            "account": { "hex": "97525414361236995327ab843ecddaba296639fdf8b96cb79bbc13d0350f5239" },
+            "identity": { "hex": "f110022e37ad2285377e5cafabd9507df2141cf5fa6903869323c766e2adf67b" },
+            "rotations": 0
+          },
+          {
+            "n": 4294967295,
+            "name": "\uc0ac\uc774",
+            "account": { "hex": "d218e4d688ca0841ac40bf163653d0b50f1682d6de170aaf3c8c3956e1077704" },
+            "identity": { "hex": "0eb448383f540a184b4175bf8a4f8161610070e7a7a1818ad1a52c4e1d7fabef" },
+            "rotations": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "open-alert-keys-nobody",
+      "description": "One with no people (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374588cd4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5c76bfcb0b0455812472ba9e675070264237e01b15344c7fcce34185bee0c62ad47fa4a5f0d346281968a8b2f1a0c1b1719472e34d2ec94af6459f2d9ddd319ff6c7fefb523962706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "expected": {
+        "account": { "hex": "4449b624d8bcc2befd584b65218df769a7ec1c7eae2623fd46b2f9152f414145" },
+        "rotations": 0,
+        "n": 1,
+        "secret": { "hex": "3b98d7d64a2f6b3a66fd3460251ffc0f170b30daa034679beb8f4b4399c6bfce" },
+        "people": []
+      }
+    },
+    {
+      "id": "open-alert-keys-other-key",
+      "description": "Another key's answer (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d4d60d32ceb2dda5e25484a238e1bca7a8538cafcdc923e0b9a9d079987051a6" }
+      },
+      "error": "open_failed"
+    },
+    {
+      "id": "open-alert-keys-no-point",
+      "description": "An answer that is no point's x-coordinate (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "0000000000000000000000000000000000000000000000000000000000000001" }
+      },
+      "error": "open_failed"
+    },
+    {
+      "id": "open-alert-keys-changed",
+      "description": "A byte of the ciphertext changed (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590172d5e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "open_failed"
+    },
+    {
+      "id": "open-alert-keys-short",
+      "description": "A ciphertext shorter than its tag (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a56176016263744fd4e4fb5ae2785e3c06ac8c8a0af33462706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "open_failed"
+    },
+    {
+      "id": "open-alert-keys-other-pk",
+      "description": "One that names another key than it was sealed to (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b584104d6a44ead911d38e5abbb105c46ca8bb47fd45feed19d61512333ec6c02046db43fdd8d1e840b5691db7020afa82e2042a483320eb56d3053fc74d05466379b626365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "open_failed"
+    },
+    {
+      "id": "open-alert-keys-notice-vault",
+      "description": "The phone's sealed notice keys (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656c6e6f746963652d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-version",
+      "description": "A version this one doesn't know (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617602626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-extra",
+      "description": "A member more (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a6616e01617601626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-bad-epk",
+      "description": "A key that is no point of the curve (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590172d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52ba673e398e27564224fb568083f06e354162706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b5841040000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000164747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-payload-type",
+      "description": "A payload of notice keys (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590173d4e4fb5ae2785e3c06ac8c8a0bfc3761ed21b66fa04244c93a673d5ceb43e8d6ec74a42e0d6642c13edd6deac804f4343ecf6a1ba874cb519316c53386c0de4cf5f37bee8805b9937bc9066a44813147ffb26f8835deac80379c2a1e4a3d2e6146560adc2fd6a6486ff174b30020f3add31659759cb63c00e5345299e31fc050db2346b2e59d9b66145d3d14fdae5cbec4e0e5d3d6e0af515104cd51d756940b5e77fdf7b04ee03ccd54d39214fdd3fc2c8ab3f824ea857779d097e5232b09d853ea6b935c69a142faefd7b870188fbddd45265fe891a16372bef74762e62086da1441ffd9a3a73f89e475056b62fe74acf911fb0dc16a324d6cb0744ab6f777ef523f44b544c526714e3f09208d7cdd9f8dc6feea61817357cf3d418411cba7a788228d7101cc8f764d4d538465265033528ec1c42c7886a15511834a8df534cb888033851877c128b27116c3e0ae20c12221b145c3f98d59b08070c42e3e3d4fc9a0c14a7d524f17bc499fbbaa56e4c1767a62706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-payload-talk",
+      "description": "A payload with the talk secret in it (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590199dbe4fb5ae2785e3c06b4908438b2c4d915dc2ae634721ae2d1efd78a572d33351e7fa208575dc41954f65684ba7a6c4f50b43fab692cc9b80cb4e515667504e3ffe66cf5a049e789097e22444bd536d7aeba0bf9a8f1e9fe6e3ced4b4ec5aa9b6361cb3a074a942c3c8c32463685fd4883dae7a1d4bd60955ce35f0e2ad6bafa894d77e8e28191772209c332d0e24a5de27b98c3d04614abf5e24b9c37fb114026dc93b1ca9d53a0bcaadd19dd6ec6e13791bec17072fa1b24e79fa6c806887b03bed6ad40f6d038e39712576b3fcb1bd8c4e4dcfd8c8b2cd4c767f885425bc7d33590f3100f8875e29c96bed01318593c99b5198ba77e554a70ba657ce24c1b72dc9780094d51599a521111b14dcc4152da7988e0be5a58cf1856975639edd3bc46a3906a1ac1b6222a9675cf58153b487aa0c115d26f27847da7d77596960bbc016e7aea88ff0360371f0719a7f9b4e8feaba60de3dbab5fb78170fd7a131b979e78085f14985c8befc18fdce1a736104776d73f43087737ca61a764dd91fe9a7a2652b1bb83bfac434468deaca8d002581e5f907d4ca99a62706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-payload-secret",
+      "description": "An alert secret of 31 bytes (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590171d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6faf6e003a39d72c734f066c407c9511141f30191efaf56fdb474533da17b6a0c807f2f6ec6eed9deb7970b0a90c0541823542dbb44fc6068b978f39872e1c462b2f607002c5aeec90c44e6f7a110df88366e43761aaa98c2dfd44713aa5926b73e68fbc157ce2e9919177135d2d38a4076c4dfad566c6fef5543a80f3bbaa73f4fde5bf91610e5fde456888711886c262dafa2a84b3f03fed9919afb15c9eb2ce09d8c87b6e90586228a6ba81e6e08acd8bbfd153275edec52b5b44709b5be26d8487c942c8ba3f45789c042429c4bfdac857a923c9aa9bc2755f4160ba654db6e75bb604ab023933a9133d0f6637de728cd6b16da7ef0db6c7557c9f12bc6f20fa11374abf8b770fcc876d4a513f900622523f448fc0f27864ef53387f1b508fcad27db5eadb53fc27449320c34e4e3bcb6f7e85f7e52bc7d1ba5fb68e70cc35392121bfec6926d41552728c9c715ba9dfaba362706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-payload-no-number",
+      "description": "A number that starts at 0 (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590172d4e4fb5be2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea57ce09d85371619c5061a2c894c197c959cb89bfdd493c44f2bdd991b842c5192024696b36ebe8dfbc20c2859070210da27f5be71c4c7e4cebb1195e4c61b17f50abea7ace2a11fe4934c24d2f5c6c0314474918516dc69f9af6c17577c466350d7398c573cca4966c1ad99a6b4b4c4ef5002052335e94dade0000e2acaa837f2ef389776e9bae772962e90f634213c64be5709b3569cd8b2bc3fda142ad9b65d133383c52bae1603aa337196e9de5c1b4f0d02ca0f862706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-payload-twice",
+      "description": "Someone who is there twice (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590170d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5eb4bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de3e4909a6d0e402019dcd68d5fd6ccfc4959471d1873f7c9235e7b1bed569ef264dacbf58c29f557dd4f70c1e73191a6ed39ec846a0a7553ea4c559846c17067bc5365e476630401338ccf8bb3cb483d72a672ab17b49001a7737f0f6cf26a333355d911b37b0a4ebf02ee48c8404027ffd5ae7452406ba07850bbc623671a1d6436a1df9c123a7bedca21932a2218bb6a10786552656d70f6c39073c1b151a290621ad1816c57225a9604225e255f95ec8a1c6910c1c41b652ccc6fc153f146a1cd326cb4f1f04b4b90803f2492bf99e52febcaa744a39b6dca3424520dc6c1a8fc791f8fa9457d139dab8be962706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-payload-person",
+      "description": "A person with a member more (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a5617601626374590105d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5db7bfc6690f4e8e3d4ff29b408774ac8b9c2483200a5d3b25e14f43319fd7f19c2801c3d57807136e3bdb42d0e81e543b30c7371748415e2b39829b8f379e24ca0c28103c09e093123bbd96b2bc5b333a64016fcfd88b3197a5e5c0d15da4bf72b31b69dc733f988b5238076a6f2bea98767eb146ed225f8527cb746c9e5271aa504e4d3f1d5b8830607c98b472cd80d8ce57cfb47df65286e155a9b85b16e558cbc7b79ea1da0195aff91a46deecf2ecaa6ff6d88dbe30123c2818da515862706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-payload-identity",
+      "description": "A person with no identity key (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a561760162637458d3d4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5db5bfc6690f4e8e3d4ff29b408774ac8b9c24812c1c4a31347a5c7a726bead0e66a4bd5db7974acdc17200139e6d3e9f805a4e189b5c4b003b5e17e2de2ff9b8b620e403b0ef7f61b2eb781a49115b672466b11d4ded6ba2b47b7334368f8c091c6497fa90e172d8b6818573e8c7fc2ab5c63a25df02c459f48c2660f829e2db9cea3788df28f9211d27b6f5e62706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "open-alert-keys-payload-name",
+      "description": "A name no contact card has (rule 382)",
+      "operation": "open_alert_keys",
+      "inputs": {
+        "sealed": {
+          "hex": "a561760162637458fad4e4fb5ae2785e3c06ac8c8a0af33470f636fe29ae5e4edf3e6a344bed6f90cd4f3ba5b26822139da51439aff2e7072c22f480613c273721f7d2cde9d9b9afe4e3e671f1940c5db4bfc6690f4e8e3d4ffe9b40875e999f963d8938115d0661837a7646caaab26b0f7e48c6149edde2008be27e370cbcb266a19eee1b77f1eae8874871e5f99d8b7a2209a57086d84be2f667fc9a276d81bf7f2590ee12f3139049ed9b2e1e2b840218e8dc02d67fc9e1378aa9ea50e48b7a69bf47ea3969d663e5a32b2581c67ad94e261e75605b817b523a3784a0c60405125f06beab6d6dae043b8a889b9918e4f5f23e576cdb3dc13335f0ee16ebb20e1dee62706b5841049bc5dbd36c90a2c80b74d7b41335e6ce2538aa9e444c0fa0ef8e9505c603388a58fddce8fbcae07ac9fc69d8c3079588c730abc48b2b96f274e525e59b8212a26365706b584104785c023ba097fa88d9686f40ea1cd01f436f096c1de05c83da1a9a3aa7381c9542f968026be40a0db46df69fcac0451b71ce7553a6f0a8a38e0545284b61866664747970656b616c6572742d7661756c74"
+        },
+        "random": { "hex": "51c09889f342209f32902b84be56149d931365cc0d92ca9c101c686a3976d1b5" },
+        "shared": { "hex": "d3c40ceed69fe1f003c79ec62fc2b58d2e34080b15699a0a04437f896afc6828" }
+      },
+      "error": "invalid_object"
+    },
+    {
       "id": "open-kept-device-talk",
       "description": "A record with the talk keys a rotation left to store, on an instance with no server (rule 367)",
       "operation": "open_kept_device",

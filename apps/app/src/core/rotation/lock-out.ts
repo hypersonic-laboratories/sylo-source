@@ -328,7 +328,9 @@ async function make(input: LockOutInput, turning: RotatingDevice, plan: Rotation
   if (taken !== undefined && !taken.ok) {
     return { ok: false, code: taken.code };
   }
-  const made = await turning.begin(taken === undefined ? plan : { ...plan, line: taken.line }, prompt);
+  // An account with a talk card has its next talk keys made with the new root key, where this build keeps them (rule 383).
+  const talk = taken?.talk === undefined ? {} : { talk: true as const };
+  const made = await turning.begin(taken === undefined ? plan : { ...plan, line: taken.line, ...talk }, prompt);
   if (!made.ok) {
     // nothing was signed: what this device remembers of its line is as it was, and nothing is reported
     return { ok: false, code: madeCode(made.code) };

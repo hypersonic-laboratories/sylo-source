@@ -52,6 +52,7 @@ private const val LOCK_BLOB = "lock.sealed"
 private const val LOCK_AUTHENTICATORS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
 
 private val BLOB_NAME = Regex("^[A-Za-z0-9._-]{1,128}$")
+private val FOLDER_NAME = Regex("^[a-z][a-z-]{0,63}$")
 
 class CancelledException : CodedException("the person cancelled the check")
 
@@ -135,6 +136,10 @@ class SyloKeysModule : Module() {
 
     Function("erase") { name: String ->
       WholeFile.erase(pageBlob(name))
+    }
+
+    Function("privateFolder") { name: String ->
+      privateFolder(name)
     }
 
     Function("biometrics") {
@@ -412,6 +417,18 @@ class SyloKeysModule : Module() {
     agreement.init(privateKey(alias))
     agreement.doPhase(peer, true)
     return agreement.generateSecret()
+  }
+
+  /** The folder [name] in one apart from the blobs' own, where no backup of the phone reaches. */
+  private fun privateFolder(name: String): String {
+    if (!FOLDER_NAME.matches(name)) {
+      throw KeyFailureException("a folder's name is lowercase letters and dashes")
+    }
+    val folder = File(File(context.noBackupFilesDir, "sylo-private"), name)
+    if (!folder.isDirectory && !folder.mkdirs()) {
+      throw KeyFailureException("the folder can't be made")
+    }
+    return folder.path
   }
 
   private fun pageBlob(name: String): File {

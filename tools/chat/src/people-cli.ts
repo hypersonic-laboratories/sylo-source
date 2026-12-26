@@ -5,9 +5,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { SyloCrypto } from "@sylo/crypto";
+import { type DevDevice, SyloCrypto } from "@sylo/crypto";
 import { MAINTAINER_STATE_FOLDER } from "@sylo/protocol/box/sylo-config";
 import { STAGING_LINK_HOST } from "@sylo/protocol/deployments";
+import { runChats } from "./chats-cli.ts";
 import { loadCore } from "./core-module.ts";
 import { apiFor, type Credentials, credentialsFor, serverOf } from "./credentials.ts";
 import { type IntentLog, unlockLog } from "./device.ts";
@@ -16,7 +17,7 @@ import { LabClient, LabFailure } from "./lab-client.ts";
 import { address, apiUrl, defaultUser, deploymentOf, ENVIRONMENTS, type Environment, UsageError } from "./options.ts";
 import { CREATURES, PeopleError, PeopleStore, ScriptedPerson } from "./people.ts";
 import { PeopleBackend, type PersonReason } from "./people-backend.ts";
-import { type CardFace, identityLine, loadTestBuild, PeopleDevice } from "./people-device.ts";
+import { type CardFace, devKeys, identityLine, loadTestBuild, PeopleDevice } from "./people-device.ts";
 import { RequestsPath } from "./people-path.ts";
 import { PeersSigner, RequestsPerson } from "./people-requests.ts";
 import { isRequestStep, mustBeTestRun, REASONS, REQUEST_ARITY, type RequestStep, refuseProduction, requestStep } from "./people-requests-cli.ts";
@@ -61,6 +62,11 @@ Requests and questions between people, through each one's own Sylo (staging and 
   report <id> [--reason <reason>]                  report who sent it, with its signed items
   requests-run --user <a> --with <b>               the whole path between two users: pass or fail for each step, with its time
 
+Chats between people, from a scripted phone of each (staging, dev and local; dev users of its own, whose accounts begin on that phone;
+docs/ops/chats-run.md):
+  chats-run --user <a> --with <b>                  two users write to each other, one locks a phone out, one blocks the other: pass or fail
+                                                   for each step, with what it saw and its time
+
 <who> is a contact's name as their card says it, or the start of their account id, and <id> the start of a card's id, as requests prints it.
 --from reads the link file another dev user's invite step wrote on this computer.
 
@@ -68,6 +74,8 @@ Requests and questions between people, through each one's own Sylo (staging and 
   --api      the backend (https://); SYLO_API_URL sets one
   --user     the dev user (default: SYLO_DEV_USER, else dev-me)
   --reason   ${REASONS.join(", ")} (the default)
+  --watch    a folder with a local stack's edge.log, backend.log, pushes.jsonl and databases, which chats-run then looks at as well (local alone)
+  --tail     a file the edge's events go to while chats-run runs (pnpm edge:tail), which its log step then reads (staging and dev)
   --timeout  the seconds one wait for your Sylo lasts (default: ${DEFAULT_WAIT_S})
 
 Exit codes: 0 done; 1 the step didn't go through, or unchanged found a change; 2 bad arguments or no sign-in.`;
@@ -81,6 +89,8 @@ export interface PeopleIo {
   readonly output: { write(text: string): unknown };
   readonly files?: Files;
 }
+
+const CHATS_RUN = "chats-run";
 
 const STEPS = [
   ...(Object.keys(REQUEST_ARITY) as RequestStep[]),
@@ -101,6 +111,7 @@ const STEPS = [
   "show",
   "snapshot",
   "unchanged",
+  CHATS_RUN,
 ] as const;
 type Step = (typeof STEPS)[number];
 
@@ -114,8 +125,12 @@ export interface PeopleCommand {
   readonly linkFile?: string;
   readonly printLink: boolean;
   readonly face?: Partial<CardFace>;
-  /** The other dev user of `requests-run`. */
+  /** The other dev user of `requests-run` and `chats-run`. */
   readonly other?: string;
+  /** Where a local stack writes its logs, for `chats-run`. */
+  readonly watch?: string;
+  /** A file the deployment's edge events go to during `chats-run`. */
+  readonly tail?: string;
   readonly reason?: PersonReason;
   readonly waitMs: number;
 }
@@ -139,6 +154,7 @@ const ARITY: Readonly<Record<Step, number>> = {
   show: 0,
   snapshot: 1,
   unchanged: 1,
+  [CHATS_RUN]: 0,
 };
 
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -172,7 +188,7 @@ export function parsePeopleArgs(argv: readonly string[], environ: Readonly<Recor
     env,
     api: values.api === undefined ? undefined : apiUrl(values.api, "--api"),
     user,
-    ...given({ from: values.from, linkFile: values["link-file"], other: values.with, reason: reasonOf(values.reason) }),
+    ...given({ from: values.from, linkFile: values["link-file"], other: values.with, watch: values.watch, tail: values.tail, reason: reasonOf(values.reason) }),
     printLink: values["print-link"] === true,
     face: faceOf(values),
     waitMs: waitOf(values.timeout) * 1000,
@@ -227,14 +243,25 @@ function checkStep(step: Step, args: readonly string[], values: Values): void {
   if (values.creature !== undefined && !(CREATURES as readonly string[]).includes(values.creature)) {
     throw new UsageError(`--creature is one of ${CREATURES.join(", ")}`);
   }
-  if ((step === "requests-run") !== (values.with !== undefined)) {
-    throw new UsageError("requests-run takes the other dev user with --with <user>, and no other step does");
+  if ((step === "requests-run" || step === CHATS_RUN) !== (values.with !== undefined)) {
+    throw new UsageError(`requests-run and ${CHATS_RUN} take the other dev user with --with <user>, and no other step does`);
   }
+  checkWatched(step, values);
   if (step === "card" && values.name === undefined) {
     throw new UsageError("card takes --name");
   }
   if (step === "terms" && !/^\d{4}-\d{2}-\d{2}$/.test(args[0] ?? "")) {
     throw new UsageError("terms takes the version as YYYY-MM-DD");
+  }
+}
+
+/** Where `chats-run` reads what it looks at beside the routes: a local stack's folder, or a file a deployment's edge events go to. */
+function checkWatched(step: Step, values: Values): void {
+  if (values.watch !== undefined && !(step === CHATS_RUN && values.env === "local")) {
+    throw new UsageError(`--watch goes with ${CHATS_RUN} --env local`);
+  }
+  if (values.tail !== undefined && !(step === CHATS_RUN && values.env !== "local")) {
+    throw new UsageError(`--tail goes with ${CHATS_RUN} on staging or dev: a local stack's logs are in --watch`);
   }
 }
 
@@ -262,6 +289,8 @@ function parse(argv: readonly string[]) {
       creature: { type: "string" },
       birthday: { type: "string" },
       with: { type: "string" },
+      watch: { type: "string" },
+      tail: { type: "string" },
       reason: { type: "string" },
       timeout: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
@@ -293,11 +322,17 @@ export async function runPeople(argv: readonly string[], io: PeopleIo): Promise<
   }
   const files = io.files ?? diskFiles;
   try {
+    const { step, args, reason } = command;
+    if (step === CHATS_RUN) {
+      const { env, api, user, other = "", watch, tail } = command;
+      const store = new PeopleStore(files, peopleFile(io.home, env));
+      const run = { env, api, user, other, ...given({ watch, tail }) };
+      return (await runChats(run, { home: io.home, environ: io.environ, files, store, say: (line) => say([line]) })) ? 0 : 1;
+    }
     const me = await signedIn(command, command.user, io, files);
     if (command.other !== undefined) {
       return await runPathWith(me, await signedIn(command, command.other, io, files), command, io, say);
     }
-    const { step, args, reason } = command;
     if (isRequestStep(step)) {
       say(await connected(me, command, io, (requests) => requestStep(requests, step, args, reason)));
       return 0;
@@ -324,8 +359,8 @@ async function connected<T>(me: SignedIn, command: PeopleCommand, io: PeopleIo, 
 }
 
 async function connect(me: SignedIn, command: PeopleCommand, io: PeopleIo): Promise<RequestsPerson> {
-  const { device, person, credentials, log } = me;
-  const signer = new PeersSigner({ crypto: device.crypto, device: device.device, chain: device.chain, log });
+  const { device, dev, person, credentials, log } = me;
+  const signer = new PeersSigner({ crypto: device.crypto, device: dev, chain: device.chain, log });
   const url = address(command.env, undefined, io.home);
   refuseProduction(url);
   const line = await LabClient.connect({
@@ -361,7 +396,7 @@ function pictureAt(path: string): Uint8Array {
   }
 }
 
-type OwnCommand = PeopleCommand & { readonly step: Exclude<Step, RequestStep> };
+type OwnCommand = PeopleCommand & { readonly step: Exclude<Step, RequestStep | typeof CHATS_RUN> };
 
 async function runStep(me: SignedIn, command: OwnCommand, io: PeopleIo, files: Files, say: (lines: readonly string[]) => void): Promise<number> {
   const { person } = me;
@@ -469,6 +504,8 @@ async function tellsBlock(me: SignedIn, command: PeopleCommand, io: PeopleIo): P
 interface SignedIn {
   readonly person: ScriptedPerson;
   readonly device: PeopleDevice;
+  /** The device's own keys, which sign sessions for their Sylo. */
+  readonly dev: DevDevice;
   readonly credentials: Credentials;
   readonly log: IntentLog;
 }
@@ -500,7 +537,7 @@ async function signedIn(command: PeopleCommand, user: string, io: PeopleIo, file
   if (!heads.ok) {
     throw new SignInError(`couldn't read ${user}'s chain: HTTP ${heads.status} (${heads.code})`);
   }
-  const opened = PeopleDevice.open({ crypto: core, test, device: dev, heads: heads.value });
+  const opened = PeopleDevice.open({ crypto: core, test, keys: devKeys(dev, test), heads: heads.value });
   if (!opened.ok) {
     throw new SignInError(`${user}'s stored chain doesn't open here: ${opened.code}`);
   }
@@ -518,5 +555,5 @@ async function signedIn(command: PeopleCommand, user: string, io: PeopleIo, file
   // The other dev user's steps know this one for a test account by it.
   person.remembered();
   const log = unlockLog({ api, backendToken: async () => (await session.token()).backendToken });
-  return { person, device, credentials, log };
+  return { person, device, dev, credentials, log };
 }

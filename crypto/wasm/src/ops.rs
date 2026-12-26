@@ -47,7 +47,7 @@ use sylo_crypto_core::held;
 use sylo_crypto_core::keyrelease::KeyRelease;
 use sylo_crypto_core::keyring::Keyring;
 use sylo_crypto_core::keys::Activation;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::line::Act;
 use sylo_crypto_core::pair::Pairing;
 use sylo_crypto_core::platform::PlatformDevice;
@@ -56,10 +56,10 @@ use sylo_crypto_core::random::Random;
 use sylo_crypto_core::recording::PartSealer;
 use sylo_crypto_core::restore::HeldHandoff;
 use sylo_crypto_core::root::{HeldLogins, Root};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::rotate::{Held as HeldRotation, Pending};
 use sylo_crypto_core::service::ServiceKey;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::talk_handle::Talk;
 use sylo_crypto_core::trace::TraceKey;
 use sylo_crypto_core::vault::Blind;
@@ -183,17 +183,20 @@ pub(crate) enum Object {
     ServerKey(Box<sylo_crypto_core::server::ServerKey>),
     /// A rotation a device began (crypto objects spec, rule 340): the new ARK and the head it will sign, until it is finished or dropped.
     /// Native instances only, as the calls that make one are.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     Rotation(Box<Pending>),
     /// A rotation whose head is made and held back while its handoff waits for the `biometric` key's signature (rule 357).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     HeldRotation(Box<HeldRotation>),
     /// A head that changes the trusted set, held back until its line statement is signed (rule 357).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     LineAct(Box<Act>),
     /// A talk record's keys and the chat secrets opened with them (crypto objects spec, rule 374).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     Talk(Box<Talk>),
+    /// What opening a chat's alert waits with for the phone key's answer (crypto objects spec, rule 382).
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+    AlertRequest(Box<Blind>),
     #[cfg(feature = "card-pay")]
     CardCode(Box<card::CardCode>),
 }
@@ -434,19 +437,21 @@ impl State {
             "server_connection" => (matches!(object, Object::ServerConnection(_)), "not a connection's nonce"),
             "proven" => (matches!(object, Object::Proven(_)), "not a proven activation"),
             "server_key" => (matches!(object, Object::ServerKey(_)), "not a server key"),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "rotation" => (matches!(object, Object::Rotation(_) | Object::HeldRotation(_)), "not a rotation"),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "line_act" => (matches!(object, Object::LineAct(_)), "not a head held for its line statement"),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "talk" => (matches!(object, Object::Talk(_)), "not talk keys"),
+            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+            "alert_request" => (matches!(object, Object::AlertRequest(_)), "not an alert's request"),
             #[cfg(feature = "card-pay")]
             "card_code" => (matches!(object, Object::CardCode(_)), "not a card's code"),
             _ => {
                 return Err(misuse(
                     "kind is service_key, chain, activation, dev, device, vault_request, keyrelease, pairing, fill_key, view, trace_key, recording_part, \
                      backup_sealer, restore_key, backup_opener, home_channel, package_opening, file_list, rest_key, web_device, held, server_challenge, \
-                     server_connection, proven, server_key, rotation, line_act, talk or card_code",
+                     server_connection, proven, server_key, rotation, line_act, talk, alert_request or card_code",
                 ));
             }
         };
@@ -531,8 +536,10 @@ impl State {
             | Object::ServerConnection(_)
             | Object::Proven(_)
             | Object::ServerKey(_) => Err(misuse("not a dev or platform device")),
-            #[cfg(not(target_arch = "wasm32"))]
-            Object::Rotation(_) | Object::HeldRotation(_) | Object::LineAct(_) | Object::Talk(_) => Err(misuse("not a dev or platform device")),
+            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+            Object::Rotation(_) | Object::HeldRotation(_) | Object::LineAct(_) | Object::Talk(_) | Object::AlertRequest(_) => {
+                Err(misuse("not a dev or platform device"))
+            }
             #[cfg(feature = "card-pay")]
             Object::CardCode(_) => Err(misuse("not a dev or platform device")),
         }
@@ -712,7 +719,7 @@ impl State {
     }
 
     /// Takes a rotation out of the map, so it is finished at most once: a handle of another kind is refused and stays.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     pub(crate) fn take_rotation(&mut self, handle: u32) -> Result<Box<Pending>, Fault> {
         if !matches!(self.get(handle)?, Object::Rotation(_)) {
             return Err(misuse("not a rotation"));
@@ -721,7 +728,7 @@ impl State {
     }
 
     /// Takes a held rotation out of the map, so its handoff is finished at most once: a handle of another kind is refused and stays.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     pub(crate) fn take_held_rotation(&mut self, handle: u32) -> Result<Box<HeldRotation>, Fault> {
         if !matches!(self.get(handle)?, Object::HeldRotation(_)) {
             return Err(misuse("not a rotation held for its handoff"));
@@ -730,7 +737,7 @@ impl State {
     }
 
     /// Takes a head held for its line statement out of the map, so it is given at most once: a handle of another kind is refused and stays.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     pub(crate) fn take_line_act(&mut self, handle: u32) -> Result<Box<Act>, Fault> {
         if !matches!(self.get(handle)?, Object::LineAct(_)) {
             return Err(misuse("not a head held for its line statement"));
@@ -738,13 +745,13 @@ impl State {
         if let Some(Object::LineAct(act)) = self.handles.remove(&handle) { Ok(act) } else { Err(misuse(NO_HANDLE)) }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     pub(crate) fn talk(&self, handle: u32) -> Result<&Talk, Fault> {
         if let Object::Talk(talk) = self.get(handle)? { Ok(talk) } else { Err(misuse("not talk keys")) }
     }
 
     /// Runs `operate` on talk keys with the rest of the state at hand (the account's chain), as [`State::with_pairing_and`] does.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     pub(crate) fn with_talk<T>(&mut self, handle: u32, operate: impl FnOnce(&mut Talk, &State) -> Result<T, Fault>) -> Result<T, Fault> {
         let taken = if matches!(self.handles.get(&handle), Some(Object::Talk(_))) { self.handles.remove(&handle) } else { None };
         let Some(Object::Talk(mut taken)) = taken else {
@@ -761,6 +768,15 @@ impl State {
             return Err(misuse("not a vault request"));
         }
         if let Some(Object::VaultRequest(blind)) = self.handles.remove(&handle) { Ok(blind) } else { Err(misuse(NO_HANDLE)) }
+    }
+
+    /// Takes an alert's request out of the map, so it opens at most one alert: a handle of another kind is refused and stays.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+    pub(crate) fn take_alert_request(&mut self, handle: u32) -> Result<Box<Blind>, Fault> {
+        if !matches!(self.get(handle)?, Object::AlertRequest(_)) {
+            return Err(misuse("not an alert's request"));
+        }
+        if let Some(Object::AlertRequest(blind)) = self.handles.remove(&handle) { Ok(blind) } else { Err(misuse(NO_HANDLE)) }
     }
 
     /// Runs `operate` on an activation's keys and a chain at once: the activation is taken out of the map for the call and always put back. A
@@ -1041,7 +1057,7 @@ fn finish(outcome: Result<Tape, Fault>) -> (Status, Vec<u8>) {
 
 /// What only a person's full device makes for other people: a line's statements and the heads held for them, a card, talk keys, and what it
 /// signs, seals and opens in a chat. Native instances only.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 fn between_people(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
     match operation.split_once('.').unwrap_or((operation, "")) {
         // a line statement, and a head held back for one (crypto objects rule 357)
@@ -1057,6 +1073,8 @@ fn between_people(operation: &str, args: Args<'_>, state: &mut State, random: &m
         // the calls that put a chat's secret behind a talk handle, and the others (crypto objects rules 374 and 378 to 382)
         ("talk", action @ ("open_key_set" | "make_key_set")) => chat::device::key_set(action, args, state, random),
         ("talk", action) => chat::device::dispatch(action, args, state, random),
+        // an alert opened with what a talk handle sealed for the phone's notification code (crypto objects rule 382)
+        ("alert", _) => chat::device::alert(operation, args, state, random),
         _ => Err(unknown(operation)),
     }
 }
@@ -1094,7 +1112,7 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         // a web device's retire is made by its key page with no chain (crypto objects rule 258)
         "cancel" if matches!(operation, "cancel.retire_prepare" | "cancel.retire_finish") => chain::retire(operation, args),
         // What a device holding the recovery words makes for a head (crypto objects spec, rules 330 and 332): native instances only.
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "bundle" if matches!(operation, "bundle.members_digest" | "bundle.recovery_key" | "bundle.recovery_statement") => {
             platform::words(operation, args, state.server(), random)
         }
@@ -1108,9 +1126,9 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         // account signs its first statement with its identity key for the tools that stand in for a phone; never the release module.
         #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "line" if matches!(operation, "line.first_members" | "line.sign") => peers::statement::dispatch(operation, args, state, random),
-        #[cfg(not(target_arch = "wasm32"))]
-        "line" | "talk" => between_people(operation, args, state, random),
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+        "line" | "talk" | "alert" => between_people(operation, args, state, random),
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "dev" | "device"
             if matches!(
                 operation.split_once('.'),
@@ -1146,7 +1164,7 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
                 None => platform::dispatch(operation, args, state, random),
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "background" => platform::background(operation, args),
         "keyrelease" => keyrelease::dispatch(operation, args, state, random),
         "pairing" | "companion" | "hands" if !matches!(operation, "companion.verify" | "hands.verify") => pairing::dispatch(operation, args, state, random),
@@ -1160,10 +1178,10 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         "hub" => hub::dispatch(operation, args),
         "invite" => invite::dispatch(operation, args),
         // A contact card's box (the people spec, rules 55 and 56) is a phone's alone: native instances only.
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "contact_card" => invite::card(operation, args, random),
         // Its photo's box (rules 61 and 62), likewise.
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "contact_photo" => invite::photo(operation, args, random),
         "trace" => trace::dispatch(operation, args, state, random),
         "web_unlock" if operation == "web_unlock.verify" => chain::dispatch(operation, args, state),

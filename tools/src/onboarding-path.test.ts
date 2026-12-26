@@ -85,7 +85,7 @@ describe("where a signed-in person lands", () => {
     expect(bridge).toContain('if (standing === "on" && !wasOn) setWasOn(true);');
     expect(bridge).toContain("const returning = (loaded?.hasStood ?? false) || wasOn;");
     expect(bridge).toMatch(
-      /this\.#adopt\(\{\s*credential: undefined,\s*profile: undefined,\s*phoneCheckedFor: undefined,\s*hasStood: this\.loaded\.get\(\)\?\.hasStood \?\? false,\s*\}\);/,
+      /this\.#adopt\(\{\s*credential: undefined,\s*profile: undefined,\s*phoneCheckedFor: undefined,\s*hasStood: this\.loaded\.get\(\)\?\.hasStood \?\? false,\s*hasLeft: !again,\s*\}\);/,
     );
     // what the device kept is in the store before the first publish, taken by your Sylo or not (the walk test's launch stands in for this)
     expect(bridge).toMatch(/if \(kept\.profile\) showKeptProfile\(kept\.profile\);\s*o\.loadKept\(kept\);/);

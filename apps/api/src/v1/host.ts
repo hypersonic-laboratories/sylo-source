@@ -259,11 +259,15 @@ function appRefused(check: HomeCheck): boolean {
 }
 
 // Rules 159 and 166: a host writes the account's packages and deletes the scopes' records and blobs left from the cloud, and nothing else of
-// them; a put, a re-wrap or a change in `vault` in a changeset, and an upload that isn't a package's, are a home's to keep at home.
+// them; a put, a re-wrap or a change in `vault` in a changeset, and an upload that isn't a package's, are a home's to keep at home. Rule 238: a
+// chat's alert is the edge's alone to ask for, so a computer can't put one of its making on the person's phones.
 function hostRefused(check: HomeCheck): boolean {
   const { route, params, body } = check;
   if (route.name === "post_changeset") {
     return (body as { readonly changes: readonly Change[] }).changes.some((change) => change.op !== "delete" || change.scope === "vault");
+  }
+  if (route.name === "post_notify") {
+    return (body as { readonly kind: string }).kind === "chat";
   }
   return route.name === "put_blob" && !isPackage(params);
 }

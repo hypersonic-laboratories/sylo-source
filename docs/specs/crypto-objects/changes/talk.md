@@ -3,8 +3,8 @@
 - **PR:** (this PR)
 - **Rules:** new rules 371 (the epoch name `talk-box`), 372 (the talk secrets), 373 (the talk record), 374 (which record a device uses), 375 (the talk
   card), 376 (checking one), 377 (a chat's name and running hash), 378 (the key set), 379 (the message), 380 (the removal), 381 (the card entry), 382
-  (the alert) and 383 (talk and a rotation), claimed in #498. Rules 10, 17, 25, 28, 32, 35, 49, 62, 64, 121, 122, 253, 290, 340, 357 and 367 amended
-  in place, and the Operations, Errors, Extension points, Security considerations and Vectors sections. Five new codes: `card_conflict`,
+  (the alert) and 383 (talk and a rotation), claimed in #498. Rules 10, 17, 25, 28, 32, 35, 49, 62, 64, 121, 122, 199, 253, 290, 340, 357 and 367
+  amended in place, and the Operations, Errors, Extension points, Security considerations and Vectors sections. Five new codes: `card_conflict`,
   `held_broken`, `wrong_chat`, `entry_broken`, `card_void`. Text only
 - **Deep-gated:** yes
 
@@ -105,34 +105,46 @@ the core refuse it in what a rotation is told to drop.
   deletes its own record, says `talk_stored` and uses the one taken (rule 374). When none wait and there is no card under the new identity, it makes
   one with `make_talk`. An older build can't reopen the device while keys wait (rule 367).
 - **PR 7 and a line started over** (rule 357): the device that starts it over first makes the next talk card, with the next `n`, though the identity
-  is the same. Then it publishes the first statement and puts the new line with that card in every chat. The log takes the new line only with a newer
-  card (rule 381), so without one the chat stays stuck. A device that finds the new line missing in a chat, and the newest card there already, makes
-  the next card first (the chats spec, rule 18). Once the two linked again, the other person's device puts the entry in if it isn't there, and its own
-  person's entry with the new `other`.
-- **PR 7 and whose line it is** (the chats spec, rules 21 to 23): for its own person the app gives the check its own line's first id and newest
+  is the same. Then it publishes the first statement. Where the backend holds no line to take a card under, the card goes right after the statement.
+  The log takes the new line only with a newer card (rule 381), so without one the chat stays stuck. The app keeps a note, over a restart, that the
+  account has a newer card than its chats may have.
+- **PR 7 and what the check of a log needs later:** the app keeps, for each contact, the pins it held before, each with its first id, number and
+  statement, and the statements it walks when a pin moves. They stay when the person removes a contact, since linking again shows the same chat (the
+  chats spec, rule 25). The contact's card goes.
+- **PR 8 and what the phone keeps** (rule 199): the list, each chat's log and messages, the read places and what waits to be sent are sealed under
+  `vault`, on a store of their own that no backup of the phone takes and that has no size. Rule 199 says what that means for the person: opening it
+  asks them nothing, a restart shuts it until the first unlock, and a locked phone's alerts don't need it. Nothing a Sylo or the relay sends takes the
+  place of what the phone checked. A start that finds no sign-in wipes none of it: only a sign-out, another account or a removal does.
+- **PR 8, the engine, and a newer card:** it puts the newest card, and after a line started over the new line with it, in every chat, and only then
+  clears the app's note. A device that finds the new line missing in a chat, and the newest card there already, makes the next card first (the chats
+  spec, rule 18). Once the two linked again, the other person's device puts the entry in if it isn't there, and its own person's entry with the new
+  `other`.
+- **PR 8 and whose line it is** (the chats spec, rules 21 to 23): for its own person the app gives the check its own line's first id and newest
   statement, and the first id and the newest statement of an earlier line, as far as `verify_own_line` passes it on its chain cut after one of its
-  heads. For the other person it gives the pin's first id, number and statement, and those of the pins it held before, which it has to keep from now
-  on, each good no further than its statement. They go in oldest first, the line of today last. It keeps the statements it walks when a pin moves, and
-  gives them at every check until the log reaches the pin. When a pin or its own line moves, it checks each log it kept again, with no entries, and
-  asks `card_good` again for the messages. `card_good` always gets every line; the check gets a new one only once the log has it. A log past its pin
-  makes it ask for the record before it seals. A check that refuses names no place, so the app gives fewer entries until one passes. A beginning it
-  can't bear out hides its messages and stops nothing; an entry of a new line that isn't in yet is waited for, and brought. The words for both are in
-  rule 23 there. With no pin it takes the check's `other` only when its own person's newest card in the log has the count of rotations its own chain
-  has: the core drops `other` only when the reader's count is the higher one, so the app compares the two itself (rule 21 there). It seals to a card
-  from the log only on a line with `held`, at a statement no higher than that (rule 20 there). `card_good` takes the hashes up to the furthest cut of
-  the cards after the message's.
-- **PR 7 and a cut** (the chats spec, rules 18 and 21): the app keeps a chain of running hashes it worked out itself, and names only those in a cut,
+  heads. For the other person it gives the pin's first id, number and statement, and those of the pins it held before, each good no further than its
+  statement. They go in oldest first, the line of today last. It gives the statements it kept at every check until the log reaches the pin. When a pin
+  or its own line moves, it checks each log it kept again, with no entries, and asks `card_good` again for the messages. `card_good` always gets every
+  line; the check gets a new one only once the log has it. A log past its pin makes it ask for the record before it seals. A check that refuses names
+  no place, so the app gives fewer entries until one passes. A beginning it can't bear out hides its messages and stops nothing; an entry of a new
+  line that isn't in yet is waited for, and brought. The words for both are in rule 23 there. With no pin it takes the check's `other` only when its
+  own person's newest card in the log has the count of rotations its own chain has: the core drops `other` only when the reader's count is the higher
+  one, so the app compares the two itself (rule 21 there). It seals to a card from the log only on a line with `held`, at a statement no higher than
+  that (rule 20 there). `card_good` takes the hashes up to the furthest cut of the cards after the message's.
+- **PR 8 and a cut** (the chats spec, rules 18 and 21): the app keeps a chain of running hashes it worked out itself, and names only those in a cut,
   `own` or `brought`, never one from an entry or an answer. Reading back, it ends at an earlier entry's cut only when that names its own chain's
   running hash. With a `brought` entry of the same card in, it gives `card_good` the log as checked before that entry, since the core drops that
   entry's cut once the `own` one is in. After `log_moved` and `behind` it reads on and works the cut out again; when `behind` meets the same cut
   twice, it names the place it began to read at. It asks `card_good` about the newest message under each card, and again whenever an entry with a card
   comes in. It doesn't ask while the furthest later cut is past the newest message it has: the core answers `card_void` for hashes that don't reach
   that cut, which here only means that they aren't in yet.
-- **PR 10, alerts:** the way out of the core for the alert secret, which has none yet: sealed to a key the phone's notification code alone holds (rule
-  374). And `open_alert` for that code, which so far has its vectors and no call. The app stores for it each contact's identity and the number of
-  their newest card, as it checked them itself. The notification code never writes a number it read in an alert (rule 382).
-- **Production doesn't turn lock-out on before the build that carries PR 7.** Until then a lock-out there leaves the person's chats waiting with no
-  device that can end it. The release list of the lock-out switch gets this line with PR 7.
+- **PR 10, alerts:** the core has the way out for the alert secret, sealed with the people the phone knows to the key it keeps for its notification
+  code (rules 374 and 382: `seal_alert_keys` on a talk handle), and the call that opens the item and an alert in one step, for native code alone. Left
+  for the phone build: the app writes the item, with each contact's identity, the number of their newest card and their name, as it checked them
+  itself, and says `chats` with its push token (the backend API spec, rule 106) only in a build that opens alerts. The notification code never writes
+  a number it read in an alert (rule 382). `CORE_VERSION` stays 5: no other device meets the item.
+- **Production doesn't turn lock-out on before the build that carries PR 7 and PR 8.** PR 7 makes the next talk card at a lock-out, and PR 8 puts it
+  in every chat. With only the first, a lock-out there still leaves the person's chats waiting with no device that can end it. The comment on the
+  lock-out switch in the app's `release.ts` says so.
 
 ## For groups, later (PR 17)
 

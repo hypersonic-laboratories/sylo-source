@@ -56,15 +56,17 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
             let log = chat_log::verify_entries(args.text("chat")?, &args.byte_list("entries")?, from, &known_lines(args)?)?;
             Ok(results([("log", said(log.to_map()?))]))
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "chat.card_good" => device::card_good(args),
         _ => Err(unknown(operation)),
     }
 }
 
 /// What only a person's own device does (rules 374 and 378 to 382): native instances only.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) mod device {
+    use sylo_crypto_core::alert::Known;
+    use sylo_crypto_core::alert_keys::{self, Person, Shown};
     use sylo_crypto_core::chat::{LogPlace, RunPlace};
     use sylo_crypto_core::chat_log::Log;
     use sylo_crypto_core::chat_message::{NewMessage, Place};
@@ -73,7 +75,7 @@ pub(super) mod device {
     use sylo_crypto_core::talk_handle::{NewAlert, NewEntries, NewSet, Newest, Talk};
 
     use super::super::peers::u32_of;
-    use super::super::{Args, Fault, State, misuse, results, unknown};
+    use super::super::{Args, Fault, Object, State, int, misuse, results, unknown};
     use super::{epoch_of, known_lines, said};
     use crate::tape::Tape;
 
@@ -151,7 +153,44 @@ pub(super) mod device {
                     NewAlert { chat: args.text("chat")?, id: *args.array_of("id")?, words: args.text("words")?, to: args.bytes("to")?, at: args.uint("at")? };
                 Ok(results([("alert", Tape::Bytes(talk.make_alert(&newest(args, state)?, &new, random)?))]))
             }
+            "seal_alert_keys" => {
+                let people = args.maps("people")?;
+                let people = people.iter().map(|person| {
+                    let number = Number { rotations: u32_of(*person, "rotations")?, n: u32_of(*person, "n")? };
+                    let known = Known { account: *person.array_of("account")?, identity: *person.array_of("identity")?, number };
+                    Ok(Person { known, name: person.text("name")? })
+                });
+                let people = people.collect::<Result<Vec<_>, Fault>>()?;
+                let sealed = talk.seal_alert_keys(&newest(args, state)?, args.bytes("alertPk")?, &people, random)?;
+                Ok(results([("sealed", Tape::Bytes(sealed))]))
+            }
             _ => Err(unknown(action)),
+        }
+    }
+
+    /// `alert.request` and `alert.open`: a phone's notification code opening an alert with what a talk handle sealed for it (rule 382). They
+    /// take no handle of keys: a call holds that item and its key's answer, and gives what the alert says.
+    pub(in super::super) fn alert(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
+        match operation {
+            "alert.request" => {
+                let (blind, point) = alert_keys::request(args.bytes("sealed")?, random)?;
+                Ok(results([("handle", state.keep(Object::AlertRequest(Box::new(blind)))?), ("point", Tape::bytes(&point))]))
+            }
+            "alert.open" => {
+                // The request is used once, whatever the answer, as a vault's is.
+                let blind = state.take_alert_request(args.handle("request")?)?;
+                let keys = alert_keys::open(&blind, args.bytes("sealed")?, args.bytes("shared")?)?;
+                let Shown { said, name } = keys.open_alert(args.bytes("alert")?, args.uint("now")?)?;
+                Ok(results([
+                    ("name", Tape::Text(name)),
+                    ("words", Tape::Text(said.words)),
+                    ("from", Tape::bytes(&said.from)),
+                    ("chat", Tape::Text(said.chat)),
+                    ("id", Tape::bytes(&said.id)),
+                    ("at", int(said.at)?),
+                ]))
+            }
+            _ => Err(unknown(operation)),
         }
     }
 

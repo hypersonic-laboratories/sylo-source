@@ -74,9 +74,10 @@ export async function removeHere(
   for (const account of accounts) {
     await forgetUnclaimed(ctx, account);
     await forgetPhoto(ctx, account);
-    // a link the person joined here with them that still waits for its pin ends with them, at once (./joined-links.ts)
     if (reader !== undefined) {
+      // a link the person joined here with them that still waits for its pin ends with them, at once (./joined-links.ts)
       await ctx.joined.drop(encodeBase64url(reader.account()), account).catch(() => undefined);
+      await ctx.notes?.removed(encodeBase64url(reader.account()), account);
     }
   }
   await ctx.outbox.send([...endingsOf(records.length > 0 ? records : contacts, forget), ...more]);

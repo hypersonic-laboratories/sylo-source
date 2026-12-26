@@ -6,7 +6,8 @@
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContactsClient } from "./contacts-client.ts";
-import { ADDS_PER_SECOND, PERSON_READS_PER_PASS, PinKeeper, startPinKeeper } from "./pin-keeper.ts";
+import type { PinWalk } from "./pin-history.ts";
+import { ADDS_PER_SECOND, PERSON_READS_PER_PASS, type PinChecked, PinKeeper, type PinsDevice, startPinKeeper } from "./pin-keeper.ts";
 import { PERSON_EVERY_MS } from "./pin-looks.ts";
 import { accountOf, FakePinSource, FakePinsDevice, FakeSylo, fakePin, flush, readPin } from "./test-contacts.ts";
 
@@ -200,6 +201,26 @@ describe("a contact the Sylo walked ahead of", () => {
     expect(source.pinOf(accountOf(2))?.n).toBe(4);
     expect(readPin(sylo.contacts.get(accountOf(2)) ?? "").n).toBe(4);
     expect(sylo.adds().filter((account) => account === accountOf(2))).toHaveLength(2);
+  });
+
+  it("where each pin stands is noted before it moves, and the walk that moved it after", async () => {
+    const { sylo, keeper, source } = rig(1, { connected: false });
+    const noted: { readonly account: string; readonly n: number | undefined; readonly walk: PinWalk | undefined }[] = [];
+    Object.assign(source, {
+      notes: {
+        pinned: async (_device: PinsDevice, account: string, pin: PinChecked, walk?: PinWalk) => {
+          noted.push({ account, n: pin.ok ? pin.n : undefined, walk });
+        },
+      },
+    });
+    source.lines.set(accountOf(1), 6);
+    sylo.waiting = [{ account: accountOf(1), state: "ahead", n: 4, line: encodeBase64url(new Uint8Array(32).fill(4)) }];
+    sylo.takesContacts = true;
+    sylo.connect();
+    await settle(keeper);
+    expect(noted[0]).toEqual({ account: accountOf(1), n: 0, walk: undefined });
+    expect(noted[1]).toMatchObject({ account: accountOf(1), n: 4, walk: { from: 0 } });
+    expect(noted[1]?.walk?.line).toHaveLength(6);
   });
 
   it("a line not served that far yet signs nothing, and is asked again at the next frame", async () => {

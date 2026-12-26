@@ -685,6 +685,33 @@ describe("response schemas", () => {
     expect(["ask", "group", "keys", "login", "device", "join", "review"].filter((kind) => takes({ kind }))).toEqual([]);
   });
 
+  test("take a chat's alert at exactly its 2304 bytes, and nothing beside it (rule 238)", () => {
+    const takes = (body: unknown) => postNotifyBodySchema.safeParse(body).success;
+    const alert = "A".repeat(3072);
+    expect(takes({ kind: "chat", alert })).toBe(true);
+    expect(takes({ kind: "chat", alert: "A".repeat(3070) })).toBe(false);
+    expect(takes({ kind: "chat", alert: "A".repeat(3074) })).toBe(false);
+    expect(takes({ kind: "chat", alert: "+".repeat(3072) })).toBe(false);
+    expect(takes({ kind: "chat" })).toBe(false);
+    expect(takes({ kind: "chat", alert, notice: { id: "A".repeat(22), envelope: "AA" } })).toBe(false);
+    expect(takes({ kind: "chat", notice: { id: "A".repeat(22), envelope: "AA" } })).toBe(false);
+    for (const [name, value] of Object.entries({ chat: "c", from: "ana", name: "Ana", count: 1, text: "hi" })) {
+      expect(takes({ kind: "chat", alert, [name]: value }), name).toBe(false);
+    }
+    // Every other kind has no alert.
+    expect(["message", "card", "task", "people"].filter((kind) => takes({ kind, alert }))).toEqual([]);
+  });
+
+  test("take a push token's `chats` flag as a boolean on either service, and nothing else (rule 105)", () => {
+    const apns = { service: "apns", token: "a1".repeat(32), environment: "production" };
+    const takes = (body: unknown) => putPushTokenBodySchema.safeParse(body).success;
+    expect(takes({ ...apns, chats: true })).toBe(true);
+    expect(takes({ ...apns, sealed: true, chats: false })).toBe(true);
+    expect(takes({ service: "fcm", token: "abc", chats: true })).toBe(true);
+    expect(takes({ ...apns, chats: "yes" })).toBe(false);
+    expect(takes({ service: "fcm", token: "abc", chats: null })).toBe(false);
+  });
+
   test("take a push token's sealed flag as a boolean on either service, and nothing else", () => {
     const token = "a1".repeat(32);
     const takes = (body: unknown) => putPushTokenBodySchema.safeParse(body).success;

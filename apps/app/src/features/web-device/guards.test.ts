@@ -58,7 +58,7 @@ describe("the web app's key page feature", () => {
     const end = read("../../auth/endSession.ts");
     const retire = end.indexOf("await retireKeyPage()");
     expect(retire).toBeGreaterThan(0);
-    expect(retire).toBeLessThan(end.indexOf("useSession.getState().signOut()"));
+    expect(retire).toBeLessThan(end.indexOf("useSession.getState().signOut("));
     // and Log out reaches it with endSession, which it awaits, rather than a second call of its own
     expect(read("../settings/LogOutScreen.tsx")).toMatch(/await endSession\(/);
     vi.useFakeTimers();

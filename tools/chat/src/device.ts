@@ -22,10 +22,13 @@ const PEERS_READS = 1000;
 /** Where an intent the device signed goes: the person's Unlock Log. Fire and forget: the session doesn't wait for it. */
 export type IntentLog = (intent: Uint8Array, device: SigningDevice) => void;
 
+/** What a device's keys do here: the terminal's dev device does it itself, and a scripted phone's keys do too (./chats-phone.ts). */
+export type SigningKeys = Pick<DevDevice, "sign" | "seal" | "open" | "sealIntentKeys" | "logEntry" | "deposit">;
+
 /** A device that holds the account's keys and signs sessions for your Sylo. */
 export class SigningDevice implements SessionSigner {
   readonly crypto: SyloCrypto;
-  readonly device: DevDevice;
+  readonly device: SigningKeys;
   readonly chain: BundleChain;
   readonly account: Uint8Array;
   readonly #now: () => number;
@@ -33,7 +36,7 @@ export class SigningDevice implements SessionSigner {
 
   constructor(input: {
     readonly crypto: SyloCrypto;
-    readonly device: DevDevice;
+    readonly device: SigningKeys;
     readonly chain: BundleChain;
     readonly now?: () => number;
     readonly log?: IntentLog;

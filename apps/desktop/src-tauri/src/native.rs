@@ -9,7 +9,8 @@
 //!   output tape in base64url, as text, since a synchronous request can't take bytes back. The instances' refusals of every call that would
 //!   move key material to the page stand: a dev device's file, a service key's and the key-release Worker's secrets.
 //!   The page's instances prepare, finish and sign no home or move statement, no host proof, and none of the home keeper's tickets, tunnel
-//!   proofs, home receipts or manifests (`page_may_call`; `keys::native_kinds`): only this app's own native code does.
+//!   proofs, home receipts or manifests (`page_may_call`; `keys::native_kinds`): only this app's own native code does. Nor do they seal a
+//!   phone's alert keys or open a chat's alert ([`ALERT_OPERATIONS`]): that is a phone's notification code's alone, and nothing here calls it.
 //! - `crypto/import/<n>/<t>`: a call to instance `n`, the import of the export file the person picked (`device.import_logins`), which the
 //!   core reads itself from the path the app holds for pick `t`: the page never names a path, only which of its own picks, so no password in
 //!   the file passes through the page (crypto objects spec, rule 194). The picks are made by the system's own chooser (`device`'s
@@ -314,12 +315,16 @@ impl Native {
             Ok(routed) => routed,
             Err(refusal) => return refused(refusal, origin),
         };
+        if matches!(routed, Route::Call(_) | Route::Import(..))
+            && let Some(words) = not_the_pages(&body)
+        {
+            return text(StatusCode::OK, misuse(words), origin);
+        }
         match routed {
             Route::Make => match self.make() {
                 Some(number) => text(StatusCode::OK, json!({"instance": number}).to_string(), origin),
                 None => refused(Refused::Bad, origin),
             },
-            Route::Call(_) | Route::Import(..) if !page_may_call(&body) => text(StatusCode::OK, native_only(), origin),
             Route::Call(number) => match self.instance(number) {
                 Some(instance) => text(StatusCode::OK, outcome_text(&instance.call(std::mem::take(&mut *body))), origin),
                 None => refused(Refused::Bad, origin),
@@ -356,23 +361,37 @@ impl Native {
 /// its background key alone.
 const SIGNING_OPERATIONS: [&str; 5] = ["device.prepare", "device.finish", "dev.sign", "background.prepare", "background.finish"];
 
-/// Whether the page may make the call `request` (a call's tape) in its instance: anything but the preparation, finishing or signing of a
-/// home or move statement, a host proof, or one of the home keeper's objects, which only this app's own native code makes (`keys::native_kinds`). A request
-/// that doesn't read is the instance's to refuse.
+/// The operations a phone alone has a use for (crypto objects spec, rule 382): the way out of the core for the secret that opens a person's
+/// chat alerts, sealed to a key the caller names, and the calls that open what it makes. This app's core is the phones' own and has them. A
+/// computer has no notification code to keep them for, so here they would only be a compromised page's way to that secret.
+const ALERT_OPERATIONS: [&str; 3] = ["talk.seal_alert_keys", "alert.request", "alert.open"];
+
+/// What the page is told when it asks for one.
+const PHONES_ONLY: &str = "a chat's alert keys are sealed, and an alert is opened, on a phone alone";
+
+/// Whether the page may make the call `request` (a call's tape) in its instance.
 pub fn page_may_call(request: &[u8]) -> bool {
-    let Ok(call) = tape::read(request) else { return true };
-    let Tape::Array(items) = &call else { return true };
-    let [Tape::Text(operation), Tape::Map(args)] = items.as_slice() else { return true };
-    if !SIGNING_OPERATIONS.contains(&operation.as_str()) {
-        return true;
-    }
-    !matches!(args.get("type"), Some(Tape::Text(kind)) if keys::native_kinds::NATIVE_ONLY.contains(&kind.as_str()))
+    not_the_pages(request).is_none()
 }
 
-/// The answer to a call the page may not make: the core's status for a misuse (2) and its words, as an instance answers one.
-fn native_only() -> String {
+/// What the page is told when it may not make the call `request` (a call's tape) in its instance: the preparation, finishing or signing of a
+/// home or move statement, a host proof, or one of the home keeper's objects, which only this app's own native code makes
+/// (`keys::native_kinds`), and the [`ALERT_OPERATIONS`]. A request that doesn't read is the instance's to refuse.
+fn not_the_pages(request: &[u8]) -> Option<&'static str> {
+    let call = tape::read(request).ok()?;
+    let Tape::Array(items) = &call else { return None };
+    let [Tape::Text(operation), Tape::Map(args)] = items.as_slice() else { return None };
+    if ALERT_OPERATIONS.contains(&operation.as_str()) {
+        return Some(PHONES_ONLY);
+    }
+    let of_native = matches!(args.get("type"), Some(Tape::Text(kind)) if keys::native_kinds::NATIVE_ONLY.contains(&kind.as_str()));
+    (of_native && SIGNING_OPERATIONS.contains(&operation.as_str())).then_some(keys::native_kinds::REFUSED)
+}
+
+/// The answer to a call the page may not make: the core's status for a misuse (2) and `words`, as an instance answers one.
+fn misuse(words: &str) -> String {
     let mut output = Vec::new();
-    let _ = tape::write(&Tape::text(keys::native_kinds::REFUSED), &mut output);
+    let _ = tape::write(&Tape::text(words), &mut output);
     format!("2{}", b64u::encode(&output))
 }
 

@@ -1,18 +1,18 @@
 //! A device whose signing keys the platform holds (crypto objects spec, rule 31): the core builds what each key signs and finishes the object
 //! with the platform's signature, and keeps the device between launches sealed to the platform's vault key.
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::bip39;
 use sylo_crypto_core::cbor::Value;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::check::{ScopeEpoch, TALK_BOX};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::keys::recovery_signing;
 use sylo_crypto_core::object::{Marker, ObjectType, Role};
 use sylo_crypto_core::platform::{PlatformDevice, PlatformKey};
 use sylo_crypto_core::random::Random;
 use sylo_crypto_core::root::es256_kid;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::rotate::{self, Authority, Plan, Words};
 use sylo_crypto_core::unlock_log::Head;
 use sylo_crypto_core::vault;
@@ -43,7 +43,7 @@ fn keys(args: Args<'_>) -> Result<Vec<PlatformKey>, Fault> {
 
 /// What a device makes for a head it is about to sign, with the recovery words where they sign (crypto objects spec, rules 330 and 332): the
 /// head digest from its members, the words' signing key (its public half alone), and that key's trust or rotate statement.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) fn words(operation: &str, args: Args<'_>, server: Option<&[u8; 32]>, random: &mut dyn Random) -> Result<Tape, Fault> {
     if operation == "bundle.members_digest" {
         // The instance's server is written in as the head will carry it, so no statement is made over members without it (rule 367).
@@ -61,7 +61,7 @@ pub(super) fn words(operation: &str, args: Args<'_>, server: Option<&[u8; 32]>, 
 
 /// The calls of a rotation a platform device makes (crypto objects spec, rule 340): two, and a third for the handoff's signature when
 /// the account has a line and a `biometric` key rotates it (rule 357).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 fn rotation(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
     match operation {
         "device.rotate_begin" => rotate_begin(args, state, random),
@@ -73,7 +73,7 @@ fn rotation(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
 /// Rule 340's steps 1 to 6 for a platform device: the rotation it begins, kept behind a handle with its new ARK, the head digest, and
 /// what its `biometric` key signs when that key is the authority. Native instances only, and `rotate_finish` with it: a rotation is made
 /// on the device it keeps, and no Worker or page holds a full device's keys, so the module leaves the two calls out.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 fn rotate_begin(args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
     let device = state.platform(args.handle("handle")?)?;
     let chain = state.chain(args.handle("chain")?)?;
@@ -126,7 +126,7 @@ fn rotate_begin(args: Args<'_>, state: &mut State, random: &mut dyn Random) -> R
 /// Finishes a rotation a platform device began, with the platform's signature of its rotate statement when the `biometric` key is the
 /// authority: the head, its wrap, new words when it made them, and the device as the head lists it, behind a handle of its own. The
 /// rotation is used once, whatever the answer: a refused one is begun again, with a new ARK.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 fn rotate_finish(args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
     let pending = state.take_rotation(args.handle("rotation")?)?;
     let device = state.platform(args.handle("handle")?)?;
@@ -153,7 +153,7 @@ fn rotate_finish(args: Args<'_>, state: &mut State, random: &mut dyn Random) -> 
 
 /// Finishes a rotation whose handoff waited for the platform's signature: the head, its handoff and the new card together, to post in
 /// one request. The held rotation is used once, whatever the answer.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 fn rotate_handoff(args: Args<'_>, state: &mut State) -> Result<Tape, Fault> {
     let held = state.take_held_rotation(args.handle("held")?)?;
     let device = state.platform(args.handle("handle")?)?;
@@ -161,7 +161,7 @@ fn rotate_handoff(args: Args<'_>, state: &mut State) -> Result<Tape, Fault> {
     rotated_results(rotated, state)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 fn rotated_results(rotated: sylo_crypto_core::platform::RotatedDevice, state: &mut State) -> Result<Tape, Fault> {
     let words = rotated.words.as_ref().map_or(Tape::Null, |words| Tape::text(words));
     Ok(results([
@@ -327,7 +327,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
             let signed = device.finish(object_type(args)?, role_named(args.text("role")?)?, args.bytes("body")?, args.bytes("signature")?)?;
             Ok(results([("signed", Tape::Bytes(signed))]))
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "device.rotate_begin" | "device.rotate_finish" | "device.rotate_handoff" => rotation(operation, args, state, random),
         "device.log_entry" => log_entry(args, state, random),
         "device.seal_vault" => {
@@ -337,7 +337,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
         // A phone's notice keys for its notification extension (core `notice_keys`): the conversation's and `core`'s current epochs, and
         // the previous ones for 75 minutes after a turn, sealed to the extension's key, only while the chain lists this device. Native
         // instances only: the iPhone's app seals them, and no Worker or page holds a notification extension's key, so the module leaves it out.
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "device.seal_notice_keys" => {
             let device = state.platform(args.handle("handle")?)?;
             let chain = state.chain(args.handle("chain")?)?;
@@ -360,7 +360,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
 /// What a device's background key signs with nobody there, made from the key's public half alone (crypto objects spec, rule 297): no handle
 /// and no object, so the instance holds nothing of the account while the platform's key signs. A request proof's nonce is the caller's.
 /// Native instances only: no Worker or page holds a platform's background key, so the module leaves the calls out.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) fn background(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
     if !matches!(operation, "background.prepare" | "background.finish") {
         return Err(unknown(operation));

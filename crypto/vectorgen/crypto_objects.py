@@ -3597,6 +3597,12 @@ def accept_view(inputs: dict[str, Value]) -> dict[str, Value]:
     return out
 
 
+def p256_no_x() -> bytes:
+    """32 bytes that are the x-coordinate of no point: x^3 - 3x + b isn't a square."""
+    x = next(x for x in range(1, 100) if pow(x**3 - 3 * x + P256_B, (P256 - 1) // 2, P256) == P256 - 1)
+    return x.to_bytes(32, "big")
+
+
 def p256_off_curve() -> bytes:
     """65 bytes from 0x04 whose x and y, both 1, are no point of P-256."""
     return b"\x04" + (1).to_bytes(32, "big") + (1).to_bytes(32, "big")
@@ -24297,6 +24303,73 @@ def open_alert(inputs: dict[str, Value]) -> dict[str, Value]:
     return {"words": body["words"], **{name: said[name] for name in ("from", "chat", "id", "at")}}
 
 
+# What a phone's notification code opens alerts with (rule 382): the alert secret and the people, sealed to a P-256 key of the phone's.
+
+ALERT_PEOPLE = 1000
+ALERT_KEYS_LIMIT = 384 * 1024
+CARD_NAME_REFUSED = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060\\u2066-\\u2069\\ufeff]")
+
+
+def p256_times(scalar: bytes, point: bytes) -> bytes:
+    """The x-coordinate of a P-256 point, in either encoding, times a scalar: what a phone's key answers, and all its answer says."""
+    private = ec.derive_private_key(int.from_bytes(scalar, "big"), ec.SECP256R1())
+    return private.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point))
+
+
+def alert_keys_cipher(shared: bytes, epk: bytes, pk: bytes) -> ChaCha20Poly1305:
+    return ChaCha20Poly1305(hkdf(shared, tagged("sylo/v1/alert-keys", epk, pk)))
+
+
+def check_alert_people(people: Value) -> None:
+    """Rule 382: each once, with a card's number and a name a contact card may have (the people spec, rule 55)."""
+    invalid(isinstance(people, list), "people is an array")
+    for person in people:
+        exact(person, {"account", "identity", "rotations", "n", "name"}, "a person")
+        invalid(is_bytes(person["account"], 32) and is_bytes(person["identity"], 32), "a person's account and identity are 32 bytes")
+        check_talk_number(person)
+        name = person["name"]
+        invalid(is_text(name, 1, 64) and not CARD_NAME_REFUSED.search(name) and name == name.strip() and unicodedata.normalize("NFC", name) == name,
+                "a person's name is one a contact card may have")
+    invalid(len({person["account"] for person in people}) == len(people), "nobody is there twice")
+
+
+def seal_alert_keys(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 382: sealed by ECDH with a key made for it, whose secret is the 32 bytes drawn."""
+    if len(inputs["people"]) > ALERT_PEOPLE:
+        raise Refused("too_large", "more than 1000 people")
+    check_alert_people(inputs["people"])
+    if not es256_public_valid(inputs["pk"]):
+        raise Refused("invalid_key", "no P-256 public key")
+    said = {"v": 1, "type": "alert-keys", **{name: inputs[name] for name in ("account", *TALK_NUMBER, "people")}, "alert": inputs["secret"]}
+    return {"sealed": alert_keys_sealed(inputs["pk"], Drawn(inputs["random"])(), encode(said))}
+
+
+def alert_keys_sealed(pk: bytes, secret: bytes, payload: bytes) -> bytes:
+    epk = es256_public(secret)
+    sealed = alert_keys_cipher(p256_times(secret, pk), epk, pk).encrypt(bytes(12), payload, b"")
+    return encode({"v": 1, "type": "alert-vault", "pk": pk, "epk": epk, "ct": sealed})
+
+
+def open_alert_keys(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 382: the phone's key was asked about `random` times `epk`, and its answer times 1/`random` is what the item was sealed with."""
+    sealed = inside_of(inputs["sealed"], {"v", "type", "pk", "epk", "ct"}, "the sealed alert keys")
+    invalid(is_int(sealed["v"], 1, 1) and sealed["type"] == "alert-vault" and isinstance(sealed["ct"], bytes), "v is 1, type alert-vault, and ct bytes")
+    invalid(all(isinstance(sealed[name], bytes) and es256_public_valid(sealed[name]) for name in ("pk", "epk")), "pk and epk are P-256 public keys")
+    inverse = pow(int.from_bytes(Drawn(inputs["random"])(), "big"), -1, N256).to_bytes(32, "big")
+    try:
+        shared = p256_times(inverse, b"\x02" + inputs["shared"])
+        payload = alert_keys_cipher(shared, sealed["epk"], sealed["pk"]).decrypt(bytes(12), sealed["ct"], b"")
+    except (ValueError, InvalidTag) as failed:
+        raise Refused("open_failed", "an answer that isn't the key's, or other bytes than were sealed") from failed
+    said = inside_of(payload, {"v", "type", "account", *TALK_NUMBER, "alert", "people"}, "the alert keys")
+    invalid(is_int(said["v"], 1, 1) and said["type"] == "alert-keys" and is_bytes(said["account"], 32) and is_bytes(said["alert"], 32),
+            "v is 1, type alert-keys, and account and alert 32 bytes")
+    check_talk_number(said)
+    check_alert_people(said["people"])
+    invalid(len(said["people"]) <= ALERT_PEOPLE and len(payload) <= ALERT_KEYS_LIMIT, "at most 1000 people")
+    return {"account": said["account"], "rotations": said["rotations"], "n": said["n"], "secret": said["alert"], "people": said["people"]}
+
+
 TALK_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
     "derive_talk_keys": derive_talk_keys,
     "seal_talk": seal_talk,
@@ -24317,6 +24390,8 @@ TALK_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
     "card_good": card_good,
     "make_alert": make_alert,
     "open_alert": open_alert,
+    "seal_alert_keys": seal_alert_keys,
+    "open_alert_keys": open_alert_keys,
 }
 TALK_CHAINED: dict[str, Callable[[Chain, dict[str, Value]], dict[str, Value]]] = {
     "open_talk": open_talk,
@@ -25536,6 +25611,77 @@ def chat_alert_cases(cases: Cases, c: Chat) -> None:
     limit_cases(cases, "chat-alert")
 
 
+def alert_keys_cases(cases: Cases, c: Chat) -> None:
+    """What the phone's notification code opens alerts with: the item an app writes, and one read again, perhaps by a newer build."""
+    phone, other = es256_scalar("chat/alert-keys/phone"), es256_scalar("chat/alert-keys/other")
+    pk, drawn, asks = es256_public(phone), es256_scalar("chat/alert-keys/e"), es256_scalar("chat/alert-keys/r")
+
+    def person(who: Friend, name: str, **changes: Value) -> dict[str, Value]:
+        return {**who.holder(), "identity": ed25519_public(who.identity[0]), "name": name, **changes}
+
+    ana, cy = person(c.ana, "Ana Ruiz"), person(c.cy, "\uc0ac\uc774", rotations=2, n=4294967295)
+    base = {**c.ben.holder(), "secret": c.ben.alert, "pk": pk, "people": [ana, cy], "random": drawn}
+
+    def sealed(case_id: str, description: str, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        cases.add(f"seal-alert-keys-{case_id}", f"{description} (rule 382)", "seal_alert_keys", {**base, **changes}, error, reason)
+
+    sealed("good", "The alert secret and two people, for the phone's notification code")
+    sealed("nobody", "For a person with no contacts yet", people=[])
+    sealed("longest-name", "A name of 64 code points of 4 bytes", people=[{**ana, "name": "\U0001F33F" * 64}])
+    sealed("twice", "Someone who is there twice, with another name", "invalid_object", "twice", people=[ana, cy, {**ana, "name": "Ana"}])
+    sealed("no-number", "A card's number that starts at 0", "invalid_object", "n is from 1", people=[{**ana, "n": 0}])
+    for case_id, description, name in (
+        ("empty", "An empty name", ""),
+        ("65", "A name of 65 code points", "a" * 65),
+        ("space", "A name that starts with a space", " Ana"),
+        ("override", "A name that turns the direction of what follows", "\u202eanA"),
+        ("nfd", "A name not in NFC", "Ande\u0301"),
+    ):
+        sealed(f"name-{case_id}", description, "invalid_object", "a contact card may have", people=[{**ana, "name": name}])
+    sealed("bad-key", "A key that is no point of the curve", "invalid_key", pk=p256_off_curve())
+
+    item = seal_alert_keys(base)["sealed"]
+
+    def asked(data: bytes, holds: bytes = phone) -> bytes:
+        """What the key `holds` answers to the point the case's random value makes of the item's `epk`."""
+        point = int.from_bytes(asks, "big") * int.from_bytes(holds, "big") % N256
+        return p256_times(point.to_bytes(32, "big"), parse(data)[0]["epk"])
+
+    def opened(case_id: str, description: str, data: bytes, error: str | None = None, reason: str = "", shared: bytes | None = None) -> None:
+        answer = asked(data) if shared is None else shared
+        cases.add(f"open-alert-keys-{case_id}", f"{description} (rule 382)", "open_alert_keys", {"sealed": data, "random": asks, "shared": answer}, error, reason)
+
+    opened("good", "The item with the phone key's answer", item)
+    opened("nobody", "One with no people", seal_alert_keys({**base, "people": []})["sealed"])
+    opened("other-key", "Another key's answer", item, "open_failed", shared=asked(item, other))
+    opened("no-point", "An answer that is no point's x-coordinate", item, "open_failed", shared=p256_no_x())
+    whole = parse(item)[0]
+    opened("changed", "A byte of the ciphertext changed", encode({**whole, "ct": bytes([whole["ct"][0] ^ 1]) + whole["ct"][1:]}), "open_failed")
+    opened("short", "A ciphertext shorter than its tag", encode({**whole, "ct": whole["ct"][:15]}), "open_failed")
+    opened("other-pk", "One that names another key than it was sealed to", encode({**whole, "pk": es256_public(other)}), "open_failed")
+    # The phone may hold one key for its notice keys and this item: the names in it and in the key's derivation keep the two apart.
+    opened("notice-vault", "The phone's sealed notice keys", encode({**whole, "type": "notice-vault"}), "invalid_object", "type alert-vault")
+    opened("version", "A version this one doesn't know", encode({**whole, "v": 2}), "invalid_object", "v is 1")
+    opened("extra", "A member more", encode({**whole, "n": 1}), "invalid_object", "the sealed alert keys")
+    off_curve = encode({**whole, "epk": p256_off_curve()})
+    opened("bad-epk", "A key that is no point of the curve", off_curve, "invalid_object", "P-256 public keys", asked(item))
+
+    said = {"v": 1, "type": "alert-keys", **c.ben.holder(), "alert": c.ben.alert, "people": [ana, cy]}
+
+    def holds(case_id: str, description: str, contents: dict[str, Value], reason: str) -> None:
+        opened(case_id, description, alert_keys_sealed(pk, drawn, encode(contents)), "invalid_object", reason)
+
+    require(alert_keys_sealed(pk, drawn, encode(said)) == item, "the item the cases change is the one an app writes")
+    holds("payload-type", "A payload of notice keys", {**said, "type": "notice-keys"}, "type alert-keys")
+    holds("payload-talk", "A payload with the talk secret in it", {**said, "talk": c.ben.talk}, "the alert keys")
+    holds("payload-secret", "An alert secret of 31 bytes", {**said, "alert": c.ben.alert[1:]}, "alert 32 bytes")
+    holds("payload-no-number", "A number that starts at 0", {**said, "n": 0}, "n is from 1")
+    holds("payload-twice", "Someone who is there twice", {**said, "people": [ana, ana]}, "twice")
+    holds("payload-person", "A person with a member more", {**said, "people": [{**ana, "muted": True}]}, "a person")
+    holds("payload-identity", "A person with no identity key", {**said, "people": [without(ana, "identity")]}, "a person")
+    holds("payload-name", "A name no contact card has", {**said, "people": [{**ana, "name": "Ana\n"}]}, "a contact card may have")
+
+
 def talk_kept_cases(cases: Cases, w: World, t: Talker) -> None:
     """A device's kept record while the talk keys its rotation left wait to be stored."""
     secrets = {"account": t.account, "rotations": 1, "n": 1, "talk": fill("talk/kept/talk", 32), "alert": fill("talk/kept/alert", 32), "ark": t.arks[1], "at": TALK_T}
@@ -25582,6 +25728,7 @@ def talk_cases(cases: Cases) -> None:
     chat_removal_cases(cases, c)
     chat_log_cases(cases, c)
     chat_alert_cases(cases, c)
+    alert_keys_cases(cases, c)
     talk_kept_cases(cases, w, t)
 
 

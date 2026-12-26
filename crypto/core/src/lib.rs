@@ -8,6 +8,7 @@
 extern crate alloc;
 
 pub mod alert;
+pub mod alert_keys;
 pub mod allow;
 pub mod app_seal;
 pub mod b64u;
@@ -91,6 +92,8 @@ pub mod web_device;
 pub mod web_rest;
 pub mod web_unlock;
 
+#[cfg(test)]
+mod alert_keys_tests;
 #[cfg(test)]
 mod allow_tests;
 #[cfg(test)]

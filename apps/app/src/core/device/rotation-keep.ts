@@ -50,6 +50,53 @@ export function vaultName(tag: string): string {
   return `sylo.vault.${tag}`;
 }
 
+/** Where a vault sealed again is written first (`rewriteVault`), beside the one it takes the place of. */
+export function againName(tag: string): string {
+  return `${vaultName(tag)}.again`;
+}
+
+/** Writes `bytes` under `name` and reads them back. A phone's write isn't atomic: one that throws may have left nothing there, or part of it. */
+function storeWhole(keys: PlatformKeys, name: string, bytes: Uint8Array): void {
+  keys.store(name, bytes);
+  const written = keys.load(name);
+  if (written === undefined || !same(written, bytes)) {
+    throw new Error("what the key store took didn't read back");
+  }
+}
+
+/**
+ * Writes the same device's vault over the one kept under `tag`. After a lock-out the vault is the account's only root key on this phone, and the write
+ * isn't atomic: so the new one is written beside it first, and goes only once the vault reads back. Never while the copy may be the only record that
+ * opens: the caller sees to a copy a stop or a refused write left first (`mendVault`).
+ */
+export function rewriteVault(keys: PlatformKeys, tag: string, vault: Uint8Array): void {
+  storeWhole(keys, againName(tag), vault);
+  storeWhole(keys, vaultName(tag), vault);
+  dropCopy(keys, tag);
+}
+
+/**
+ * Writes the vault under `tag` from `copy`, the record beside it, which the caller opened where the vault itself didn't. The copy is never written: it
+ * goes once the vault reads back, and a write that throws leaves it as it was. Nothing is written where the copy went meanwhile (a device forgotten).
+ */
+export function mendVault(keys: PlatformKeys, tag: string, copy: Uint8Array): void {
+  const there = keys.load(againName(tag));
+  if (there === undefined || !same(there, copy)) {
+    throw new Error("the copy to mend from is gone");
+  }
+  storeWhole(keys, vaultName(tag), copy);
+  dropCopy(keys, tag);
+}
+
+/** Erases the copy beside a vault that opens or was read back. One that stays costs nothing: it goes at a later open. */
+export function dropCopy(keys: PlatformKeys, tag: string): void {
+  try {
+    keys.erase(againName(tag));
+  } catch {
+    // the vault is whole, which is what counts
+  }
+}
+
 /** Where a platform device's new root key is sealed, beside the vault it opens from, until its rotation head is seen through. */
 function nextVaultName(tag: string): string {
   return `${vaultName(tag)}.next`;
@@ -308,6 +355,12 @@ export async function settleStored(
   // The one gate: the note, which is written only by a device whose own verified chain held the head. There is no way round it.
   if (!(await seenStored(at.store, at.slot, next.head))) {
     return heads;
+  }
+  // A copy left by a stop while the old vault was sealed again holds the old root key, and could later take the new one's place: it goes first.
+  // Neither platform says when an erase failed, so it is looked for again.
+  at.keys.erase(againName(at.owner.tag));
+  if (at.keys.load(againName(at.owner.tag)) !== undefined) {
+    throw new Error("the copy of the old root key is still there");
   }
   at.keys.store(vaultName(at.owner.tag), next.vault);
   const pinned = heads.some((head) => same(head, next.head)) ? heads : [...heads, next.head];

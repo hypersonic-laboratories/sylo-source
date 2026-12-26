@@ -141,7 +141,7 @@ a second after the answer, then the connection is dropped.
 - **Quotas and caps** (rules 79 and 80) are counted from the stored rows in the write's own transaction.
 - **Push tokens and notifications** (`src/v1/push.ts`, `src/push/`, rules 105 to 112): a device sets and removes its own token, on its
   registration, with its request proof; a token moves from any other registration that held it. `post_notify` sends each token of a listed
-  device the kind's fixed alert, all at once (and the sealed notice's envelope to a token whose app said it opens one): APNs over HTTP/2 with a provider token our `.p8` key signs (ES256, kept 50 minutes), FCM's HTTP v1
+  device the kind's fixed alert, all at once (and the sealed notice's envelope to a token whose app said it opens one; a chat's alert goes only to a token whose app said it opens those): APNs over HTTP/2 with a provider token our `.p8` key signs (ES256, kept 50 minutes), FCM's HTTP v1
   API with an access token Google gives our service account for an assertion it signs (RS256, kept until a minute before it ends). Node's own
   `http2`, `crypto` and `fetch`, no SDK. A token the service calls dead is removed; a service without its variables sends nothing. Logs hold
   counts, codes and kinds, never a token.

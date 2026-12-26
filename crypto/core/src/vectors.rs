@@ -262,7 +262,7 @@ pub const CRYPTO_OBJECTS_PEERS: [&str; 18] = [
 
 /// The vector file of change `talk` (crypto objects spec, rules 371 to 382), its own file as change `peers`'s is: the operations the change
 /// adds, and the shared ones its cases also use.
-pub const CRYPTO_OBJECTS_TALK: [&str; 29] = [
+pub const CRYPTO_OBJECTS_TALK: [&str; 31] = [
     "derive_talk_keys",
     "seal_talk",
     "open_talk",
@@ -284,6 +284,8 @@ pub const CRYPTO_OBJECTS_TALK: [&str; 29] = [
     "card_good",
     "make_alert",
     "open_alert",
+    "seal_alert_keys",
+    "open_alert_keys",
     "verify_bundle",
     "chain_state",
     "decode_object",

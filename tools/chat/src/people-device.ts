@@ -7,7 +7,7 @@
 // dispatcher, as the edge's own tests do: the same core code, from the root key the dev device's file already holds. The test build is
 // refused for production by the package itself, and production's verifiers refuse a chain that lists a dev device anyway.
 import { readFile } from "node:fs/promises";
-import type { BundleChain, CompiledModule, ContactCard, DevDevice, Pinned, SyloCrypto, TapeMap } from "@sylo/crypto";
+import type { BundleChain, CompiledModule, ContactCard, Context, DevDevice, Pinned, SyloCrypto, TapeMap } from "@sylo/crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { ServedPerson } from "./people-backend.ts";
 
@@ -28,9 +28,8 @@ export async function loadTestBuild(): Promise<CompiledModule> {
 /** A step of the core that gave its result, or its refusal's code. */
 export type Done<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly code: string };
 
-/** The core's result, with a throw (a call the module doesn't have, a misuse) as a refusal of its own. */
 /** Runs a core call: a throw, a misuse here and not the core's answer, is `misuse` (the person checks name it `core_threw`, never "Not them"). */
-function attempt<T extends object>(run: () => ({ readonly ok: true } & T) | { readonly ok: false; readonly code: string }, misuse: string): Done<T> {
+export function attempt<T extends object>(run: () => ({ readonly ok: true } & T) | { readonly ok: false; readonly code: string }, misuse: string): Done<T> {
   try {
     return run();
   } catch {
@@ -56,6 +55,61 @@ function arkOf(device: DevDevice): Uint8Array {
     }
   }
   throw new Error("a dev device's file with no root key");
+}
+
+/** Where the keys of a scripted person's account are, and what is made with them: the terminal's dev device (`devKeys`), or a scripted phone (./chats-phone.ts). */
+export interface PersonKeys {
+  /** An object signed with the background key. */
+  sign(type: "request-proof" | "contact-pin", members: TapeMap): Done<{ readonly signed: Uint8Array }>;
+  seal(input: {
+    readonly chain: BundleChain;
+    readonly scope: string;
+    readonly ctx: Context;
+    readonly plaintext: Uint8Array;
+    readonly now: number;
+  }): Done<{ readonly envelope: Uint8Array }>;
+  epochEntry(epoch: { readonly scope: string; readonly epoch: number; readonly from: number }): TapeMap;
+  /** A head of these members, signed with the identity key. */
+  signHead(members: TapeMap): Done<{ readonly head: Uint8Array }>;
+  /** The account's card of a `peers` epoch (crypto objects spec, rule 346). */
+  peerCard(input: { readonly chain: BundleChain; readonly epoch: number; readonly at: number }): Done<{ readonly card: Uint8Array }>;
+  /** The account's first line statement (rule 357), by a signer its chain trusts, or with its identity key where it trusts none. */
+  firstLine(input: { readonly heads: readonly Uint8Array[]; readonly at: number }): Done<{ readonly statement: Uint8Array }>;
+}
+
+/**
+ * The terminal's dev device. What only a phone's core makes comes from the test build `test`, out of the root key in the device's file; a test build older than
+ * the line statements' calls makes none: `line_unavailable_here`.
+ */
+export function devKeys(device: DevDevice, test: SyloCrypto): PersonKeys {
+  const unavailable = "line_unavailable_here";
+  return {
+    sign: (type, members) => attempt(() => device.sign(type, members, "background"), "core_threw"),
+    seal: (input) => attempt(() => device.seal(input), "invalid_object"),
+    epochEntry: (epoch) => device.epochEntry(epoch),
+    signHead: (members) => attempt(() => device.signHead(members), "invalid_object"),
+    peerCard: ({ chain, epoch, at }) => {
+      const parts = { ark: arkOf(device), account: chain.last().account, epoch, kem: 32, at };
+      const made = attempt(() => test.runVector("crypto-objects-peers", "make_peer_card", parts), "unavailable_here");
+      return made.ok ? { ok: true, card: bytesOf(made.outputs.card, "the card") } : made;
+    },
+    firstLine: ({ heads, at }) => {
+      const imported = attempt(() => test.importDevDevice(device.export()), unavailable);
+      if (!imported.ok) {
+        return imported;
+      }
+      const opened = attempt(() => test.openChain({ heads: [...heads], pinned: null }), unavailable);
+      try {
+        const members = opened.ok ? attempt(() => test.firstLineMembers({ chain: opened.chain, at }), unavailable) : opened;
+        return members.ok ? attempt(() => test.signLineStatement({ members: members.members, identity: imported.device }), unavailable) : members;
+      } finally {
+        if (opened.ok) {
+          opened.chain.drop();
+        }
+        imported.device.drop();
+      }
+    },
+  };
 }
 
 function scopeOrder(a: TapeMap, b: TapeMap): number {
@@ -96,7 +150,7 @@ export const identityLine: LineMaker = (device, at) => Promise.resolve(device.id
 export class PeopleDevice {
   readonly crypto: SyloCrypto;
   readonly #test: SyloCrypto;
-  readonly device: DevDevice;
+  readonly #keys: PersonKeys;
   readonly #chain: BundleChain;
   readonly #heads: Uint8Array[];
   readonly #random: (bytes: number) => Uint8Array;
@@ -104,14 +158,14 @@ export class PeopleDevice {
   private constructor(input: {
     crypto: SyloCrypto;
     test: SyloCrypto;
-    device: DevDevice;
+    keys: PersonKeys;
     chain: BundleChain;
     heads: Uint8Array[];
     random: (bytes: number) => Uint8Array;
   }) {
     this.crypto = input.crypto;
     this.#test = input.test;
-    this.device = input.device;
+    this.#keys = input.keys;
     this.#chain = input.chain;
     this.#heads = input.heads;
     this.#random = input.random;
@@ -121,7 +175,7 @@ export class PeopleDevice {
   static open(input: {
     readonly crypto: SyloCrypto;
     readonly test: SyloCrypto;
-    readonly device: DevDevice;
+    readonly keys: PersonKeys;
     readonly heads: readonly Uint8Array[];
     readonly random?: (bytes: number) => Uint8Array;
   }): Done<{ readonly device: PeopleDevice }> {
@@ -135,7 +189,7 @@ export class PeopleDevice {
     const random = input.random ?? ((bytes: number) => crypto.getRandomValues(new Uint8Array(bytes)));
     return {
       ok: true,
-      device: new PeopleDevice({ crypto: input.crypto, test: input.test, device: input.device, chain: opened.chain, heads: [...input.heads], random }),
+      device: new PeopleDevice({ crypto: input.crypto, test: input.test, keys: input.keys, chain: opened.chain, heads: [...input.heads], random }),
     };
   }
 
@@ -160,7 +214,7 @@ export class PeopleDevice {
   prove(request: { readonly method: string; readonly target: string; readonly body: Uint8Array }, at: number): Uint8Array {
     const digest = this.crypto.requestDigest({ method: request.method, target: request.target, body: request.body });
     const members: TapeMap = { account: this.account(), bundle: this.#chain.last().head, request: digest, at };
-    const signed = this.device.sign("request-proof", members, "background");
+    const signed = this.#keys.sign("request-proof", members);
     if (!signed.ok) {
       throw new Error(`the core refused a request proof: ${signed.code}`);
     }
@@ -174,7 +228,7 @@ export class PeopleDevice {
     now: number,
   ): Done<{ readonly envelope: Uint8Array }> {
     const ctx = { use: "record", scope: "core", ...address };
-    return attempt(() => this.device.seal({ chain: this.#chain, scope: "core", ctx, plaintext: new TextEncoder().encode(body), now }), "invalid_object");
+    return this.#keys.seal({ chain: this.#chain, scope: "core", ctx, plaintext: new TextEncoder().encode(body), now });
   }
 
   /** The current `peers` epoch, if the chain lists one by `now`. */
@@ -188,64 +242,61 @@ export class PeopleDevice {
    * epoch (rule 346), checked against the chain as the backend will check it (rule 347). Nothing is sent.
    */
   peersHead(at: number, from: number): Done<{ readonly head: Uint8Array; readonly card: Uint8Array }> {
+    const made = this.epochHead("peers", at, from);
+    if (!made.ok) {
+      return made;
+    }
+    const card = this.peerCard(1, at);
+    return card.ok ? { ok: true, head: made.head, card: card.card } : card;
+  }
+
+  /** The next head, adding epoch 1 of `scope` from `from`, signed with the identity key and taken into the chain here. Nothing is sent. */
+  epochHead(scope: string, at: number, from: number): Done<{ readonly head: Uint8Array }> {
     const last = this.#chain.last();
     const listed = attempt(() => this.crypto.decodeObject("bundle", this.#heads.at(-1) ?? new Uint8Array()), "invalid_object");
     if (!listed.ok) {
       return listed;
     }
-    const entry = this.device.epochEntry({ scope: "peers", epoch: 1, from });
+    const entry = this.#keys.epochEntry({ scope, epoch: 1, from });
     const scopes = [...(listed.object.scopes as TapeMap[]), entry].sort(scopeOrder);
     // `ext` carries on as it is: a chain with a `vault` epoch needs the last head's `ext.vault` in every head after it.
     const ext = listed.object.ext === undefined ? {} : { ext: listed.object.ext };
     const members: TapeMap = { seq: last.seq + 1, account: last.account, prev: last.head, at, devices: listed.object.devices as TapeMap[], scopes, ...ext };
-    const signed = attempt(() => this.device.signHead(members), "invalid_object");
+    const signed = this.#keys.signHead(members);
     if (!signed.ok) {
       return signed;
     }
-    const extended = attempt(() => this.#chain.extend(signed.head), "invalid_object");
-    if (!extended.ok) {
-      return extended;
+    const taken = this.takeHead(signed.head);
+    return taken.ok ? { ok: true, head: signed.head } : taken;
+  }
+
+  /** The chain's heads from the genesis, the ones made here among them. */
+  heads(): Uint8Array[] {
+    return [...this.#heads];
+  }
+
+  /** Takes the next head into the chain here, once it extends it. */
+  takeHead(head: Uint8Array): Done<object> {
+    const extended = attempt(() => this.#chain.extend(head), "invalid_object");
+    if (extended.ok) {
+      this.#heads.push(head);
     }
-    this.#heads.push(signed.head);
-    const card = this.peerCard(1, at);
-    return card.ok ? { ok: true, head: signed.head, card: card.card } : card;
+    return extended;
   }
 
   /** The account's card of a `peers` epoch (rule 346), from the root key, checked against the chain (rule 347). */
   peerCard(epoch: number, at: number): Done<{ readonly card: Uint8Array }> {
-    const made = attempt(
-      () => this.#test.runVector("crypto-objects-peers", "make_peer_card", { ark: arkOf(this.device), account: this.account(), epoch, kem: 32, at }),
-      "unavailable_here",
-    );
+    const made = this.#keys.peerCard({ chain: this.#chain, epoch, at });
     if (!made.ok) {
       return made;
     }
-    const card = bytesOf(made.outputs.card, "the card");
-    const checked = attempt(() => this.#chain.verifyOwnCard(card), "invalid_object");
-    return checked.ok ? { ok: true, card } : checked;
+    const checked = attempt(() => this.#chain.verifyOwnCard(made.card), "invalid_object");
+    return checked.ok ? { ok: true, card: made.card } : checked;
   }
 
-  /**
-   * A first line statement signed with the identity key (rule 357), made where a phone's native core would make it: in the test build, with
-   * the dev device's file and the chain opened there (`line.first_members`, `line.sign`). A test build older than those calls makes nothing:
-   * `line_unavailable_here`.
-   */
+  /** A first line statement (rule 357), made where a phone's native core would make it. */
   identityLine(at: number): Done<{ readonly statement: Uint8Array }> {
-    const unavailable = "line_unavailable_here";
-    const imported = attempt(() => this.#test.importDevDevice(this.device.export()), unavailable);
-    if (!imported.ok) {
-      return imported;
-    }
-    const opened = attempt(() => this.#test.openChain({ heads: [...this.#heads], pinned: null }), unavailable);
-    try {
-      const members = opened.ok ? attempt(() => this.#test.firstLineMembers({ chain: opened.chain, at }), unavailable) : opened;
-      return members.ok ? attempt(() => this.#test.signLineStatement({ members: members.members, identity: imported.device }), unavailable) : members;
-    } finally {
-      if (opened.ok) {
-        opened.chain.drop();
-      }
-      imported.device.drop();
-    }
+    return this.#keys.firstLine({ heads: this.#heads, at });
   }
 
   /** The id of a line statement: what a link and a join proof carry as `first` (rule 32). */
@@ -409,10 +460,20 @@ export class PeopleDevice {
     return { ok: true, walked: { ...walked, epoch: card.epoch } };
   }
 
-  /** Whether the served record is the one the first id names. Signs nothing. */
-  checkPerson(contact: Uint8Array, served: ServedPerson, firstId: Uint8Array): Done<object> {
+  /** Whether the served record is the one the first id names, and the identity it has now. Signs nothing. */
+  checkPerson(contact: Uint8Array, served: ServedPerson, firstId: Uint8Array): Done<{ readonly identity: Uint8Array }> {
     const checked = this.#checked(contact, served, firstId);
-    return checked.ok ? { ok: true } : checked;
+    return checked.ok ? { ok: true, identity: checked.walked.identity } : checked;
+  }
+
+  /** The first id a pin holds, and whether it counts: one signed before the account's newest rotation doesn't (rule 349). */
+  pinned(pin: Uint8Array): Done<{ readonly first: Uint8Array; readonly counts: boolean }> {
+    const read = attempt(() => this.crypto.decodeObject("contact-pin", pin), "core_threw");
+    if (!read.ok) {
+      return read;
+    }
+    const { first, own } = read.object;
+    return first instanceof Uint8Array ? { ok: true, first, counts: Number(own) === this.#chain.lineState().rotations } : { ok: false, code: "malformed" };
   }
 
   /** Checks the contact and signs a pin of what the check gives (rule 349), with the background key. Nothing is sent. */
@@ -435,7 +496,7 @@ export class PeopleDevice {
       epoch: walked.epoch,
       at,
     };
-    const signed = attempt(() => this.device.sign("contact-pin", members, "background"), "core_threw");
+    const signed = this.#keys.sign("contact-pin", members);
     return signed.ok ? { ok: true, pin: signed.signed } : signed;
   }
 }

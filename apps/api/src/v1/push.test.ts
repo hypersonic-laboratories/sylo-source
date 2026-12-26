@@ -1,7 +1,7 @@
 // Rules 105 to 110 against the real backend, with the fake core's heads and proofs and push senders that keep what they're given.
 import { afterEach, describe, expect, it } from "vitest";
-import type { NotifyKind, PushResult, PushSender, PushSenders, PushTarget, SealedNotice } from "../push/notifications.ts";
-import { bearer, devSignIn, json, type SignedIn, startBackend, type TestBackend } from "../test/backend.ts";
+import type { ChatAlert, NotifyKind, PushResult, PushSender, PushSenders, PushTarget, SealedNotice } from "../push/notifications.ts";
+import { bearer, devSignIn, emailSignIn, json, type SignedIn, startBackend, type TestBackend } from "../test/backend.ts";
 import { fakeHead } from "../test/fake-core.ts";
 import { appWrite, deviceId, enroll, postHead, serviceRequest } from "../test/fake-requests.ts";
 
@@ -20,10 +20,10 @@ const FCM_TOKEN = "c9Xq-2:APA91bH_fcm-token";
 
 /** A push service's sender that keeps each notification and answers with `result` for its token, or `sent`. */
 class KeptSender implements PushSender {
-  readonly sent: { readonly target: PushTarget; readonly kind: NotifyKind; readonly notice: SealedNotice | undefined }[] = [];
+  readonly sent: { readonly target: PushTarget; readonly kind: NotifyKind; readonly notice: SealedNotice | ChatAlert | undefined }[] = [];
   readonly results = new Map<string, PushResult>();
 
-  send(target: PushTarget, kind: NotifyKind, notice?: SealedNotice): Promise<PushResult> {
+  send(target: PushTarget, kind: NotifyKind, notice?: SealedNotice | ChatAlert): Promise<PushResult> {
     this.sent.push({ target, kind, notice });
     return Promise.resolve(this.results.get(target.token) ?? "sent");
   }
@@ -456,4 +456,126 @@ describe("post_notify", () => {
     }
     expect(fcmSender.sent).toEqual([]);
   });
+});
+
+describe("post_notify of a chat's alert (rule 238)", () => {
+  const Alert = Buffer.alloc(2304, 5).toString("base64url");
+  const tell = (backend: TestBackend, who: Person, body: unknown = { kind: "chat", alert: Alert }) =>
+    backend.send(serviceRequest(backend, { method: "POST", target: "/v1/notify", account: who.account, body: JSON.stringify(body) }));
+  const flags = async (backend: TestBackend) =>
+    (await backend.pool.query("SELECT push_chats FROM api.devices WHERE push_token IS NOT NULL ORDER BY device")).rows.map((row) => row.push_chats);
+
+  it("goes, as its sender sealed it, to the tokens whose app opens one, and any other gets nothing at all", async () => {
+    const [apnsSender, fcmSender] = [new KeptSender(), new KeptSender()];
+    const backend = await started({ apns: apnsSender, fcm: fcmSender });
+    const ana = await person(backend, "dev-a", [PHONE, LAPTOP, TABLET]);
+    expect((await setToken(backend, ana, PHONE, { ...apns(), sealed: true, chats: true })).status).toBe(200);
+    expect((await setToken(backend, ana, LAPTOP, { ...fcm(), chats: true })).status).toBe(200);
+    // An app from before chats, which opens your Sylo's notices and would draw this as something it isn't.
+    expect((await setToken(backend, ana, TABLET, apns(OTHER_APNS_TOKEN, "production", true))).status).toBe(200);
+    expect((await tell(backend, ana)).json).toEqual({ tokens: 2, sent: 2 });
+    expect(apnsSender.sent).toEqual([{ target: { token: APNS_TOKEN, environment: "production", sealed: true }, kind: "chat", notice: { alert: Alert } }]);
+    expect(fcmSender.sent).toEqual([{ target: { token: FCM_TOKEN, environment: undefined, sealed: false }, kind: "chat", notice: { alert: Alert } }]);
+    // Your Sylo's own go to all three, as before.
+    expect((await notify(backend, ana, "message")).json).toEqual({ tokens: 3, sent: 3 });
+  });
+
+  it("keeps the flag with the token: as the last body said, false when it named none, never answered, and gone with the token", async () => {
+    const fcmSender = new KeptSender();
+    const backend = await started({ fcm: fcmSender });
+    const ana = await person(backend, "dev-a");
+    const set = await setToken(backend, ana, PHONE, { ...fcm(), chats: true });
+    expect(set.json).toEqual({ device: PHONE, service: "fcm", at: backend.clock.now });
+    expect(await flags(backend)).toEqual([true]);
+    await setToken(backend, ana, PHONE, fcm());
+    expect(await flags(backend)).toEqual([false]);
+    expect((await tell(backend, ana)).json).toEqual({ tokens: 0, sent: 0 });
+    await setToken(backend, ana, PHONE, { ...fcm(), chats: true });
+    // The token moves to another registration, which says nothing of chats.
+    await setToken(backend, ana, LAPTOP, fcm());
+    const { rows } = await backend.pool.query("SELECT push_chats FROM api.devices");
+    expect(rows.map((row) => row.push_chats)).toEqual([false, false]);
+    await setToken(backend, ana, LAPTOP, { ...fcm(), chats: true });
+    await removeToken(backend, ana, LAPTOP);
+    expect((await backend.pool.query("SELECT push_chats FROM api.devices")).rows.map((row) => row.push_chats)).toEqual([false, false]);
+    expect(fcmSender.sent).toEqual([]);
+  });
+
+  it("takes what a backend from before the flag leaves behind: a flag with no token", async () => {
+    const backend = await started({ fcm: new KeptSender() });
+    const ana = await person(backend, "dev-a");
+    await setToken(backend, ana, PHONE, { ...fcm(), chats: true });
+    await backend.pool.query("UPDATE api.devices SET push_service = NULL, push_token = NULL, push_at = NULL WHERE push_token IS NOT NULL");
+    expect((await tell(backend, ana)).json).toEqual({ tokens: 0, sent: 0 });
+  });
+
+  it("goes to no device the newest head no longer lists, and takes a dead token away with its flag", async () => {
+    const fcmSender = new KeptSender();
+    const backend = await started({ fcm: fcmSender });
+    const ana = await person(backend, "dev-a");
+    await setToken(backend, ana, PHONE, { ...fcm("phone"), chats: true });
+    await setToken(backend, ana, LAPTOP, { ...fcm("laptop"), chats: true });
+    fcmSender.results.set("laptop", "dead");
+    expect((await tell(backend, ana)).json).toEqual({ tokens: 2, sent: 1 });
+    expect(await flags(backend)).toEqual([true]);
+    await setToken(backend, ana, LAPTOP, { ...fcm("laptop"), chats: true });
+    fcmSender.sent.length = 0;
+    await postHead(backend, ana.user.token, fakeHead({ seq: 1, devices: [LAPTOP], salt: "dev-a" }));
+    await tell(backend, ana);
+    expect(fcmSender.sent.map(({ target }) => target.token)).toEqual(["laptop"]);
+  });
+
+  it("is the edge's alone, takes nothing beside the alert, and refuses any other size, sending nothing", async () => {
+    const fcmSender = new KeptSender();
+    const backend = await started({ fcm: fcmSender });
+    const ana = await person(backend, "dev-a");
+    await setToken(backend, ana, PHONE, { ...fcm(), sealed: true, chats: true });
+    for (const body of [
+      { kind: "chat" },
+      { kind: "chat", alert: Buffer.alloc(2303).toString("base64url") },
+      { kind: "chat", alert: Buffer.alloc(2305).toString("base64url") },
+      { kind: "chat", alert: Alert, notice: NOTICE },
+      { kind: "chat", alert: Alert, from: Buffer.from(ana.account).toString("base64url") },
+      { kind: "message", alert: Alert },
+    ]) {
+      const answer = await tell(backend, ana, body);
+      expect([answer.status, answer.json]).toEqual([400, { error: "invalid_request" }]);
+    }
+    const app = appWrite(backend, ana.user.token, PHONE, json("POST", "/v1/notify", { kind: "chat", alert: Alert }));
+    expect((await backend.send(app)).json).toEqual({ error: "caller_not_allowed" });
+    expect(fcmSender.sent).toEqual([]);
+  });
+
+  it("logs the kind and counts, and no byte of the alert, no token and no device", async () => {
+    const backend = await started({ fcm: new KeptSender() });
+    const ana = await person(backend, "dev-a");
+    await setToken(backend, ana, PHONE, { ...fcm(), chats: true });
+    await setToken(backend, ana, LAPTOP, apns());
+    await tell(backend, ana);
+    expect(backend.logged.filter((line) => line.event === "notify").map((line) => line.fields)).toEqual([
+      { kind: "chat", tokens: 1, sent: 1, dead: 0, off: 0, sealed: 1 },
+    ]);
+    const lines = JSON.stringify(backend.logged);
+    for (const secret of [Alert.slice(0, 40), FCM_TOKEN, PHONE, LAPTOP]) {
+      expect(lines).not.toContain(secret);
+    }
+  });
+
+  it.each(["production", "standalone"] as const)(
+    "is refused on a %s deployment, where no chat is open, and an app's token is taken all the same",
+    async (deployment) => {
+      const fcmSender = new KeptSender();
+      const backend = await startBackend({ deployment, push: { fcm: fcmSender } });
+      backends.push(backend);
+      const user = await emailSignIn(backend, "ana@example.com");
+      const account = await enroll(backend, user, [PHONE], "ana");
+      const ana = { user, account };
+      await backend.send(appWrite(backend, user.token, PHONE, json("PUT", `/v1/devices/${PHONE}`, { platform: "ios" })));
+      expect((await setToken(backend, ana, PHONE, { ...fcm(), chats: true })).status).toBe(200);
+      const answer = await tell(backend, ana);
+      expect([answer.status, answer.json]).toEqual([400, { error: "invalid_request" }]);
+      expect(fcmSender.sent).toEqual([]);
+      expect((await notify(backend, ana, "message")).json).toEqual({ tokens: 1, sent: 1 });
+    },
+  );
 });

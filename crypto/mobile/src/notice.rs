@@ -27,7 +27,7 @@ pub const SYLO_NOTICE_POINT_LEN: usize = 65;
 ///
 /// # Safety
 /// `data` is null, or points to `len` bytes that stay valid and unchanged for the returned slice's life.
-unsafe fn slice<'a>(data: *const u8, len: usize) -> Option<&'a [u8]> {
+pub(crate) unsafe fn slice<'a>(data: *const u8, len: usize) -> Option<&'a [u8]> {
     if len == 0 {
         return Some(&[]);
     }

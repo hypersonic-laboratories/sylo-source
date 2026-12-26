@@ -11582,6 +11582,9 @@
                       "sealed": {
                         "type": "boolean"
                       },
+                      "chats": {
+                        "type": "boolean"
+                      },
                       "app": {
                         "type": "string",
                         "pattern": "^(?=.{3,155}$)[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$"
@@ -11602,6 +11605,9 @@
                         "pattern": "^[A-Za-z0-9_:-]{1,4096}$"
                       },
                       "sealed": {
+                        "type": "boolean"
+                      },
+                      "chats": {
                         "type": "boolean"
                       }
                     },
@@ -12201,6 +12207,23 @@
                       }
                     },
                     "required": ["kind"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "chat"
+                      },
+                      "alert": {
+                        "type": "string",
+                        "minLength": 3072,
+                        "maxLength": 3072,
+                        "pattern": "^[A-Za-z0-9_-]*$"
+                      }
+                    },
+                    "required": ["kind", "alert"],
                     "additionalProperties": false
                   }
                 ]

@@ -96,6 +96,9 @@ export const RELEASE = {
    * devices. Off, none of the three is offered and words save as they did before. What defends an account stays on in every build,
    * whatever this says: reading a rotation on the chain, the signed-out screen and its erase, finishing a rotation whose new key the phone
    * already keeps, and the guards on that key.
+   *
+   * Before it is on in production, where chats are open there or have been: the build must make the next talk card at a lock-out (`talkKeys`) and
+   * put it into every chat the person has. Until something does both, a lock-out leaves their chats waiting with no device that can end it.
    */
   lockOut: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
 
@@ -119,6 +122,20 @@ export const RELEASE = {
    * sent on alone, and a core too old for a head that lists `peers` says to update.
    */
   peers: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
+
+  /**
+   * The account's own talk keys (core/people/talk-keys.ts): what other people's chats with this person are sealed to, and what the person's messages are
+   * signed with. On, a phone makes them at its start and at a lock-out and publishes their card, with nothing asked and nothing shown, and a full device
+   * notes where its pins of a contact stand. Off, no epoch, record or card is made. On only where `peers` is, whose line a card needs. Never on in
+   * production while it holds no chats: its backend refuses every card there.
+   */
+  talkKeys: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
+
+  /**
+   * Chats between two people. Closed in every build: there is no way to open one yet. While it is, nothing the app finds of the talk keys is said
+   * anywhere, since it would name something a person can't use.
+   */
+  chats: false,
 
   /**
    * Linking two people (core/people/people.ts; multiplayer phase 1, the people spec's rules 50 to 60): invites, joining, completing a link,

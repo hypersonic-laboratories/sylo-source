@@ -4,7 +4,7 @@ import type { KeyObject } from "node:crypto";
 import * as z from "zod";
 import type { Logger } from "../log.ts";
 import { signJwt } from "./jwt.ts";
-import { fcmMessage, type PushResult, type PushSender } from "./notifications.ts";
+import { carriedTo, fcmMessage, type PushResult, type PushSender } from "./notifications.ts";
 
 /** The service account FCM sends as: its Firebase project, its email, its private key and that key's id. */
 export interface FcmConfig {
@@ -83,7 +83,7 @@ export function fcmSender(config: FcmConfig, log: Logger, options: FcmOptions = 
   }
 
   return {
-    async send(target, kind, notice) {
+    async send(target, kind, sealed) {
       const started = performance.now();
       const token = await accessToken();
       if (token === undefined) {
@@ -95,7 +95,7 @@ export function fcmSender(config: FcmConfig, log: Logger, options: FcmOptions = 
         const response = await send(messagesUrl, {
           method: "POST",
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-          body: fcmMessage(target.token, kind, target.sealed ? notice : undefined),
+          body: fcmMessage(target.token, kind, carriedTo(target, sealed)),
           signal: AbortSignal.timeout(timeoutMs),
         });
         status = response.status;

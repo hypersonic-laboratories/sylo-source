@@ -3,7 +3,7 @@
 // devices and the core's test build for what a phone's native core makes, each person's first line statement included (rule 357: a dev
 // device's chain has no trusted signer, so statement 0 is the identity key's, `identityLine`), as the staging run makes it.
 import { readFileSync } from "node:fs";
-import { type CompiledModule, SyloCrypto } from "@sylo/crypto";
+import { type CompiledModule, type DevDevice, SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { STAGING_LINK_HOST } from "@sylo/protocol/deployments";
@@ -14,7 +14,7 @@ import { FakePeopleBackend, memoryFiles } from "./fake-people-backend.ts";
 import { PeopleError, PeopleStore, type PersonState, ScriptedPerson } from "./people.ts";
 import { PeopleBackend } from "./people-backend.ts";
 import { linkFile, parsePeopleArgs, peopleFile, runPeople } from "./people-cli.ts";
-import { identityLine, loadTestBuild, PeopleDevice } from "./people-device.ts";
+import { devKeys, identityLine, loadTestBuild, PeopleDevice } from "./people-device.ts";
 
 const START = Date.UTC(2026, 11, 18, 9, 0, 0);
 const DAY_MS = 86_400_000;
@@ -43,8 +43,8 @@ interface Run {
   readonly files: ReturnType<typeof memoryFiles>;
   readonly output: string[];
   person(name: string): ScriptedPerson;
-  /** The device `name`'s steps sign with. */
-  device(name: string): PeopleDevice;
+  /** The device `name`'s steps sign with, and its chain. */
+  device(name: string): Pick<PeopleDevice, "chain"> & { readonly device: DevDevice };
   /** Runs one step and keeps what it said. */
   step(name: string, run: (person: ScriptedPerson) => Promise<readonly string[]> | readonly string[]): Promise<string[]>;
 }
@@ -56,7 +56,7 @@ function newRun(names: readonly string[]): Run {
   const output: string[] = [];
   const store = new PeopleStore(files, peopleFile(HOME, "staging"));
   const people = new Map<string, ScriptedPerson>();
-  const devices = new Map<string, PeopleDevice>();
+  const devices = new Map<string, ReturnType<Run["device"]>>();
   for (const name of names) {
     const core = SyloCrypto.instantiate(release, { environment: "staging" });
     const test = SyloCrypto.instantiate(testBuild, { environment: "staging", allowTestInputs: true });
@@ -79,12 +79,12 @@ function newRun(names: readonly string[]): Run {
         return device.prove(request, backend.now);
       },
     );
-    const opened = PeopleDevice.open({ crypto: core, test, device: dev, heads: [genesis.head] });
+    const opened = PeopleDevice.open({ crypto: core, test, keys: devKeys(dev, test), heads: [genesis.head] });
     if (!opened.ok) {
       throw new Error(opened.code);
     }
     device = opened.device;
-    devices.set(name, device);
+    devices.set(name, { device: dev, chain: device.chain });
     people.set(
       name,
       new ScriptedPerson({ user: name, device, backend: routes, store, linkHost: STAGING_LINK_HOST, lineMaker: identityLine, now: () => backend.now }),
@@ -496,14 +496,14 @@ describe("a dev device's first line statement", () => {
       throw new Error("no genesis");
     }
     run.backend.enroll("token-dev", genesis.head);
-    const opened = PeopleDevice.open({ crypto: core, test, device: dev, heads: [genesis.head] });
+    const opened = PeopleDevice.open({ crypto: core, test, keys: devKeys(dev, test), heads: [genesis.head] });
     if (!opened.ok) {
       throw new Error(opened.code);
     }
     const device = opened.device;
     expect(await identityLine(device, START)).toMatchObject({ ok: true });
     // A terminal whose test build is older than the line calls: the release module stands in for it, and has none.
-    const old = PeopleDevice.open({ crypto: core, test: core, device: dev, heads: [genesis.head] });
+    const old = PeopleDevice.open({ crypto: core, test: core, keys: devKeys(dev, core), heads: [genesis.head] });
     if (!old.ok) {
       throw new Error(old.code);
     }
@@ -535,7 +535,7 @@ describe("the chat client after setup gave its dev user a peers head", () => {
     const core = SyloCrypto.instantiate(release, { environment: "staging" });
     const { device: dev, genesis } = savedDevice(core, input);
     const test = SyloCrypto.instantiate(testBuild, { environment: "staging", allowTestInputs: true });
-    const opened = PeopleDevice.open({ crypto: core, test, device: dev, heads: [genesis] });
+    const opened = PeopleDevice.open({ crypto: core, test, keys: devKeys(dev, test), heads: [genesis] });
     if (!opened.ok) {
       throw new Error(opened.code);
     }

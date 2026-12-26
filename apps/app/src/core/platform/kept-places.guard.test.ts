@@ -25,11 +25,12 @@ function mmkvIds(text: string): string[] {
   );
 }
 
-/** The shelves a file opens by name (core/cache/shelf.ts `shelfNamed`, which makes an MMKV store of the name on a phone). */
-function shelfIds(text: string, constants: ReadonlyMap<string, string>): string[] {
-  return [...text.matchAll(/(?:shelfNamed|prepareShelfNamed)\(("[^"]+"|[A-Z_]+)[,)]/g)].map(([, id = ""]) =>
-    id.startsWith('"') ? id.slice(1, -1) : (constants.get(id) ?? "?"),
-  );
+const SHELVES = /(?:shelfNamed|prepareShelfNamed)\(("[^"]+"|[A-Z_]+)[,)]/g;
+const PRIVATE_SHELVES = /privateShelfNamed\(("[^"]+"|[A-Z_]+)[,)]/g;
+
+/** The shelves a file opens by name (core/cache/shelf.ts `shelfNamed`, which makes an MMKV store of the name on a phone, or `privateShelfNamed`). */
+function shelfIds(text: string, constants: ReadonlyMap<string, string>, opens = SHELVES): string[] {
+  return [...text.matchAll(opens)].map(([, id = ""]) => (id.startsWith('"') ? id.slice(1, -1) : (constants.get(id) ?? "?")));
 }
 
 describe("the secure store", () => {
@@ -64,11 +65,35 @@ describe("the MMKV stores", () => {
     ]);
   });
 
+  const constants = new Map(
+    sources.flatMap((file) => [...file.text.matchAll(/const ([A-Z_]+) = "(sylo-[a-z-]+)"/g)].map(([, name = "", id = ""]) => [name, id] as const)),
+  );
+
+  // sylo-chats-owed is the one that isn't sealed: it holds one word, that a wipe of the chats is owed, and nothing of anyone's (core/chats/chat-shelf.test.ts)
   it("and the shelves are the ones listed: sealed by a device's keys, and another device's is wiped before anything is read", () => {
-    const constants = new Map(
-      sources.flatMap((file) => [...file.text.matchAll(/const ([A-Z_]+) = "(sylo-[a-z-]+)"/g)].map(([, name = "", id = ""]) => [name, id] as const)),
-    );
     const shelves = [...new Set(sources.flatMap((file) => shelfIds(file.text, constants)))].sort();
-    expect(shelves).toEqual(["sylo-cache", "sylo-cache-sample", "sylo-cache-stress", "sylo-people-photos", "sylo-remote", "sylo-vault-copy"]);
+    expect(shelves).toEqual([
+      "sylo-cache",
+      "sylo-cache-sample",
+      "sylo-cache-stress",
+      "sylo-chats-owed",
+      "sylo-people-photos",
+      "sylo-remote",
+      "sylo-vault-copy",
+    ]);
+  });
+
+  it("and those that no backup of the phone may hold lie in the folder the phone leaves out of them, on both systems", () => {
+    const shelves = [...new Set(sources.flatMap((file) => shelfIds(file.text, constants, PRIVATE_SHELVES)))].sort();
+    expect(shelves).toEqual(["sylo-chats"]);
+    const native = (file: string): string => ts.sys.readFile(`${SRC}../modules/sylo-keys/${file}`) ?? "";
+    // an iPhone's folder is marked before its path is given to anyone, and a mark that fails gives none
+    const swift = native("ios/SyloKeysModule.swift");
+    const made = swift.slice(swift.indexOf("private func privateFolder("));
+    const body = made.slice(0, made.indexOf("\n}\n"));
+    expect(body).toMatch(/isExcludedFromBackup = true\s+try folder\.setResourceValues\(values\)\s+return folder\.path$/);
+    const kotlin = native("android/src/main/java/expo/modules/sylo/keys/SyloKeysModule.kt");
+    const folder = kotlin.slice(kotlin.indexOf("private fun privateFolder("));
+    expect(folder.slice(0, folder.indexOf("\n  }\n"))).toContain('File(File(context.noBackupFilesDir, "sylo-private"), name)');
   });
 });

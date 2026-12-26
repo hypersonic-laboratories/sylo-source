@@ -7,6 +7,7 @@ import { deviceCacheSealer } from "../cache/device-sealer.ts";
 import type { CacheSealer } from "../cache/sealed-cache.ts";
 import { readBlob } from "../calls/blobs.ts";
 import type { CallsDevice } from "../calls/device.ts";
+import { wipeChatsOf } from "../chats/chat-shelf.ts";
 import { namedApp, ownApplicationId } from "../config/build-identity.ts";
 import { keyReleaseBuildSetting } from "../config/build-settings.ts";
 import type { Environment } from "../config/endpoints.ts";
@@ -22,13 +23,30 @@ import type { ExportSource } from "../export/export-core.ts";
 import { type PushDevice, pushDevice } from "../notifications/push-device.ts";
 import type { PairingDevices } from "../pairing/devices.ts";
 import { type PeopleBackend, peopleBackend } from "../people/backend.ts";
+import { contactNotes } from "../people/contact-talk.ts";
 import { FurthestPins } from "../people/furthest-pins.ts";
 import { JoinedLinks } from "../people/joined-links.ts";
+import { noteBeforeFirst } from "../people/line-over.ts";
 import { recordPrompt } from "../people/line-words.ts";
 import type { LinksContext } from "../people/link-context.ts";
 import { linkRoutes } from "../people/links-backend.ts";
-import { type LineReader, type OnLine, type Published, publishRecord, readFirstKept, readOwnRecord, type TakenLine, takeLine } from "../people/own-line.ts";
+import {
+  type LineReader,
+  type OnLine,
+  type Published,
+  type PublishInput,
+  publishRecord,
+  readFirstKept,
+  readOwnRecord,
+  type TakenLine,
+  takeLine,
+} from "../people/own-line.ts";
+import { forgetPeopleNotes } from "../people/people-notes.ts";
 import { type PinSource, pinSource } from "../people/pin-keeper.ts";
+import { TalkKeeper } from "../people/talk-keeper.ts";
+import type { TalkDevice, TalkLook } from "../people/talk-keys.ts";
+import { lookAndNote } from "../people/talk-owed.ts";
+import { talkRoutes } from "../people/talk-routes.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { type BackendTarget, fetchChain, postHead } from "../recovery/backend.ts";
 import { type PlatformKitStore, savedKit } from "../recovery/kit-store.ts";
@@ -166,9 +184,10 @@ export interface ThisDevice {
   takeIn(backendToken: () => Promise<string>, edgeOrigin: string): TakeInSource | undefined;
   /**
    * What seals and opens this device's own cache of the person's data (core/cache), with keys that never leave the crypto core, or undefined
-   * where it can't run the core or holds no device. Opening the device is local: nothing is asked of the network.
+   * where it can't run the core, holds no device, or can't say now whether it was removed. `removed` when it knows that another device removed it. Opening the
+   * device is local: nothing is asked of the network.
    */
-  cache(): Promise<CacheSealer | undefined>;
+  cache(): Promise<CacheSealer | "removed" | undefined>;
   /**
    * This device's part in phone calls, with the person's backend token: the voice consent and the Transcendence envelope it signs, and a kept
    * call's recording read and opened here, only while this device is the session's account's. Undefined where this build has no backend.
@@ -259,6 +278,24 @@ export interface ThisDevice {
    * (`RELEASE.peers` off) or has no backend.
    */
   line(backendToken: () => Promise<string>): ((device: LineReader, lockOut?: boolean) => Promise<TakenLine>) | undefined;
+  /**
+   * The account's own talk keys on this phone (core/people/talk-keeper.ts), with the person's backend token. Undefined off a phone, where this build
+   * keeps none up (`RELEASE.talkKeys` off) or has no backend.
+   */
+  talk?(backendToken: () => Promise<string>): TalkSource | undefined;
+}
+
+/** What the last look at the account's talk keys came to, one now, and word of each that ends. */
+export interface TalkSource {
+  /** Undefined before a look ended, and where this device has no part in talk keys. */
+  seen(): Promise<TalkLook | undefined>;
+  look(): Promise<TalkLook | undefined>;
+  subscribe(listener: () => void): () => void;
+}
+
+/** What goes before a first statement on a phone that keeps talk keys up (core/people/line-over.ts); nothing on any other. */
+function beforeFirstOf(store: DeviceStore, talk: TalkDevice | undefined): Pick<PublishInput, "beforeFirst"> {
+  return talk === undefined ? {} : { beforeFirst: noteBeforeFirst(store, talk) };
 }
 
 /** `takeLine` as a member, where the build reads the account's line; nothing where it doesn't. */
@@ -293,7 +330,10 @@ function worse(a: RotationStake, b: RotationStake): RotationStake {
 }
 
 /** What linking two people works with (core/people/people.ts): everything of `LinksContext` this device's backend gives. */
-export type LinksSource = Pick<LinksContext, "device" | "reader" | "routes" | "blocks" | "records" | "person" | "firstId" | "setUp" | "furthest" | "joined">;
+export type LinksSource = Pick<
+  LinksContext,
+  "device" | "reader" | "routes" | "blocks" | "records" | "person" | "firstId" | "setUp" | "furthest" | "joined" | "notes"
+>;
 
 export function thisDevice(
   store: DeviceStore,
@@ -327,6 +367,12 @@ export function thisDevice(
      * `peers` scope is named, and every head is made as it always was.
      */
     readonly peers?: boolean;
+    /**
+     * Whether this build keeps up the account's talk keys (the app's `RELEASE.talkKeys`, beside `peers`): a phone makes them and publishes their card,
+     * at its start and after a lock-out, and a full device notes what the chats with a contact go by. Left out, no epoch, record or card is made, and
+     * a lock-out is as it was.
+     */
+    readonly talkKeys?: boolean;
   } = {},
 ): ThisDevice {
   const making = options.making ?? deviceMakingReport;
@@ -341,14 +387,43 @@ export function thisDevice(
   // The desktop app on the computer that hosts the person's Sylo signs them too where the build offers a lock-out there (client protocol
   // change `rotation-at-home`): the lock-out's handoff, whose head the core makes only at the home (rule 340, step 3), and the card look.
   const signsAtHome = options.lockOutAtHome === true && options.lockOut === true && placeOf(platform) === "desktop";
+  // Only a phone makes talk keys: a lock-out from a computer is one of a build that makes none (rule 383), and a phone makes the next at its start.
+  const keepsTalk = options.talkKeys === true && options.peers === true && signsLine;
+  // What the chats with a contact go by is noted on any device that signs or checks pins, since nothing else can give a pin's place again.
+  const notes = options.talkKeys === true ? contactNotes(store) : undefined;
   const lineTaker = (target: BackendTarget): ((device: LineReader, lockOut?: boolean) => Promise<TakenLine>) | undefined =>
     options.peers === true
-      ? (device, lockOut) => takeLine({ device, store, target, here: signsLine || (signsAtHome && lockOut === true), ...(lockOut === true ? { lockOut } : {}) })
+      ? (device, lockOut) =>
+          takeLine({
+            device,
+            store,
+            target,
+            here: signsLine || (signsAtHome && lockOut === true),
+            ...(lockOut === true ? { lockOut } : {}),
+            ...(keepsTalk ? { talk: true } : {}),
+          })
       : undefined;
   // On the home computer the look runs only after a rotation made here owes its card (lock-out.ts `cardOwed`, told through `lookAgain`),
   // never on its own, and it asks for no presence check. That look is the whole of publishRecord: where the account still lacks them it
   // can add a `peers` epoch head and sign the first line statement with the identity key, besides sending the card. Held in memory only.
   let isCardOwedAtHome = false;
+  const talk = keepsTalk
+    ? new TalkKeeper<AppDevice>({
+        look: async (device, target) => {
+          if (!(await isSessionOf(device, target))) {
+            // signed in to another account, or to none: nothing of this device's account is asked for or sent
+            return { state: "waiting", why: "session" };
+          }
+          const part = device.talkDevice();
+          if (part === undefined) {
+            // keys of its own and no part in talk keys: a crypto core from before them
+            return device.custody().keys.kind === "platform" ? { state: "update" } : undefined;
+          }
+          return lookAndNote(store, { device: part, target, records: vaultRecords(target), routes: talkRoutes(target, device, platform) });
+        },
+        report: (code) => reportScopesFailure(`talk:${code}`),
+      })
+    : undefined;
   const current = new CurrentDevice({
     // The look that publishes the account's first statement and card where they are missing: a phone's; and the home computer's, only
     // after its own lock-out owes the card, in a build that does. Only a phone names `peers` in what it signs for the chat (sub-intents).
@@ -372,6 +447,7 @@ export function thisDevice(
               prompt: recordPrompt(),
               // nobody is shown a check for an app they aren't looking at; the home computer, sending its owed card, asks for none
               mayAsk: () => signsLine && AppState.currentState !== "background" && AppState.currentState !== "inactive",
+              ...beforeFirstOf(store, keepsTalk ? device.talkDevice() : undefined),
               routes: {
                 chain: () => fetchChain(target).catch(() => undefined),
                 postHead: async (head) => {
@@ -389,6 +465,7 @@ export function thisDevice(
             }
             return published;
           },
+          ...(talk === undefined ? {} : { talk }),
           // told where the upkeep of the account's bundle is, under its own code (`record:line_mismatch`): content-free, as that is
           reportRecord: reportScopesFailure,
         }
@@ -527,6 +604,7 @@ export function thisDevice(
         // while the device is still here to name the account, so a stop is taken up again; its keys go whatever becomes of the notes
         await furthest.forget(account).catch(() => undefined);
         await joined.forget(account).catch(() => undefined);
+        await forgetPeopleNotes(store, account).catch(() => undefined);
       }
       // Only an account that is deleted takes a rotation its device kept with it: there is no account left for the new root key to be
       // the only copy of. Any other erase is refused while one is kept (app-device.ts `forget`).
@@ -536,10 +614,12 @@ export function thisDevice(
         await current.forget(how);
       }
       await forgetAside(account, how);
+      wipeChatsOf(account);
       if (!kit) {
         // after the device, whose erase may be refused: one that stays keeps them
         await furthest.forget(account).catch(() => undefined);
         await joined.forget(account).catch(() => undefined);
+        await notes?.left(account);
       }
     });
   /**
@@ -662,13 +742,21 @@ export function thisDevice(
     making.enrolled(result, since, told === undefined ? undefined : { id: told.id, custody: () => told.custody() });
     return result;
   };
-  const cacheSealer = async (): Promise<CacheSealer | undefined> => {
+  const cache = async (): Promise<CacheSealer | "removed" | undefined> => {
     const device = await open().catch(() => undefined);
-    // a device another one removed is given to nothing (client protocol, rule 258): it keeps nothing, and what it kept is wiped
-    if (device === undefined || (await removedAt(store, device.id).catch(() => "unknown")) !== undefined) {
+    if (device === undefined) {
       return undefined;
     }
+    // a device another one removed is given to nothing (client protocol, rule 258): it keeps nothing, and what it kept is wiped
+    const removed = await removedAt(store, device.id).catch(() => "unknown" as const);
+    if (removed !== undefined) {
+      return removed === "unknown" ? undefined : "removed";
+    }
     return deviceCacheSealer(device);
+  };
+  const cacheSealer = async (): Promise<CacheSealer | undefined> => {
+    const now = await cache();
+    return now === "removed" ? undefined : now;
   };
   return {
     close: () => inTurn(() => current.close()),
@@ -789,7 +877,7 @@ export function thisDevice(
       return device.hostDevice();
     },
     sealedView: async (backendToken) => (apiOrigin === undefined ? undefined : (await forSession(backend(apiOrigin, backendToken)))?.sealedView()),
-    cache: cacheSealer,
+    cache,
     lock: (backendToken) => {
       if (apiOrigin === undefined) {
         return undefined;
@@ -935,6 +1023,7 @@ export function thisDevice(
           return listed.ok ? { ok: true, value: new Set(listed.value.map((block) => block.account)) } : { ok: false, code: listed.reason };
         },
         furthest,
+        notes,
       );
     },
     links: (backendToken) => {
@@ -957,8 +1046,9 @@ export function thisDevice(
         records: devicesRoutes({ ...target, edgeOrigin: "" }),
         person: async (account) => {
           const read = await readOwnRecord(target, account);
-          return read.ok ? { ok: true, line: read.line, card: read.card } : { ok: false, code: read.code };
+          return read.ok ? { ok: true, line: read.line, card: read.card, talk: read.talk } : { ok: false, code: read.code };
         },
+        ...(notes === undefined ? {} : { notes }),
         firstId: async (account) => (await readFirstKept(store, account))?.id,
         setUp: () => current.publishNow(target),
         furthest,
@@ -1082,6 +1172,20 @@ export function thisDevice(
       };
     },
     line: (backendToken) => (apiOrigin === undefined ? undefined : lineTaker(backend(apiOrigin, backendToken))),
+    talk: (backendToken) => {
+      if (apiOrigin === undefined || talk === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return {
+        seen: async () => talk.seen(await open()),
+        look: async () => {
+          const device = await forSession(target);
+          return device === undefined || device.movable ? undefined : talk.lookNow(device, target);
+        },
+        subscribe: (listener) => talk.subscribe(listener),
+      };
+    },
     pairing: () =>
       apiOrigin === undefined
         ? undefined

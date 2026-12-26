@@ -10,6 +10,9 @@ import type { CacheSealer } from "./sealed-cache.ts";
 /** Every account's genesis lists it, and this device holds its epochs' keys whenever it is open. */
 export const CACHE_SCOPE = "core";
 
+/** What this device keeps of chats is sealed under the scope that no intent names, so no Sylo is given its keys, and never under `core` (rule 199). Opening it asks the person nothing. */
+export const CHATS_SCOPE = "vault";
+
 export interface CachingDevice {
   readonly id: Uint8Array;
   account(): Uint8Array;

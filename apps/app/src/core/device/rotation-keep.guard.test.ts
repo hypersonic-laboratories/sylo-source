@@ -93,10 +93,24 @@ describe("a new root key and a rotation's note", () => {
     const device = files.find((file) => file.name === "core/device/app-device.ts")?.text ?? "";
     // one place erases a vault and one removes a tag's keys, and each refuses first
     expect(device.match(/\.erase\(vaultName\(/g) ?? []).toHaveLength(1);
-    expect(device).toMatch(/function eraseVault\([^)]*\): void \{\n {2}refuseWhileKept\(keys, tag\);\n {2}keys\.erase\(vaultName\(tag\)\);/);
+    // and the copy beside a vault goes before it: one left alone by a stop would bring the device back
+    expect(device).toMatch(
+      /function eraseVault\([^)]*\): void \{\n {2}refuseWhileKept\(keys, tag\);\n( {2}\/\/.*\n)* {2}keys\.erase\(againName\(tag\)\);\n {2}keys\.erase\(vaultName\(tag\)\);\n\}/,
+    );
     expect(device).toMatch(/function removeKeys\([^)]*\): void \{\n {2}refuseWhileKept\(keys, tag\);/);
     expect(device.match(/keys\.remove\(keyAlias\(/g) ?? []).toHaveLength(1);
     expect(device).toMatch(/function refuseWhileKept\([^)]*\): void \{\n {2}if \(keepsNext\(keys, tag\)\) \{\n {4}throw/);
+  });
+
+  test("the copy beside a vault is written by rewriteVault alone, which one place calls, once a copy already there is seen to", () => {
+    const device = files.find((file) => file.name === "core/device/app-device.ts")?.text ?? "";
+    expect(keep.match(/store(Whole)?\((keys, )?againName\(/g) ?? []).toHaveLength(1);
+    expect(bodyOf("rewriteVault")).toMatch(/storeWhole\(keys, againName\(tag\), vault\);\n {2}storeWhole\(keys, vaultName\(tag\), vault\);\n {2}dropCopy\(/);
+    const callers = files.filter((file) => file.name !== KEEP && /againName\(|rewriteVault\(/.test(file.text));
+    expect(callers.map((file) => file.name)).toEqual(["core/device/app-device.ts"]);
+    expect(device).not.toMatch(/store\(againName\(/);
+    expect(device.match(/rewriteVault\(/g) ?? []).toHaveLength(1);
+    expect(device).toMatch(/await settleCopy\([^;]*;\n[\s\S]{0,700}\n {4}rewriteVault\(keys, tag, sealed\.vault\);\n {2}\}/);
   });
 
   test("no new key is taken on anything but the note a verified chain wrote, and an erase is refused whole", () => {

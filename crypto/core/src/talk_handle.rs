@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::alert::{self, Alert};
+use crate::alert_keys::{self, Person};
 use crate::chain::Chain;
 use crate::chat::{self, Epoch, LogPlace, RunPlace, SECRET_LEN, SetOf};
 use crate::chat_log::{self, Adds};
@@ -215,5 +216,16 @@ impl Talk {
         self.check_newest(newest)?;
         let to = Unchecked::decode(new.to)?.card;
         alert::make(&self.keys, &Alert { chat: new.chat, id: new.id, words: new.words, card: newest.card, to: &to, at: new.at }, random)
+    }
+
+    /// The alert secret for the phone's notification code (rules 374 and 382, operation `seal_alert_keys`), with the people the phone draws
+    /// alerts from, sealed to `alert_pk`, the key that code holds. The newest card's alone: an alert is sealed to no other.
+    ///
+    /// # Errors
+    /// [`verify_own_card`]'s codes and [`Code::UnknownKey`]; then [`Code::TooLarge`] for more than [`alert_keys::MAX_PEOPLE`],
+    /// [`Code::InvalidObject`] for people the item can't hold, and [`Code::InvalidKey`] for the key.
+    pub fn seal_alert_keys(&self, newest: &Newest<'_>, alert_pk: &[u8], people: &[Person<'_>], random: &mut dyn Random) -> Result<Vec<u8>> {
+        self.check_newest(newest)?;
+        alert_keys::seal(&self.keys.alert_key()?, alert_pk, people, random)
     }
 }

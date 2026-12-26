@@ -509,6 +509,16 @@
         "decode-put-push-token-sealed",
         "decode-put-push-token-fcm-sealed-false",
         "decode-body-put-push-token-sealed-text",
+        "decode-put-push-token-chats",
+        "decode-put-push-token-fcm-chats",
+        "decode-body-put-push-token-chats-number",
+        "decode-post-notify-chat",
+        "decode-body-post-notify-chat-short",
+        "decode-body-post-notify-chat-long",
+        "decode-body-post-notify-chat-no-alert",
+        "decode-body-post-notify-chat-notice",
+        "decode-body-post-notify-chat-from",
+        "decode-body-post-notify-message-alert",
         "decode-delete-push-token",
         "decode-post-notify-message",
         "decode-post-notify-card",
@@ -1612,6 +1622,12 @@
       "where": "apps/edge/src/chat/own-rules.test.ts",
       "spec": "chats",
       "operations": ["pass_kind"]
+    },
+    {
+      "runner": "chat engine (apps/app)",
+      "where": "apps/app/src/core/chats/vectors.test.ts",
+      "spec": "chats",
+      "operations": ["check_page", "cut_for", "may_seal"]
     }
   ],
   "pending": []

@@ -9015,6 +9015,10 @@ msgstr "Algunos sitios bloquean el navegador en la nube. Tu propio Chrome sí pa
 msgid "Some things couldn't go back yet. Your Sylo keeps trying, and {computer} keeps its copy, so nothing is lost."
 msgstr "Algunas cosas todavía no pudieron volver. Tu Sylo sigue intentándolo y {computer} conserva su copia, así que no se pierde nada."
 
+#: src/core/people/talk-words.ts
+msgid "Someone else may have your account's keys. Lock out your other devices to get new ones."
+msgstr "Puede que otra persona tenga las claves de tu cuenta. Bloquea tus otros dispositivos para obtener claves nuevas."
+
 #: src/core/auth/sign-in-screen.tsx
 msgid "Someone you text, who takes care of things for you and keeps what you share private."
 msgstr "Alguien con quien chateas, que se encarga de las cosas por ti y mantiene privado lo que compartes."
@@ -10632,6 +10636,10 @@ msgstr "Este teléfono no puede guardar las llaves de Sylo en hardware seguro. S
 msgid "This phone is ready now. Sign in once more to finish setting it up."
 msgstr "Este teléfono ya está listo. Inicia sesión una vez más para terminar de configurarlo."
 
+#: src/core/people/talk-words.ts
+msgid "This phone's date or time is wrong. Set it right to chat with people."
+msgstr "La fecha o la hora de este teléfono no es correcta. Corrígela para chatear con otras personas."
+
 #: src/core/billing/plan-lines.ts
 msgid "This plan isn’t sold in your App Store country right now."
 msgstr "Este plan no se vende ahora en el App Store de tu país."
@@ -11197,6 +11205,10 @@ msgstr "Actualiza Sylo en {hostName} para enviar desde aquí."
 #: src/apps/code/pictures.ts
 msgid "Update Sylo on your Mac to see this picture"
 msgstr "Actualiza Sylo en tu Mac para ver esta imagen"
+
+#: src/core/people/talk-words.ts
+msgid "Update Sylo to chat with people."
+msgstr "Actualiza Sylo para chatear con otras personas."
 
 #: src/features/update/UpdateRequired.tsx
 msgid "Update Sylo to keep using this account"
@@ -12486,6 +12498,10 @@ msgstr "Tu cuenta ya tiene sus claves nuevas. Los servidores de Sylo todavía se
 #: src/core/recovery/recovery-entry-screen.tsx
 msgid "Your account has no recovery words yet. On a device that's on your account, open Settings, then Recovery words, to make them."
 msgstr "Tu cuenta todavía no tiene palabras de recuperación. En un dispositivo que esté en tu cuenta, abre Ajustes y luego Palabras de recuperación para crearlas."
+
+#: src/core/people/talk-words.ts
+msgid "Your account has no room for chats with people right now."
+msgstr "Ahora mismo tu cuenta no tiene espacio para chats con otras personas."
 
 #: src/core/deletion/words.ts
 msgid "Your account is being deleted now, so it can't be kept any more."

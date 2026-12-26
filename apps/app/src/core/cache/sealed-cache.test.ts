@@ -77,6 +77,40 @@ describe("the sealed cache", () => {
     expect(cache.read("feed", isList)).toBeUndefined();
   });
 
+  it("says a new slot isn't kept when the shelf takes the value and not the index that names it", () => {
+    const where = shelf();
+    const full = new Set<string>();
+    const filling: CacheShelf = {
+      ...where,
+      setBytes: (key, value) => {
+        if (full.has(key)) {
+          throw new Error("the storage is full");
+        }
+        where.setBytes(key, value);
+      },
+    };
+    const cache = new SealedCache(filling, sealer("a.d1"));
+    expect(cache.write("feed", ["one"])).toBe(true);
+    full.add("index");
+    expect(cache.write("today", ["two"])).toBe(false);
+    expect([cache.has("today"), where.bytes.size]).toEqual([false, 2]);
+    // a slot the index has already is kept with the value alone
+    expect(cache.write("feed", ["three"])).toBe(true);
+    expect(new SealedCache(where, sealer("a.d1")).read("feed", isList)).toEqual(["three"]);
+    full.clear();
+    expect(cache.write("today", ["two"])).toBe(true);
+    expect(new SealedCache(where, sealer("a.d1")).read("today", isList)).toEqual(["two"]);
+  });
+
+  it("names the slots of one kind, and no kind that only begins the same", () => {
+    const cache = new SealedCache(shelf(), sealer("a.d1"));
+    for (const slot of ["page:1", "page:1:2", "page:10", "pages"]) {
+      cache.write(slot, []);
+    }
+    expect(cache.slotsOf("page")).toEqual(["page:1", "page:1:2", "page:10"]);
+    expect(cache.slotsOf("page:1")).toEqual(["page:1", "page:1:2"]);
+  });
+
   it("wipes a shelf kept for another account or device before reading anything", () => {
     const where = shelf();
     new SealedCache(where, sealer("a.d1")).write("feed", ["one"]);

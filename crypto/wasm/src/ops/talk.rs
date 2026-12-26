@@ -27,14 +27,14 @@ fn card_result(card: &Card) -> Tape {
 pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &State) -> Result<Tape, Fault> {
     match operation {
         "talk_card.verify_own" => Ok(card_result(&talk::verify_own_card(state.chain(args.handle("chain")?)?, args.bytes("card")?)?)),
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "talk_card.verify" => device::verify(args),
         _ => Err(unknown(operation)),
     }
 }
 
 /// What only a full device does (rules 373 to 376): native instances only.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) mod device {
     use sylo_crypto_core::peers::Served;
     use sylo_crypto_core::random::Random;

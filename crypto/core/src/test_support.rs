@@ -3,6 +3,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use p256::elliptic_curve::PrimeField as _;
+use p256::elliptic_curve::point::AffineCoordinates as _;
+use p256::elliptic_curve::sec1::{FromSec1Point as _, ToSec1Point as _};
+use p256::{AffinePoint, ProjectivePoint, Scalar};
+
 use crate::cbor::{Map, Value};
 use crate::chain::{Chain, Verifier};
 use crate::dev::{DevDevice, EpochPlan};
@@ -175,4 +180,26 @@ pub(crate) fn account_with_web_entries(
     let mut chain = Chain::verify(&[&head], Verifier::Development, None).unwrap();
     chain.set_environment(Some(environment));
     (device, browsers, head, chain)
+}
+
+/// A P-256 key standing in for the one the extension's group holds in the Secure Enclave.
+pub(crate) struct ExtensionKey(Scalar);
+
+impl ExtensionKey {
+    pub(crate) fn new(random: &mut dyn Random) -> Self {
+        let mut bytes = [0u8; 32];
+        random.fill(&mut bytes).unwrap();
+        Self(Option::<Scalar>::from(Scalar::from_repr(bytes.into())).unwrap())
+    }
+
+    #[expect(clippy::arithmetic_side_effects, reason = "P-256's group law is modular")]
+    pub(crate) fn public(&self) -> Vec<u8> {
+        (ProjectivePoint::GENERATOR * self.0).to_affine().to_sec1_point(false).as_bytes().to_vec()
+    }
+
+    #[expect(clippy::arithmetic_side_effects, reason = "P-256's group law is modular")]
+    pub(crate) fn agree(&self, point: &[u8]) -> Vec<u8> {
+        let point = AffinePoint::from_sec1_bytes(point).unwrap();
+        (ProjectivePoint::from(point) * self.0).to_affine().x().to_vec()
+    }
 }

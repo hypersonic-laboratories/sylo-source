@@ -9,8 +9,11 @@ import type { ProvenRequest, VaultKind } from "./keys.ts";
 
 export const VAULT_SCOPE = "vault";
 
-/** A `vault` record's kind: a login, a never-fill site, a card from the card store, or the Locked folder's lock (crypto objects spec, rules 121, 148 and 303). */
-export type RecordKind = VaultKind | "card" | "lock";
+/**
+ * A `vault` record's kind: a login, a never-fill site, a card from the card store, the Locked folder's lock, or the keys of the person's chats with
+ * people (crypto objects spec, rules 121, 148, 303 and 373).
+ */
+export type RecordKind = VaultKind | "card" | "lock" | "talk";
 
 /** A live record as `list_records` gives it: its address and version, and its envelope. */
 export interface StoredItem {

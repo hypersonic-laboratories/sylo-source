@@ -373,6 +373,8 @@ class SessionOwner {
           lockOutAtHome: RELEASE.lockOutAtHome,
           // the one switch for the account's card and line (release.ts)
           peers: RELEASE.peers,
+          // and for its talk keys (release.ts)
+          talkKeys: RELEASE.talkKeys,
         });
       }
       dropEarlyOpen();
@@ -381,7 +383,7 @@ class SessionOwner {
     opened = device;
     // What the phone keeps outside the store is another environment's until someone signs in to this one here: its wipes wait for that (./launch-wipe.ts)
     const wipes = heldWipes({
-      wipeCache: () => closeCache({ wipe: true }),
+      wipeCache: (isUnsure) => closeCache({ wipe: true, isUnsure }),
       wipeNoticeKeys,
       forgetLog: () => {
         forgetPersonsDetail();
@@ -397,7 +399,7 @@ class SessionOwner {
             identity: () => device.identity(),
             signInAgain: () => {
               this.signInAgain.set(true);
-              this.signOut();
+              this.signOut({ again: true });
             },
           });
     this.#unwatchGate?.();
@@ -662,7 +664,8 @@ class SessionOwner {
     if (this.#install !== undefined) savePhoneChecked(this.#install.store, user).catch(() => undefined);
   };
 
-  readonly signOut = (): void => {
+  /** Ends the session here. `again` when it isn't the person who leaves: the app sends them back to sign in, and what can't be had again waits for them. */
+  readonly signOut = ({ again = false }: { readonly again?: boolean } = {}): void => {
     if (this.#install === undefined) return;
     const { store, client } = this.install;
     const ending = this.loaded.get()?.credential;
@@ -671,6 +674,7 @@ class SessionOwner {
       profile: undefined,
       phoneCheckedFor: undefined,
       hasStood: this.loaded.get()?.hasStood ?? false,
+      hasLeft: !again,
     });
     const companionCore = this.companionCore;
     if (companionCore !== undefined) {
@@ -868,9 +872,10 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   const [cacheFor, setCacheFor] = useState<string | undefined>(undefined);
   // a browser under the switch holds no credential, its login is the companion core's: it is not signed out while that is read or kept (./launch-wipe.ts)
   const signedOut = isSignedOutLaunch({ loaded, isCompanion, companion: companionLogin.state });
+  const isUnsure = loaded?.hasLeft !== true;
   useEffect(() => {
-    if (signedOut) wipes.signedOut();
-  }, [signedOut, wipes]);
+    if (signedOut) wipes.signedOut(isUnsure);
+  }, [signedOut, isUnsure, wipes]);
   // only on an account this device knows it is on ("unknown" is a standing it couldn't check: then it keeps nothing, and the chat starts bare)
   const keepsCache = standing === "on";
   useEffect(() => {
@@ -881,10 +886,11 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     // the web's shelf (IndexedDB) is read into memory while the device opens; the phone's is ready at once
     void Promise.all([device.cache().catch(() => undefined), prepareShelf()]).then(([sealer]) => {
       if (!isLive) return;
+      const isSealer = typeof sealer === "object";
       // keys that won't open, or a device that keeps nothing, leave the launch screen no kept chat to wait for (core/chat/first-frame.ts)
-      if (sealer === undefined || !openCache(sealer)) firstFrame.send({ kind: "none" });
-      // a device that keeps nothing (removed, no crypto core) wipes what an earlier run kept
-      if (sealer === undefined) closeCache({ wipe: true });
+      if (!(isSealer && openCache(sealer))) firstFrame.send({ kind: "none" });
+      // a device that keeps nothing (removed, no crypto core) wipes what an earlier run kept: what can't be had again only when it's known to be removed
+      if (!isSealer) closeCache({ wipe: true, isUnsure: sealer !== "removed" });
       setCacheFor(sessionUser);
     });
     return () => {
@@ -1281,6 +1287,11 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     });
   }, [isSignedIn, isOnAccount, sessions, device, isCompanion, endpoints, store, chat, mismatched]);
   useEffect(() => links?.start(), [links]);
+  // what the screens may say of the account's talk keys (core/people/talk-words.ts): nothing while chats are closed
+  const talk = useMemo(
+    () => (RELEASE.chats && isSignedIn && isOnAccount && sessions !== undefined && !isCompanion ? device?.talk?.(() => sessions.backendToken()) : undefined),
+    [isSignedIn, isOnAccount, sessions, device, isCompanion],
+  );
   // the requests and questions between two people, as cards in the main chat (features/people/requests): held for as long as the chat's connection is this session's
   const reportEnv = endpoints.ok ? endpoints.value.env : undefined;
   const requests = useMemo(
@@ -1510,6 +1521,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       feedback,
       people,
       links,
+      talk,
       requests,
       sealedView,
       pairing,
@@ -1556,6 +1568,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     feedback,
     people,
     links,
+    talk,
     requests,
     sealedView,
     pairing,

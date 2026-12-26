@@ -593,7 +593,7 @@ def edge_cancel_body(body: Value) -> dict[str, Value]:
 
 
 def push_token_body(body: Value) -> dict[str, Value]:
-    """Rule 105: an APNs token with its environment, or an FCM token with none, and nothing else."""
+    """Rule 105: an APNs token with its environment, or an FCM token with none, and what its app opens, and nothing else."""
     apns = isinstance(body, dict) and body.get("service") == "apns"
     members: dict[str, Callable[[Value], Value]] = {
         "service": one_of("apns" if apns else "fcm"),
@@ -601,18 +601,23 @@ def push_token_body(body: Value) -> dict[str, Value]:
     }
     if apns:
         members["environment"] = one_of(*APNS_ENVIRONMENTS)
-    return exactly_with(body, members, {"sealed": lambda value: value if isinstance(value, bool) else None})
+    flag: Callable[[Value], Value] = lambda value: value if isinstance(value, bool) else None
+    return exactly_with(body, members, {"sealed": flag, "chats": flag})
 
 
 NOTICE_ENVELOPE_BYTES = 2304
+CHAT_ALERT_BYTES = 2304
 
 
 def notify_body(body: Value) -> dict[str, Value]:
-    """Rule 108: a kind, and for a device whose app opens it a sealed notice (an id of 16 bytes, an envelope of 1 to 2304), and nothing else."""
+    """Rule 108: a kind, and for a device whose app opens it a sealed notice (an id of 16 bytes, an envelope of 1 to 2304), and nothing else. Rule
+    238: a chat's alert, whose one size says nothing of the message, and nothing else."""
 
     def notice(value: Value) -> Value:
         return exactly(value, {"id": bytes_member(16, 16), "envelope": bytes_member(1, NOTICE_ENVELOPE_BYTES)}) if isinstance(value, dict) else None
 
+    if isinstance(body, dict) and body.get("kind") == "chat":
+        return exactly(body, {"kind": one_of("chat"), "alert": bytes_member(CHAT_ALERT_BYTES, CHAT_ALERT_BYTES)})
     # Another person's item is told by its kind alone.
     alone = isinstance(body, dict) and body.get("kind") == "people"
     return exactly_with(body, {"kind": one_of(*NOTIFY_KINDS)}, {} if alone else {"notice": notice})
@@ -2553,6 +2558,12 @@ def push_cases(cases: Cases) -> None:
         target=push, body=json_text({**fcm, "sealed": False}), proof=proof)
     add("decode-body-put-push-token-sealed-text", "A push token body with sealed as text (rules 105 and 10.9)", "invalid_request", "sealed breaks its rules",
         credentials=app, method="PUT", target=push, body=json_text({**fcm, "sealed": "yes"}), proof=proof)
+    add("decode-put-push-token-chats", "A push token whose app opens the alert of a chat, beside a sealed notice (rule 105, change chats)", credentials=app,
+        method="PUT", target=push, body=json_text({**apns, "sealed": True, "chats": True}), proof=proof)
+    add("decode-put-push-token-fcm-chats", "An FCM token whose app opens the alert of a chat (rule 105, change chats)", credentials=app, method="PUT",
+        target=push, body=json_text({**fcm, "chats": True}), proof=proof)
+    add("decode-body-put-push-token-chats-number", "A push token body with chats as a number (rules 105 and 10.9)", "invalid_request",
+        "chats breaks its rules", credentials=app, method="PUT", target=push, body=json_text({**fcm, "chats": 1}), proof=proof)
     add("decode-delete-push-token", "DELETE /v1/devices/{device}/push from an app caller with its proof (rule 107)", credentials=app,
         method="DELETE", target=push, proof=proof)
     add("decode-post-notify-message", "POST /v1/notify naming a message, from the edge with no intent (rule 108)", credentials=service,
@@ -2662,6 +2673,20 @@ def push_cases(cases: Cases) -> None:
             method="POST", target="/v1/notify", body=json_text({"kind": "message", "notice": notice}))
     add("decode-body-post-notify-people-notice", "A notify body of kind people with a notice, which it never takes (rules 108 and 10.9)", "invalid_request",
         "not exactly the listed members", credentials=service, method="POST", target="/v1/notify", body=json_text({"kind": "people", "notice": notice_at}))
+    alert = b64u(label("chat alert", CHAT_ALERT_BYTES))
+    add("decode-post-notify-chat", "POST /v1/notify with a chat's alert, which the backend can't open (rule 238)", credentials=service, method="POST",
+        target="/v1/notify", body=json_text({"kind": "chat", "alert": alert}))
+    for name, body, what, because in [
+        ("short", {"kind": "chat", "alert": b64u(bytes(2303))}, "an alert of 2303 bytes", "alert breaks"),
+        ("long", {"kind": "chat", "alert": b64u(bytes(2305))}, "an alert of 2305 bytes", "alert breaks"),
+        ("no-alert", {"kind": "chat"}, "no alert", "not exactly the listed members"),
+        ("notice", {"kind": "chat", "alert": alert, "notice": {**notice_at, "envelope": b64u(bytes(40))}}, "a notice beside the alert", "not exactly the listed members"),
+        ("from", {"kind": "chat", "alert": alert, "from": b64u(bytes(32))}, "the account it is from", "not exactly the listed members"),
+    ]:
+        add(f"decode-body-post-notify-chat-{name}", f"A notify body of kind chat with {what} (rules 238 and 10.9)", "invalid_request", because,
+            credentials=service, method="POST", target="/v1/notify", body=json_text(body))
+    add("decode-body-post-notify-message-alert", "A notify body of kind message with a chat's alert (rules 108 and 10.9)", "invalid_request",
+        "not exactly the listed members", credentials=service, method="POST", target="/v1/notify", body=json_text({"kind": "message", "alert": alert}))
     add("decode-post-notify-malformed", "A notify body that isn't JSON (rule 10.9)", "malformed", credentials=service, method="POST",
         target="/v1/notify", body="message")
     add("decode-intent-on-post-notify", "A notify request with Sylo-Intent: it reads nothing, so it takes none (rules 10.8 and 108)",

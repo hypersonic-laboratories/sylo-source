@@ -504,6 +504,24 @@ export interface ChatLog extends ChatLogPlace {
   readonly accounts: readonly ChatPerson[];
 }
 
+/** Someone a phone draws a chat's alerts from (crypto objects spec, rule 382): the identity key and the number of the newest card that their
+ * contact's own device checked, and the name on the newest contact card they gave. */
+export interface AlertPerson extends TalkCardName {
+  readonly identity: Uint8Array;
+  readonly name: string;
+}
+
+/** What a chat's alert says (crypto objects spec, rule 382): the first `words` of the message `id` in `chat`, written at `at` by the sender's
+ * clock. `name` isn't from the alert: it is the one this person's own device kept for `from`. */
+export interface ChatAlert {
+  readonly name: string;
+  readonly words: string;
+  readonly from: Uint8Array;
+  readonly chat: string;
+  readonly id: Uint8Array;
+  readonly at: number;
+}
+
 /** What a chat's key set says (crypto objects spec, rule 378): its epoch, whose card signed it, whom it is for, each with the box only they
  * open, and the newest log entry it takes in. */
 export interface ChatKeySet {
@@ -4083,6 +4101,41 @@ export class SyloCrypto {
     }
   }
 
+  /** The first step of opening a chat's alert where the phone draws it (crypto objects spec, rule 382): the point to ask that code's own key
+   * about, and the request that takes its answer. `sealed` is what `Talk.sealAlertKeys` made. For Android's background task: an iPhone's
+   * extension has C functions of its own. A phone's native instance alone, as `openAlert` is. */
+  requestAlert(sealed: Uint8Array): Result<{ readonly request: AlertRequest; readonly point: Uint8Array }> {
+    return result(this.#call("alert.request", { sealed }), (results) => ({
+      request: new AlertRequest(this.#link, number(results.handle)),
+      point: bytes(results.point),
+    }));
+  }
+
+  /** Opens an alert with what `requestAlert` asked for, and gives what it says and the name its person knows the sender by. The request is used up,
+   * whatever the answer. `open_failed` for an answer that isn't the key's and `invalid_object` for an item of another form; then rule 382's codes
+   * for the alert. The phone shows the fixed words for any refusal, and writes nothing it read in an alert to what it keeps of a person. */
+  openAlert(input: {
+    readonly request: AlertRequest;
+    readonly sealed: Uint8Array;
+    readonly shared: Uint8Array;
+    readonly alert: Uint8Array;
+    readonly now: number;
+  }): Result<ChatAlert> {
+    const { sealed, shared, alert, now } = input;
+    try {
+      return result(this.#call("alert.open", { request: handleOf(input.request, this.#link), sealed, shared, alert, now }), (results) => ({
+        name: text(results.name),
+        words: text(results.words),
+        from: bytes(results.from),
+        chat: text(results.chat),
+        id: bytes(results.id),
+        at: number(results.at),
+      }));
+    } finally {
+      holding(input.request).dropped = true;
+    }
+  }
+
   /** The key-release Worker's keys of one generation, derived in the core from its 32-byte master secret (key release spec, rule 2), which
    * reaches it this once from the Worker's secret. The caller wipes `master` after. */
   importKeyRelease(master: Uint8Array): KeyRelease {
@@ -4246,6 +4299,7 @@ type Kind =
   | "rotation"
   | "line_act"
   | "talk"
+  | "alert_request"
   | "card_code";
 
 function platformKeys(keys: readonly PlatformKey[]): TapeMap[] {
@@ -7979,6 +8033,14 @@ export class VaultRequest extends Held {
   }
 }
 
+/** What opening a chat's alert waits with for the phone key's answer, held in the instance until `openAlert` uses it. */
+export class AlertRequest extends Held {
+  constructor(link: Link, handle: number) {
+    super(link, handle, "alert_request");
+    Object.seal(this);
+  }
+}
+
 /** A rotation a device began (crypto objects spec, rule 340), held in the instance with its new ARK until `finishRotation` uses it, or one
  * whose head is made and held back until its handoff is signed (rule 357). Dropping it wipes that ARK and the head: nothing was posted,
  * so nothing is lost. */
@@ -8151,6 +8213,16 @@ export class Talk extends Held {
   ): Result<{ readonly alert: Uint8Array }> {
     const args = { ...newestCard(this, input), chat: input.chat, id: input.id, words: input.words, to: input.to, at: input.at };
     return result(callOn(this, "talk.make_alert", args), (results) => ({ alert: bytes(results.alert) }));
+  }
+
+  /** The alert secret for the phone's notification code (rules 374 and 382), sealed with `people` to `alertPk`, the P-256 key that code holds:
+   * the one form it leaves the core in. The phone opens alerts with it and no message. Each of `people` is a contact as this device checked them
+   * itself: their identity key and the number of their newest card, never one an alert brought. `invalid_object` for someone who is there twice
+   * or a name no contact card has; `too_large` for more than 1000; `invalid_key` for the key. */
+  sealAlertKeys(input: NewestTalkCard & { readonly alertPk: Uint8Array; readonly people: readonly AlertPerson[] }): Result<{ readonly sealed: Uint8Array }> {
+    const people = input.people.map(({ account, identity, rotations, n, name }) => ({ account, identity, rotations, n, name }));
+    const args = { ...newestCard(this, input), alertPk: input.alertPk, people };
+    return result(callOn(this, "talk.seal_alert_keys", args), (results) => ({ sealed: bytes(results.sealed) }));
   }
 }
 

@@ -392,6 +392,21 @@ fn page_may_call_reads_the_call_and_lets_a_broken_one_through_to_its_instance() 
     assert!(page_may_call(b"not a tape"));
 }
 
+#[test]
+fn the_page_seals_no_alert_keys_and_opens_no_alert() {
+    // A computer has no notification code to keep them for (crypto objects spec, rule 382), though its core is the phones' own.
+    let (native, _dir) = native("alert-calls");
+    let (_, made) = ask(&native, "crypto/make", Vec::new());
+    let instance = json_of(&made)["instance"].as_u64().unwrap();
+    for operation in ["talk.seal_alert_keys", "alert.request", "alert.open"] {
+        assert!(!super::page_may_call(&call_tape(operation, vec![])), "{operation}");
+        assert_eq!(call(&native, instance, operation, vec![]), (2, Tape::text(super::PHONES_ONLY)), "{operation}");
+    }
+    // Its other calls on a talk handle reach the instance, which answers for itself.
+    let (_, output) = call(&native, instance, "talk.make_alert", vec![("handle", Tape::Int(1))]);
+    assert_ne!(output, Tape::text(super::PHONES_ONLY));
+}
+
 /// What the page's refusal of a host proof says, as an instance's misuse.
 const HOST_PROOF_REFUSED: &str = crate::keys::native_kinds::REFUSED;
 

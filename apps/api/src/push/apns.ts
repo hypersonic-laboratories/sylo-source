@@ -7,6 +7,8 @@ import { signJwt } from "./jwt.ts";
 import {
   type ApnsEnvironment,
   apnsPayload,
+  type ChatAlert,
+  carriedTo,
   collapseKey,
   keptSeconds,
   type NotifyKind,
@@ -86,7 +88,7 @@ export function apnsSender(config: ApnsConfig, log: Logger, options: ApnsOptions
     return created;
   }
 
-  function post(origin: string, topic: string, target: PushTarget, kind: NotifyKind, notice: SealedNotice | undefined): Promise<Answered> {
+  function post(origin: string, topic: string, target: PushTarget, kind: NotifyKind, sealed: SealedNotice | ChatAlert | undefined): Promise<Answered> {
     return new Promise((resolve) => {
       let status = 0;
       const chunks: Buffer[] = [];
@@ -99,10 +101,10 @@ export function apnsSender(config: ApnsConfig, log: Logger, options: ApnsOptions
           "apns-topic": topic,
           "apns-push-type": "alert",
           "apns-priority": "10",
-          "apns-collapse-id": collapseKey(kind),
+          ...collapse(kind),
           // A sealed notice is kept an hour at most, as on FCM (rule 109): the phone shows no words of one much older anyway. A join
           // notice is kept 5 minutes, the most a pairing it could be for lives (rule 156).
-          ...expiration(kind, target.sealed && notice !== undefined, now()),
+          ...expiration(kind, sealed !== undefined, now()),
           "content-type": "application/json",
         });
         stream.setTimeout(timeoutMs, () => stream.close(constants.NGHTTP2_CANCEL));
@@ -113,7 +115,7 @@ export function apnsSender(config: ApnsConfig, log: Logger, options: ApnsOptions
         // Every failure ends in close too, which answers it.
         stream.on("error", () => undefined);
         stream.on("close", () => resolve({ status, reason: reasonOf(chunks) }));
-        stream.end(apnsPayload(kind, target.sealed ? notice : undefined));
+        stream.end(apnsPayload(kind, sealed));
       } catch {
         resolve({ status: 0, reason: undefined });
       }
@@ -121,7 +123,7 @@ export function apnsSender(config: ApnsConfig, log: Logger, options: ApnsOptions
   }
 
   return {
-    async send(target, kind, notice) {
+    async send(target, kind, sealed) {
       const started = performance.now();
       const environment = target.environment ?? "production";
       const topic = target.app ?? config.topic;
@@ -130,7 +132,7 @@ export function apnsSender(config: ApnsConfig, log: Logger, options: ApnsOptions
         log.event("push.sent", { service: "apns", environment, status: 0, reason: "app_not_listed", outcome: "failed", ms: 0 });
         return "failed";
       }
-      const answered = await post(origins[environment], topic, target, kind, notice);
+      const answered = await post(origins[environment], topic, target, kind, carriedTo(target, sealed));
       // A provider token Apple stopped taking is made again for the next send.
       if (answered.reason === "ExpiredProviderToken" || answered.reason === "InvalidProviderToken") {
         provider = undefined;
@@ -153,6 +155,12 @@ export function apnsSender(config: ApnsConfig, log: Logger, options: ApnsOptions
       sessions.clear();
     },
   };
+}
+
+/** The `apns-collapse-id` header a notification carries, when a newer one may replace it. */
+function collapse(kind: NotifyKind): { readonly "apns-collapse-id"?: string } {
+  const key = collapseKey(kind);
+  return key === undefined ? {} : { "apns-collapse-id": key };
 }
 
 /** The `apns-expiration` header a notification carries, when it is kept less than Apple's default. */
