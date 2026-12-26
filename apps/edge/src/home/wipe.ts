@@ -15,15 +15,17 @@
 // as it was, a restart would take the start as 0 (the owner is still known) and every unexpired approval would pass once more.
 import { STORAGE_START_KEY } from "../approvals.ts";
 import { nameClone, RELAY_VOICE_TABLES } from "../call-voice.ts";
+import { OWN_CHAT_KEY_PREFIX, OWN_CHAT_TABLES } from "../chat/own-store.ts";
 import { COMPOSIO_USER_KEY } from "../connectors/composio/accounts.ts";
 import { RELAY_PEER_TABLES } from "../peer-store.ts";
 import { RELAY_PEER_KEYS } from "../peers.ts";
 import { ISSUED_KEY_PREFIX } from "./issued.ts";
 
 /** The tables a relay keeps: the chain, the cancel records, the mailbox, the Composio accounts and the voice clones a purge still has to delete, a
- * move's tail until the computer takes it (the home spec, rule 52), its calls' endings held for the computer, envelope uses and stops' nonces, and
- * what it answers the route between two people's Sylos by, the peer line among it (rule 13). */
-export const RELAY_TABLES: readonly string[] = [
+ * move's tail until the computer takes it (the home spec, rule 52), its calls' endings held for the computer, envelope uses and stops' nonces, what
+ * it answers the route between two people's Sylos by, the peer line among it (rule 13), and the person's list of chats, which their devices ask
+ * this object for wherever the Sylo lives (rule 79). */
+export const RELAY_TABLES: readonly string[] = Object.freeze([
   "chain_heads",
   "cancel_records",
   "relay_mailbox",
@@ -34,7 +36,8 @@ export const RELAY_TABLES: readonly string[] = [
   "relay_call_stops",
   ...RELAY_VOICE_TABLES,
   ...RELAY_PEER_TABLES,
-] as const;
+  ...OWN_CHAT_TABLES,
+]);
 /**
  * What a Sylo back from a computer has yet to put back or set aside (./back.ts): sealed envelopes and content-free rows, this object's own, which no
  * package carries. A move to a computer waits for them (`CloudBack.unsettled`); a head that moves the Sylo anyway still leaves them here, for its
@@ -45,7 +48,7 @@ export const BACK_TABLES: readonly string[] = ["back_records", "back_blobs", "ba
  * The keys a relay keeps, by prefix or whole: its own, the ledger's, the Sparks' and the plan its gateway goes by, the HMACs of the refresh tokens
  * our clients issued the account, which its gateway renews (./issued.ts), the Composio user, and what the route between two people's Sylos counts.
  */
-const KEPT_KEY_PREFIXES: readonly string[] = ["relay.", "account.", "sparks.", "plan.", ISSUED_KEY_PREFIX] as const;
+const KEPT_KEY_PREFIXES: readonly string[] = Object.freeze(["relay.", "account.", "sparks.", "plan.", ISSUED_KEY_PREFIX, OWN_CHAT_KEY_PREFIX]);
 const KEPT_KEYS: readonly string[] = [COMPOSIO_USER_KEY, "userId", ...RELAY_PEER_KEYS] as const;
 
 /** Wipes everything but what a relay keeps; answers how many tables and keys were emptied or went, for a content-free log line. */

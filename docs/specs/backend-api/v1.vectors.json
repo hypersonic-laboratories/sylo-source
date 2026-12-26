@@ -12369,6 +12369,143 @@
       "error": "caller_not_allowed"
     },
     {
+      "id": "decode-put-talk-card",
+      "description": "PUT /v1/people/talk-card with a card and a proof, from an app caller (rule 236)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "proof": "-5NPJGqmHF2WcQ-ofkiQYP5UHLez0DPIh0Kfkm8JKEuPos7llec1bg-fF-XSIiL4XSNCYY270HTrLdGxb133YvwxYKWva0Jpse3hi5xF8WttwDOrGDmW8cprtYUwKj6E9wBXkx_nXXkwJLC-rDMdIa1Owffl-u0NtCthtUqm34XOhlbHYGr_XUfHGsbW5iSe_zf9mxRb-RbwcLjaU0AcNmW7iO7JK8J4lFOhta4Mw81Rb93Ojwlvp_vyclK38WNaDvvZdDkFUYcl33yh3EaKdVTpkLJBAHqLqXjp8glGc-Z9rDYIZcps6uFHbv_DRDbfVPT6nkyvnKCUmA",
+        "body": "{\"card\":\"uyxNNunDEUay-oO4Sg2-jtdSfh92iW2JsUUh4q5X69mfNMbYfndwALTnauKbB8E6Fn1l5-f5vZI9uHM3fkzRSoCgjqSAkE3kv_1DWN9WyccMCyHVpDY-3QlAspUtXRpoE4KxFr3dR0ATSOoAN_7-6RgkcrzciSvnnpBnWdzJc58fWA3xBK7pBGFnzJGfa-lvzIDDCvhxqag4KMHyAbVZ5YBi7dBALg5WeRr6lE8QgJdpWYHAbti-6RO1avxBo5SXrf6K0H_c95cnHasqOSjZ_Gnd0r6PhI-hQ1IddcMxFelwp6kmj_XSRljFL25YCsRYPF7oCM0V908qPereCxq56VkH-v_am2P-ObR6SQ9UQHIgxoemDvPlEDlTQQ\"}"
+      },
+      "expected": {
+        "route": "put_talk_card",
+        "params": {},
+        "body": {
+          "card": {
+            "hex": "bb2c4d36e9c31146b2fa83b84a0dbe8ed7527e1f76896d89b14521e2ae57ebd99f34c6d87e777000b4e76ae29b07c13a167d65e7e7f9bd923db873377e4cd14a80a08ea480904de4bffd4358df56c9c70c0b21d5a4363edd0940b2952d5d1a681382b116bddd47401348ea0037fefee9182472bcdc892be79e906759dcc9739f1f580df104aee9046167cc919f6be96fcc80c30af871a9a83828c1f201b559e58062edd0402e0e56791afa944f108097695981c06ed8bee913b56afc41a39497adfe8ad07fdcf797271dab2a3928d9fc69ddd2be8f848fa143521d75c33115e970a7a9268ff5d24658c52f6e580ac4583c5ee808cd15f74f2a3deade0b1ab9e95907faffda9b63fe39b47a490f54407220c687a60ef3e510395341"
+          }
+        }
+      }
+    },
+    {
+      "id": "decode-put-talk-card-no-proof",
+      "description": "A talk card with no request proof (rules 85 and 86)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "body": "{\"card\":\"uyxNNunDEUay-oO4Sg2-jtdSfh92iW2JsUUh4q5X69mfNMbYfndwALTnauKbB8E6Fn1l5-f5vZI9uHM3fkzRSoCgjqSAkE3kv_1DWN9WyccMCyHVpDY-3QlAspUtXRpoE4KxFr3dR0ATSOoAN_7-6RgkcrzciSvnnpBnWdzJc58fWA3xBK7pBGFnzJGfa-lvzIDDCvhxqag4KMHyAbVZ5YBi7dBALg5WeRr6lE8QgJdpWYHAbti-6RO1avxBo5SXrf6K0H_c95cnHasqOSjZ_Gnd0r6PhI-hQ1IddcMxFelwp6kmj_XSRljFL25YCsRYPF7oCM0V908qPereCxq56VkH-v_am2P-ObR6SQ9UQHIgxoemDvPlEDlTQQ\"}"
+      },
+      "error": "proof_required"
+    },
+    {
+      "id": "decode-put-talk-card-2048",
+      "description": "A talk card of 2048 bytes, the most one is (rule 236)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "proof": "-5NPJGqmHF2WcQ-ofkiQYP5UHLez0DPIh0Kfkm8JKEuPos7llec1bg-fF-XSIiL4XSNCYY270HTrLdGxb133YvwxYKWva0Jpse3hi5xF8WttwDOrGDmW8cprtYUwKj6E9wBXkx_nXXkwJLC-rDMdIa1Owffl-u0NtCthtUqm34XOhlbHYGr_XUfHGsbW5iSe_zf9mxRb-RbwcLjaU0AcNmW7iO7JK8J4lFOhta4Mw81Rb93Ojwlvp_vyclK38WNaDvvZdDkFUYcl33yh3EaKdVTpkLJBAHqLqXjp8glGc-Z9rDYIZcps6uFHbv_DRDbfVPT6nkyvnKCUmA",
+        "body": "{\"card\":\"$zeros\"}",
+        "zeros": 2048
+      },
+      "expected": { "route": "put_talk_card", "params": {} }
+    },
+    {
+      "id": "decode-put-talk-card-2049",
+      "description": "A talk card of 2049 bytes (rule 236)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "proof": "-5NPJGqmHF2WcQ-ofkiQYP5UHLez0DPIh0Kfkm8JKEuPos7llec1bg-fF-XSIiL4XSNCYY270HTrLdGxb133YvwxYKWva0Jpse3hi5xF8WttwDOrGDmW8cprtYUwKj6E9wBXkx_nXXkwJLC-rDMdIa1Owffl-u0NtCthtUqm34XOhlbHYGr_XUfHGsbW5iSe_zf9mxRb-RbwcLjaU0AcNmW7iO7JK8J4lFOhta4Mw81Rb93Ojwlvp_vyclK38WNaDvvZdDkFUYcl33yh3EaKdVTpkLJBAHqLqXjp8glGc-Z9rDYIZcps6uFHbv_DRDbfVPT6nkyvnKCUmA",
+        "body": "{\"card\":\"$zeros\"}",
+        "zeros": 2049
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-put-talk-card-empty",
+      "description": "A talk card of no bytes (rule 236)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "proof": "-5NPJGqmHF2WcQ-ofkiQYP5UHLez0DPIh0Kfkm8JKEuPos7llec1bg-fF-XSIiL4XSNCYY270HTrLdGxb133YvwxYKWva0Jpse3hi5xF8WttwDOrGDmW8cprtYUwKj6E9wBXkx_nXXkwJLC-rDMdIa1Owffl-u0NtCthtUqm34XOhlbHYGr_XUfHGsbW5iSe_zf9mxRb-RbwcLjaU0AcNmW7iO7JK8J4lFOhta4Mw81Rb93Ojwlvp_vyclK38WNaDvvZdDkFUYcl33yh3EaKdVTpkLJBAHqLqXjp8glGc-Z9rDYIZcps6uFHbv_DRDbfVPT6nkyvnKCUmA",
+        "body": "{\"card\":\"\"}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-put-talk-card-over-limit",
+      "description": "A talk card body of 4097 bytes (rule 10.3)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "proof": "-5NPJGqmHF2WcQ-ofkiQYP5UHLez0DPIh0Kfkm8JKEuPos7llec1bg-fF-XSIiL4XSNCYY270HTrLdGxb133YvwxYKWva0Jpse3hi5xF8WttwDOrGDmW8cprtYUwKj6E9wBXkx_nXXkwJLC-rDMdIa1Owffl-u0NtCthtUqm34XOhlbHYGr_XUfHGsbW5iSe_zf9mxRb-RbwcLjaU0AcNmW7iO7JK8J4lFOhta4Mw81Rb93Ojwlvp_vyclK38WNaDvvZdDkFUYcl33yh3EaKdVTpkLJBAHqLqXjp8glGc-Z9rDYIZcps6uFHbv_DRDbfVPT6nkyvnKCUmA",
+        "body": "{\"card\":\"uyxNNunDEUay-oO4Sg2-jtdSfh92iW2JsUUh4q5X69mfNMbYfndwALTnauKbB8E6Fn1l5-f5vZI9uHM3fkzRSoCgjqSAkE3kv_1DWN9WyccMCyHVpDY-3QlAspUtXRpoE4KxFr3dR0ATSOoAN_7-6RgkcrzciSvnnpBnWdzJc58fWA3xBK7pBGFnzJGfa-lvzIDDCvhxqag4KMHyAbVZ5YBi7dBALg5WeRr6lE8QgJdpWYHAbti-6RO1avxBo5SXrf6K0H_c95cnHasqOSjZ_Gnd0r6PhI-hQ1IddcMxFelwp6kmj_XSRljFL25YCsRYPF7oCM0V908qPereCxq56VkH-v_am2P-ObR6SQ9UQHIgxoemDvPlEDlTQQ\"}",
+        "pad": 3708
+      },
+      "error": "too_large"
+    },
+    {
+      "id": "decode-put-talk-card-n",
+      "description": "A talk card body that names a number beside the card: the card says its own (rules 5 and 236)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "proof": "-5NPJGqmHF2WcQ-ofkiQYP5UHLez0DPIh0Kfkm8JKEuPos7llec1bg-fF-XSIiL4XSNCYY270HTrLdGxb133YvwxYKWva0Jpse3hi5xF8WttwDOrGDmW8cprtYUwKj6E9wBXkx_nXXkwJLC-rDMdIa1Owffl-u0NtCthtUqm34XOhlbHYGr_XUfHGsbW5iSe_zf9mxRb-RbwcLjaU0AcNmW7iO7JK8J4lFOhta4Mw81Rb93Ojwlvp_vyclK38WNaDvvZdDkFUYcl33yh3EaKdVTpkLJBAHqLqXjp8glGc-Z9rDYIZcps6uFHbv_DRDbfVPT6nkyvnKCUmA",
+        "body": "{\"card\":\"uyxNNunDEUay-oO4Sg2-jtdSfh92iW2JsUUh4q5X69mfNMbYfndwALTnauKbB8E6Fn1l5-f5vZI9uHM3fkzRSoCgjqSAkE3kv_1DWN9WyccMCyHVpDY-3QlAspUtXRpoE4KxFr3dR0ATSOoAN_7-6RgkcrzciSvnnpBnWdzJc58fWA3xBK7pBGFnzJGfa-lvzIDDCvhxqag4KMHyAbVZ5YBi7dBALg5WeRr6lE8QgJdpWYHAbti-6RO1avxBo5SXrf6K0H_c95cnHasqOSjZ_Gnd0r6PhI-hQ1IddcMxFelwp6kmj_XSRljFL25YCsRYPF7oCM0V908qPereCxq56VkH-v_am2P-ObR6SQ9UQHIgxoemDvPlEDlTQQ\",\"n\":1}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-caller-edge-puts-talk-card",
+      "description": "A talk card from a service caller: only apps send one (rule 10.5)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "signature",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "body": "{\"card\":\"uyxNNunDEUay-oO4Sg2-jtdSfh92iW2JsUUh4q5X69mfNMbYfndwALTnauKbB8E6Fn1l5-f5vZI9uHM3fkzRSoCgjqSAkE3kv_1DWN9WyccMCyHVpDY-3QlAspUtXRpoE4KxFr3dR0ATSOoAN_7-6RgkcrzciSvnnpBnWdzJc58fWA3xBK7pBGFnzJGfa-lvzIDDCvhxqag4KMHyAbVZ5YBi7dBALg5WeRr6lE8QgJdpWYHAbti-6RO1avxBo5SXrf6K0H_c95cnHasqOSjZ_Gnd0r6PhI-hQ1IddcMxFelwp6kmj_XSRljFL25YCsRYPF7oCM0V908qPereCxq56VkH-v_am2P-ObR6SQ9UQHIgxoemDvPlEDlTQQ\"}"
+      },
+      "error": "caller_not_allowed"
+    },
+    {
+      "id": "decode-caller-keyrelease-puts-talk-card",
+      "description": "A talk card from a keyrelease caller: only apps send one (rule 10.5)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "keyrelease",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "body": "{\"card\":\"uyxNNunDEUay-oO4Sg2-jtdSfh92iW2JsUUh4q5X69mfNMbYfndwALTnauKbB8E6Fn1l5-f5vZI9uHM3fkzRSoCgjqSAkE3kv_1DWN9WyccMCyHVpDY-3QlAspUtXRpoE4KxFr3dR0ATSOoAN_7-6RgkcrzciSvnnpBnWdzJc58fWA3xBK7pBGFnzJGfa-lvzIDDCvhxqag4KMHyAbVZ5YBi7dBALg5WeRr6lE8QgJdpWYHAbti-6RO1avxBo5SXrf6K0H_c95cnHasqOSjZ_Gnd0r6PhI-hQ1IddcMxFelwp6kmj_XSRljFL25YCsRYPF7oCM0V908qPereCxq56VkH-v_am2P-ObR6SQ9UQHIgxoemDvPlEDlTQQ\"}"
+      },
+      "error": "caller_not_allowed"
+    },
+    {
+      "id": "decode-caller-review-puts-talk-card",
+      "description": "A talk card from a review caller: only apps send one (rule 10.5)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "PUT",
+        "target": "/v1/people/talk-card",
+        "body": "{\"card\":\"uyxNNunDEUay-oO4Sg2-jtdSfh92iW2JsUUh4q5X69mfNMbYfndwALTnauKbB8E6Fn1l5-f5vZI9uHM3fkzRSoCgjqSAkE3kv_1DWN9WyccMCyHVpDY-3QlAspUtXRpoE4KxFr3dR0ATSOoAN_7-6RgkcrzciSvnnpBnWdzJc58fWA3xBK7pBGFnzJGfa-lvzIDDCvhxqag4KMHyAbVZ5YBi7dBALg5WeRr6lE8QgJdpWYHAbti-6RO1avxBo5SXrf6K0H_c95cnHasqOSjZ_Gnd0r6PhI-hQ1IddcMxFelwp6kmj_XSRljFL25YCsRYPF7oCM0V908qPereCxq56VkH-v_am2P-ObR6SQ9UQHIgxoemDvPlEDlTQQ\"}"
+      },
+      "error": "caller_not_allowed"
+    },
+    {
       "id": "decode-get-person",
       "description": "GET /v1/people/{account} from an app caller, with no pinned number (rule 204)",
       "operation": "decode_request",

@@ -23531,10 +23531,279 @@
         "x-sylo-body-limit": 4096
       }
     },
+    "/v1/people/talk-card": {
+      "put": {
+        "operationId": "put_talk_card",
+        "summary": "Store the account's talk card, checked against its stored chain, one for each number",
+        "security": [
+          {
+            "app": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Sylo-Proof",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of a request proof by a device the bundle lists, needed here (rules 85 and 86). App requests only.",
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 2731,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "card": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 2731,
+                    "pattern": "^[A-Za-z0-9_-]*$"
+                  }
+                },
+                "required": ["card"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rotations": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "n": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4294967295
+                    },
+                    "at": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["rotations", "n", "at"],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-sylo-callers": ["app"],
+        "x-sylo-intent": "app-only",
+        "x-sylo-needs-account": true,
+        "x-sylo-proof": true,
+        "x-sylo-body-limit": 4096
+      }
+    },
     "/v1/people/self": {
       "get": {
         "operationId": "get_people_self",
-        "summary": "What a person's own Sylo needs to run the route: its blocks, standing, card and test pairs",
+        "summary": "What a person's own Sylo needs to run the route: its blocks, standing, card, contacts and test pairs",
         "security": [
           {
             "service": []
@@ -23636,6 +23905,40 @@
                         "maxLength": 43,
                         "pattern": "^[A-Za-z0-9_-]*$"
                       }
+                    },
+                    "contacts": {
+                      "maxItems": 5000,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 43,
+                        "maxLength": 43,
+                        "pattern": "^[A-Za-z0-9_-]*$"
+                      }
+                    },
+                    "first": {
+                      "type": "string",
+                      "minLength": 43,
+                      "maxLength": 43,
+                      "pattern": "^[A-Za-z0-9_-]*$"
+                    },
+                    "tip": {
+                      "type": "object",
+                      "properties": {
+                        "n": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4294967295
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 43,
+                          "maxLength": 43,
+                          "pattern": "^[A-Za-z0-9_-]*$"
+                        }
+                      },
+                      "required": ["n", "id"],
+                      "additionalProperties": {}
                     }
                   },
                   "required": ["blocks", "restricted", "terms_ok"],
@@ -23843,7 +24146,7 @@
     "/v1/people/{account}": {
       "get": {
         "operationId": "get_person",
-        "summary": "An account's line and newest card, for an account related to it",
+        "summary": "An account's line, newest card and newest talk card, for an account related to it",
         "security": [
           {
             "service": []
@@ -23969,6 +24272,16 @@
                       "pattern": "^[A-Za-z0-9_-]*$"
                     },
                     "at": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "talk": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]*$"
+                    },
+                    "talk_at": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991

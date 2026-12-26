@@ -114,6 +114,9 @@ function skillsSigned(
   return given ?? shown?.map((skill) => Uint8Array.from(skill.hash.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16)));
 }
 
+/** A chat's notification (rule 238): the kind and the alert its sender sealed, 2304 bytes, nothing else. */
+const CHAT_NOTIFY = /^\{"kind":"chat","alert":"[A-Za-z0-9_-]{3072}"\}$/;
+
 export class TestPerson {
   readonly crypto: SyloCrypto;
   readonly device: DevDevice;
@@ -623,12 +626,21 @@ export class TestBackend {
   /** Requests from the key-release Worker, kept apart so the edge's stay as they were. */
   readonly workerAnswered: Answered[] = [];
   /**
-   * What `get_people_self` answers for an account (rule 207), by its id in base64url: its blocks, its standing, its card and the accounts its test pairs name. One
-   * not set answers no block, a good standing, no card and no pair.
+   * What `get_people_self` answers for an account (rule 207), by its id in base64url: its blocks, its standing, its card, the accounts its test pairs name, its
+   * contacts and its line's first statement and newest one (rule 239). One not set answers no block, a good standing, no contact, and none of the others.
    */
   readonly peopleSelf = new Map<
     string,
-    { blocks?: readonly string[]; restricted?: boolean; termsOk?: boolean; card?: Uint8Array; testPeers?: readonly string[] }
+    {
+      blocks?: readonly string[];
+      restricted?: boolean;
+      termsOk?: boolean;
+      card?: Uint8Array;
+      testPeers?: readonly string[];
+      contacts?: readonly string[];
+      first?: Uint8Array;
+      tip?: { readonly n: number; readonly id: Uint8Array };
+    }
   >();
   /** The person records `get_person` serves (rule 204), by account id in base64url: the line from its statement 0, and the newest card. */
   readonly personRecords = new Map<string, { line: readonly Uint8Array[]; card?: Uint8Array }>();
@@ -675,6 +687,11 @@ export class TestBackend {
     for (const person of people) {
       this.#people.set(encodeBase64url(person.account), person);
     }
+  }
+
+  /** The account is purged: every request for it is refused `unknown_account` from here on. */
+  purged(person: TestPerson): void {
+    this.#people.delete(encodeBase64url(person.account));
   }
 
   /** A device's deposit for an intent (rule 99's `put_deposit`), kept for the key-release Worker to fetch. */
@@ -1147,6 +1164,22 @@ export class TestBackend {
     return { seq: entry.seq, at: Date.now(), hash: encodeBase64url(new Uint8Array(32)) };
   }
 
+  #notify(received: Received, account: string): unknown {
+    if (received.headers.has("sylo-intent")) {
+      throw new Refusal(400, "invalid_request");
+    }
+    const body: unknown = JSON.parse(new TextDecoder().decode(received.body));
+    // The body is what the real backend takes: a kind, and a sealed notice beside it when one was made, nothing else (rule 108); or a chat's alert (rule 238).
+    if (
+      !(postNotifyBodySchema.safeParse(body).success || CHAT_NOTIFY.test(JSON.stringify(body))) ||
+      (this.refuseNotices && JSON.stringify(body).includes('"notice"'))
+    ) {
+      throw new Refusal(400, "invalid_request");
+    }
+    this.notified.push({ account, body });
+    return { tokens: 1, sent: 1 };
+  }
+
   // The routes that take no intent: the chain, registering an intent, passing on a cancel statement and asking for a notification.
   #unscoped(received: Received, person: TestPerson, chain: BundleChain, account: string): unknown {
     const { method, url } = received;
@@ -1157,16 +1190,7 @@ export class TestBackend {
       return this.#register(chain, account, received.body);
     }
     if (method === "POST" && url.pathname === "/v1/notify") {
-      if (received.headers.has("sylo-intent")) {
-        throw new Refusal(400, "invalid_request");
-      }
-      const body: unknown = JSON.parse(new TextDecoder().decode(received.body));
-      // The body is what the real backend takes (rule 108): a kind, and a sealed notice beside it when one was made, nothing else.
-      if (!postNotifyBodySchema.safeParse(body).success || (this.refuseNotices && JSON.stringify(body).includes('"notice"'))) {
-        throw new Refusal(400, "invalid_request");
-      }
-      this.notified.push({ account, body });
-      return { tokens: 1, sent: 1 };
+      return this.#notify(received, account);
     }
     return method === "POST" && url.pathname === "/v1/cancels" ? this.#cancel(chain, account, received.body) : this.#peopleRoutes(received, account);
   }
@@ -1194,6 +1218,9 @@ export class TestBackend {
       terms_ok: kept.termsOk ?? true,
       ...(kept.card === undefined ? {} : { card: encodeBase64url(kept.card) }),
       ...(kept.testPeers === undefined || kept.testPeers.length === 0 ? {} : { test_peers: [...kept.testPeers].sort() }),
+      contacts: [...(kept.contacts ?? [])].sort(),
+      ...(kept.first === undefined ? {} : { first: encodeBase64url(kept.first) }),
+      ...(kept.tip === undefined ? {} : { tip: { n: kept.tip.n, id: encodeBase64url(kept.tip.id) } }),
     };
   }
 

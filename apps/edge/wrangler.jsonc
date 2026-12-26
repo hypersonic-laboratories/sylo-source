@@ -278,6 +278,7 @@
     "@sylo/protocol/api/service": "../../packages/protocol/src/api/service.ts",
     "@sylo/protocol/api/session-token": "../../packages/protocol/src/api/session-token.ts",
     "@sylo/protocol/base64url": "../../packages/protocol/src/base64url.ts",
+    "@sylo/protocol/chat": "../../packages/protocol/src/chat.ts",
     "@sylo/protocol/data-plane": "../../packages/protocol/src/data-plane.ts",
     "@sylo/protocol/deployments": "../../packages/protocol/src/deployments.ts",
     "@sylo/protocol/box/chrome-config": "../../packages/protocol/src/box/chrome-config.ts",
@@ -408,13 +409,15 @@
     "logs": { "invocation_logs": false }
   },
   // Your Sylo, one object per person; and each phone call's own object (src/phone/call-object.ts), one per call, created near the line in
-  // North America, which takes the call's media stream and holds nothing that opens the person's data. Migrations are inherited by every
-  // environment; bindings aren't, so each one repeats them. `v5` deletes the class each background task's computer had, `CodeSandbox`, with
+  // North America, which takes the call's media stream and holds nothing that opens the person's data. A chat between two people has its own
+  // object too (src/chat/chat-object.ts), of sealed messages it can't open; production binds it and refuses every request in code. Migrations are inherited by
+  // every environment; bindings aren't, so each one repeats them. `v5` deletes the class each background task's computer had, `CodeSandbox`, with
   // its objects and their storage: the computer is the person's browser box now (src/computer/).
   "durable_objects": {
     "bindings": [
       { "name": "SYLO", "class_name": "Sylo" },
       { "name": "PHONE_CALL", "class_name": "PhoneCall" },
+      { "name": "CHAT", "class_name": "Chat" },
       { "name": "NEWS_POOL", "class_name": "NewsPool" }
     ]
   },
@@ -428,7 +431,8 @@
     { "tag": "v2", "new_sqlite_classes": ["CodeSandbox"] },
     { "tag": "v3", "new_sqlite_classes": ["PhoneCall"] },
     { "tag": "v4", "new_sqlite_classes": ["NewsPool"] },
-    { "tag": "v5", "deleted_classes": ["CodeSandbox"] }
+    { "tag": "v5", "deleted_classes": ["CodeSandbox"] },
+    { "tag": "v6", "new_sqlite_classes": ["Chat"] }
   ],
   // Cloudflare Images, for the feed's pictures (src/images.ts): measures a fetched picture and re-encodes it to WebP outside the isolate that
   // holds people's keys. Bindings aren't inherited, so each environment repeats it. Transformations must also be enabled on the Worker's zone,
@@ -546,6 +550,7 @@
         "bindings": [
           { "name": "SYLO", "class_name": "Sylo" },
           { "name": "PHONE_CALL", "class_name": "PhoneCall" },
+          { "name": "CHAT", "class_name": "Chat" },
           { "name": "NEWS_POOL", "class_name": "NewsPool" }
         ]
       },
@@ -669,6 +674,7 @@
         "bindings": [
           { "name": "SYLO", "class_name": "Sylo" },
           { "name": "PHONE_CALL", "class_name": "PhoneCall" },
+          { "name": "CHAT", "class_name": "Chat" },
           { "name": "NEWS_POOL", "class_name": "NewsPool" }
         ]
       },
@@ -787,7 +793,7 @@
       // The look at whether the model account still has credit (src/model/credit.ts). The same handler refreshes the story pool, which is not bound here.
       "triggers": { "crons": ["*/5 * * * *"] },
       "durable_objects": {
-        "bindings": [{ "name": "SYLO", "class_name": "Sylo" }, { "name": "PHONE_CALL", "class_name": "PhoneCall" }]
+        "bindings": [{ "name": "SYLO", "class_name": "Sylo" }, { "name": "PHONE_CALL", "class_name": "PhoneCall" }, { "name": "CHAT", "class_name": "Chat" }]
       },
       "images": { "binding": "IMAGES" },
       "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "sylo_counts" }],

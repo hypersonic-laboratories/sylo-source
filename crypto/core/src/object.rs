@@ -153,11 +153,21 @@ pub enum ObjectType {
     ServerProof,
     /// A talk card: the public keys of a person's chats, signed by the account's identity key (rule 375).
     TalkCard,
+    /// A chat's key set: the secret its messages are sealed under, sealed to each of its people (rule 378).
+    ChatKeys,
+    /// A chat's message, as its sender signed it (rule 379).
+    ChatMessage,
+    /// A sender's taking back of one of their messages (rule 380).
+    ChatRemoval,
+    /// An entry of a chat's log: a person's talk card, with the statements of their line that lead to it (rule 381).
+    ChatCard,
+    /// What a sender signs in an alert for one receiver (rule 382).
+    ChatAlert,
 }
 
 impl ObjectType {
     /// Every type, for callers that take one by name.
-    pub const ALL: [Self; 56] = [
+    pub const ALL: [Self; 61] = [
         Self::Envelope,
         Self::ActivationKey,
         Self::ScopeKeys,
@@ -214,6 +224,11 @@ impl ObjectType {
         Self::PeerLine,
         Self::ServerProof,
         Self::TalkCard,
+        Self::ChatKeys,
+        Self::ChatMessage,
+        Self::ChatRemoval,
+        Self::ChatCard,
+        Self::ChatAlert,
     ];
 
     /// The type's name, which its `type` member holds.
@@ -275,6 +290,11 @@ impl ObjectType {
             Self::PeerLine => "peer-line",
             Self::ServerProof => "server-proof",
             Self::TalkCard => "talk-card",
+            Self::ChatKeys => "chat-keys",
+            Self::ChatMessage => "chat-message",
+            Self::ChatRemoval => "chat-removal",
+            Self::ChatCard => "chat-card",
+            Self::ChatAlert => "chat-alert",
         }
     }
 
@@ -328,8 +348,12 @@ impl ObjectType {
             | Self::ContactPin
             | Self::PeerLine
             | Self::TalkCard => 2048,
-            Self::ViewOffer | Self::ViewReply | Self::WebResume => 1024,
+            Self::ViewOffer | Self::ViewReply | Self::WebResume | Self::ChatRemoval => 1024,
             Self::VaultItem | Self::HomeManifest => 65_536,
+            Self::ChatKeys => crate::chat::SET_LIMIT,
+            Self::ChatMessage => crate::chat::MESSAGE_LIMIT,
+            Self::ChatCard => crate::chat_log::ENTRY_LIMIT,
+            Self::ChatAlert => crate::alert::ALERT_LEN,
             Self::PodLogin => crate::pod::LIMIT,
             Self::Fill => FILL_LIMIT,
             // So that a sealed item is at most 65536 bytes (rule 351).
@@ -390,14 +414,22 @@ impl ObjectType {
                 | Self::PeerLine
                 | Self::ServerProof
                 | Self::TalkCard
-        )
+        ) || self.is_chat()
     }
 
     /// Whether the type's body names its signer's key id as `by`. A bundle head, a peer card, a talk card and a peer item don't: the
     /// identity key or a peer signing key signs them, and their verifier knows which (rules 55, 346, 375 and 351). Nor does a line statement,
-    /// which shows its signer's public key as `key` (rule 356). Nor does a server proof, signed by the `identity` it carries (rule 363).
+    /// which shows its signer's public key as `key` (rule 356). Nor does a server proof, signed by the `identity` it carries (rule 363). A
+    /// chat's objects name the talk card whose key signs them (rules 378 to 382).
     pub const fn names_signer(self) -> bool {
-        self.is_signed() && !matches!(self, Self::Bundle | Self::PeerCard | Self::PeerItem | Self::PeerLine | Self::ServerProof | Self::TalkCard)
+        self.is_signed()
+            && !self.is_chat()
+            && !matches!(self, Self::Bundle | Self::PeerCard | Self::PeerItem | Self::PeerLine | Self::ServerProof | Self::TalkCard)
+    }
+
+    /// Whether the type is one a person's talk key signs in a chat (rules 378 to 382).
+    const fn is_chat(self) -> bool {
+        matches!(self, Self::ChatKeys | Self::ChatMessage | Self::ChatRemoval | Self::ChatCard | Self::ChatAlert)
     }
 
     /// Whether a passkey may sign the type (rule 248): the types of rule 32's `passkey` column, the join proof and the unlock statement.
@@ -650,6 +682,11 @@ fn rules(kind: ObjectType) -> fn(&Map) -> Result<()> {
         ObjectType::PeerLine => crate::line::check_statement,
         ObjectType::ServerProof => crate::server::check_proof,
         ObjectType::TalkCard => crate::talk::check_card,
+        ObjectType::ChatKeys => crate::chat::check_set,
+        ObjectType::ChatMessage => crate::chat_message::check_message,
+        ObjectType::ChatRemoval => crate::chat_message::check_removal,
+        ObjectType::ChatCard => crate::chat_log::check_entry,
+        ObjectType::ChatAlert => crate::alert::check_statement,
         ObjectType::WebJoin => check_web_join,
         ObjectType::WebUnlock => check_web_unlock,
         ObjectType::WebResume => check_web_resume,

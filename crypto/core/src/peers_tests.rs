@@ -177,7 +177,7 @@ impl Lined {
 }
 
 pub(crate) fn plan(now: u64, authority: Authority, words: Words<'_>) -> Plan<'_> {
-    Plan { now, authority, words, drop_scopes: &[], drop_epochs: &[] }
+    Plan { now, authority, words, drop_scopes: &[], drop_epochs: &[], talk: false }
 }
 
 pub(crate) fn pinned_at(first: &[u8], statement: &[u8], epoch: u32) -> Pinned {

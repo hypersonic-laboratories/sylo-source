@@ -5,6 +5,22 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **Chats between two people** (crypto objects spec, change `talk`, rules 374 and 377 to 383). The core's version is 5. New on `SyloCrypto`, none
+  taking a key, in the module too: `directChat(a, b)` and `chatRun({ chat, before, seq, hash })`, a chat's name and its running hash;
+  `verifyChatEntries({ chat, entries, from, first })`, the check of a chat's log, whose `ChatLog` a caller keeps and gives back as `from`. `first` has
+  every line the caller knows of the two accounts itself (`KnownLine`: a first id, the newest statement it holds and, where the log's line ends before
+  that one, the statements that lead there), each account's in the order they were its own. A line in the log with `held` null is one nobody vouched
+  for: its cards are under `unvouched`, not `cards`, and nothing is sealed to them. A caller whose pin moved asks again with the log it kept and no
+  entries; `checkChatKeySet(...)`; `verifyChatRemoval(...)`; and `checkChatMessage({ message, card, identity })` for a report. On a native instance
+  alone: `chatCardGood(...)`, which takes the lines the caller knows today too, and in `after` the hashes up to the furthest cut of the cards that
+  came later, and `Talk`, the handle `makeTalk` and `openTalk` now give as `talk`, which holds the talk secrets and every chat secret and gives none:
+  `openKeySet`, `makeKeySet`, `sealMessage`, `openMessage`, `makeRemoval`, `makeCardEntries` and `makeAlert`. What signs or seals takes the account's
+  chain and its newest talk card, and is refused under any other (`unknown_key`). Drop the handle when the phone locks. `beginRotation` takes `talk`,
+  true for an account with a talk card: the device the rotation leaves then keeps the next talk keys with its new ARK, in what `sealVault` gives too,
+  and `rotatedTalk({ chain, now })` gives their record and card once the head is stored, the same card each time it is asked, until `talkStored()`. A
+  core below version 5 can't open what `sealVault` gave in between. `decodeObject` takes `"chat-keys"`, `"chat-message"`, `"chat-removal"`,
+  `"chat-card"` and `"chat-alert"`, and the new codes are `wrong_chat`, `entry_broken` and `card_void`. No caller has to change. The module grew by
+  43.2 KiB raw (17.1 KiB compressed) to 1653.2 KiB and 593.7 KiB by a local build; its budgets are 1657 and 596 KiB.
 - **The keys of chats between two people** (crypto objects spec, change `talk`, rules 371 to 376). New on `BundleChain`:
   `verifyOwnTalkCard(card)`, the check of a talk card on its account's own chain (`wrong_account`, `invalid_key`, `old_identity`, `bad_signature`,
   `stale_card`), in the module too. On a native instance alone: `PlatformDevice.makeTalk({ chain, n, now })` draws the two secrets, seals the
@@ -13,7 +29,7 @@ terminal client and the key-release Worker all call it, and none of them runs a 
   `TalkKeys` and `TalkCard`, `decodeObject` takes `"talk-card"`, and the new codes are `card_conflict` and `held_broken`, the second for a held
   card that has itself gone bad. `sealVaultItem` refuses the kind `talk`, the general calls that take a scope refuse the epoch name `talk-box`,
   and `beginRotation` throws for a drop of it; no caller names either today, so none has to change. The core's version stays 4. The module grew by
-  5.8 KiB raw (1.5 KiB compressed) to 1610.0 KiB and 576.6 KiB by a local build; its budgets are 1613 and 579 KiB.
+  5.8 KiB raw (1.5 KiB compressed) to 1610.0 KiB and 576.6 KiB by a local build; its budgets were 1613 and 579 KiB.
 - **A package part's header is refused as the reader that opens the part refuses it** (crypto objects spec, rule 282). `decodePackagePartHeader`
   gives the first problem in byte order for a header that reaches past 4096 bytes, `malformed` for a value that is no map before it is
   `non_canonical`, and `invalid_object` for a context that is no part's or an `ext` of no valid form, where it gave `too_large`, `non_canonical`,

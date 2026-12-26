@@ -181,6 +181,7 @@ import type { WorkLedgerStore } from "@sylo/loop/work-ledger-store";
 import { expandNames } from "@sylo/mepedia/names";
 import { NOTICE_ENVELOPE_CHARS } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
+import { chatCloseCodes } from "@sylo/protocol/chat";
 import { ADDABLE_APPS, APPS_MINOR, appsProblem, BUILT_IN_APPS, DEFAULT_APPS, DOCK_MINOR, emptyAppsRecord, OFFERED_APPS } from "@sylo/protocol/client/apps";
 import { type AuditEvent, auditEventSchema } from "@sylo/protocol/client/audit";
 import { answerWithoutCalls, CALL_MINOR, type ClientCallFrame, DEFAULT_CALL_SETTINGS, isClientCallFrame } from "@sylo/protocol/client/call";
@@ -498,6 +499,11 @@ import { VoiceCloneDesk } from "./call-voice.ts";
 import { type AskTarget, type CallProof, CallsDesk, type RemoteLine } from "./calls.ts";
 import { cancelRecords, coreCancelRecords, retiredDevices, takeEdgeCancel } from "./cancels.ts";
 import { askEnded, CarriedAsks } from "./carried-asks.ts";
+import { chatFromSylo } from "./chat/chat-stub.ts";
+import { LIST_TAG, OwnChats } from "./chat/own-chats.ts";
+import type { ChatBell, ChatOwnApi } from "./chat/own-object.ts";
+import { ownChatsAcrossReset } from "./chat/own-store.ts";
+import { isOwnChatRoute } from "./chat/own-wire.ts";
 import { type ChatEntryStore, type ChatsBefore, chatsOf, withThread } from "./chat-entries.ts";
 import { ChatsGets } from "./chats-gets.ts";
 import { askChips } from "./chips-ask.ts";
@@ -909,7 +915,7 @@ import {
 import { routineSendWords, type SendWords, taskSendWords, turnSendWords } from "./send-words.ts";
 import { senderWords } from "./sent-from-words.ts";
 import { coreSigner, readServiceKey } from "./service-key.ts";
-import { servicesFor } from "./services/choose.ts";
+import { chatsFor, servicesFor } from "./services/choose.ts";
 import type { PeerRoute } from "./services/peers.ts";
 import { instanceOptions, onlyTheirChrome, type Service as PlaceService, type Services, whenOffered } from "./services/services.ts";
 import { planSaidBy } from "./services/spend-day.ts";
@@ -2214,6 +2220,8 @@ export class Sylo extends DurableObject<SyloEnv> {
   readonly #calls: CallsDesk | undefined;
   /** In relay mode, the calls of the computer's Sylo, which this relay runs (./home/calls.ts); its desk is `#calls` then. */
   readonly #relayCalls: RelayCalls | undefined;
+  /** The person's chats with other people: this object's list of them, whether their Sylo runs here or lives on their computer. */
+  readonly #chats: OwnChats | undefined;
   /** At home, what placed each call the gate is carrying out now, for the relay to check again (the home spec, rule 57); memory only. */
   readonly #callProofs = new Map<string, CallProof>();
   readonly #envelopes: EnvelopeDesk | undefined;
@@ -2626,6 +2634,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       const calls = this.#callsFor(this.#sealed, this.#envelopes, `${encodeBase64url(name.account)}.main`);
       this.#relayCalls = calls.relay;
       this.#calls = calls.desk;
+      this.#chats = this.#newChats(this.#sealed);
       this.#sealed.keys.onPinMoved((heads) => this.#headsPinned(heads));
     } else {
       // Plaintext, so it opens only where dev tokens are taken: anywhere that may hold real data refuses to start a dev user's Sylo.
@@ -2645,6 +2654,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#callVoice = undefined;
       this.#calls = undefined;
       this.#relayCalls = undefined;
+      this.#chats = undefined;
       this.#store = new PlainStore(ctx.storage, deployment, this.#services.keptTotals);
     }
     this.#turnNames = new TurnNames(ctx.storage.kv);
@@ -3697,6 +3707,8 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.ctx.storage.kv.delete(MOVE_HANDING_KEY);
       this.#log("home.tail", { step: "cut" });
     }
+    // What the last instance still owed the person's chats, wherever their Sylo lives.
+    this.#restore("chats", () => this.#chats?.wake());
     // A relay starts nothing of a Sylo's: no box, no routine, no reminder, no reading, no pass (the home spec, rule 12).
     if (this.#relayMode) {
       this.#relay?.wake();
@@ -3950,6 +3962,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         await relay.alarm();
         // The calls the relay runs: their time booked, their caps and ends, and endings past their seven days (the home spec, rules 58 and 61).
         await this.#relayCalls?.alarm().catch((error: unknown) => this.#errors.report(error, "calls"));
+        await this.#chats?.run().catch((error: unknown) => this.#errors.report(error, "chats"));
       });
     }
     return this.#watched(
@@ -4107,6 +4120,9 @@ export class Sylo extends DurableObject<SyloEnv> {
     });
     await step("peers", ALARM_STEP_MS, async () => {
       await this.#peers()?.outbox.run();
+    });
+    await step("chats", ALARM_STEP_MS, async () => {
+      await this.#chats?.run();
     });
     await step("storage", ALARM_STEP_MS, async () => {
       const overage = this.#storageOverage;
@@ -4534,6 +4550,65 @@ export class Sylo extends DurableObject<SyloEnv> {
     return this.#callMedia.phoneCallEvent(event);
   }
 
+  // What the objects of the person's chats ask and tell this one (./chat/own-object.ts, `ChatOwnApi`): only they call these, and no route leads here.
+
+  chatAsks(ask: Parameters<ChatOwnApi["chatAsks"]>[0]): ReturnType<ChatOwnApi["chatAsks"]> {
+    return this.#ownChats().chatAsks(ask);
+  }
+
+  chatRings(bell: ChatBell): Promise<void> {
+    return this.#ownChats().chatRings(bell);
+  }
+
+  chatSent(sent: Parameters<ChatOwnApi["chatSent"]>[0]): Promise<void> {
+    return this.#ownChats().chatSent(sent);
+  }
+
+  chatOtherGone(gone: Parameters<ChatOwnApi["chatOtherGone"]>[0]): Promise<void> {
+    return this.#ownChats().chatOtherGone(gone);
+  }
+
+  #ownChats(): OwnChats {
+    if (this.#chats === undefined) {
+      throw new Error("this object has no chats");
+    }
+    return this.#chats;
+  }
+
+  /** The person's side of their chats with other people (the chats spec), where this place offers any: closed anywhere but local and staging, at home among them. */
+  #newChats(sealed: Sealed): OwnChats | undefined {
+    const chats = chatsFor(this.env);
+    if (chats === undefined) {
+      return undefined;
+    }
+    return new OwnChats({
+      storage: this.ctx.storage,
+      keys: sealed.keys,
+      backend: sealed.backend,
+      heads: () => this.#headSource(),
+      chat: (name) => chatFromSylo(chats, this.env.SYLO_ENV, name),
+      relay: this.#relayMode,
+      muted: (account) => this.#peers()?.muted(account) === true,
+      mute: async (account, muted) => {
+        const changed = await this.#peers()?.set({ type: "contacts_set", requestId: "chats", list: "muted", op: muted ? "add" : "remove", account });
+        return changed !== undefined && "ok" in changed;
+      },
+      sockets: (tag) => this.ctx.getWebSockets(tag),
+      accept: (socket, tags) => this.ctx.acceptWebSocket(socket, tags),
+      wake: (at) => {
+        if (this.#relayMode) {
+          this.#relay?.schedule();
+        } else {
+          this.#setAlarm(at);
+        }
+      },
+      keepAlive: (work) => this.ctx.waitUntil(work.catch((error: unknown) => this.#errors.report(error, "chats"))),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => Date.now(),
+      log: this.#log,
+    });
+  }
+
   /**
    * Sets your Sylo's own reaction on the person's message `seq`, or without `emoji` takes it back (client protocol, rules 121 to 124): kept
    * as the person's are, and sent to every connection that reads them. A field, not a method: a stub reaches only the class's methods, so
@@ -4558,7 +4633,9 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#recorder.close();
       await this.ctx.storage.deleteAlarm();
       const keeping = keptAcrossReset(this.ctx.storage);
+      const putBackChats = ownChatsAcrossReset(this.ctx.storage);
       await this.ctx.storage.deleteAll();
+      putBackChats();
       // The storage start and the records it guards stay, so a dev reset is no loss of storage (dev-reset-keep.ts).
       kept = keeping !== undefined && restoreAfterReset(this.ctx.storage, keeping);
       // The backend keeps what this Sylo sent it; a fresh start begins a history of its own instead of reading that back.
@@ -4610,6 +4687,8 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (this.#relayMode) {
       this.#relay?.accountGone();
     }
+    // Every chat is told before anything is wiped (the chats spec, rule 26); one that doesn't answer fails the purge, which is asked again.
+    await this.#chats?.goodbye();
     await this.#purgeComposio();
     // The person's voice clone is deleted at the line's provider before anything here is wiped; a failure fails the purge, which is asked again.
     await this.#callVoice?.purge();
@@ -5202,6 +5281,11 @@ export class Sylo extends DurableObject<SyloEnv> {
 
   override fetch(request: Request): Response | Promise<Response> {
     const { pathname } = new URL(request.url);
+    // Before the two below: the person's list of chats is this object's own, whether their Sylo runs here, lives on their computer or is moving there.
+    if (this.#chats !== undefined && isOwnChatRoute(pathname)) {
+      const chats = this.#chats;
+      return this.#errors.runAsync("sylo.fetch", () => chats.fetch(request));
+    }
     if (this.#switching) {
       return new Response("This Sylo is restarting\n", { status: 503 });
     }
@@ -5310,6 +5394,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         due: () => this.#peersDesk?.homeDue(),
         alarm: async () => this.#peers()?.homeAlarm(),
       },
+      ...(this.#chats === undefined ? {} : { chats: this.#chats }),
     });
   }
 
@@ -6318,6 +6403,7 @@ export class Sylo extends DurableObject<SyloEnv> {
    * from a frame or the backend's word. A head that named a home and the next that dropped it, pinned together, move nothing.
    */
   #headsPinned(heads: readonly Uint8Array[]): void {
+    this.#chats?.pinned();
     if (this.#relayMode) {
       for (const head of heads) {
         if (this.#switching) {
@@ -6778,6 +6864,8 @@ export class Sylo extends DurableObject<SyloEnv> {
    */
   #tailTaken(_tail: HeldTail): void {
     const wiped = wipeAllButRelay(this.ctx.storage);
+    // Its tables went: the next use makes them again, as after a restart. Until then a mute, and with it the list of chats, had nowhere to be read.
+    this.#peersDesk = undefined;
     this.#log("home.tail", { step: "wiped", tables: wiped.tables, keys: wiped.keys });
   }
 
@@ -7069,6 +7157,11 @@ export class Sylo extends DurableObject<SyloEnv> {
 
   override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const tags = this.ctx.getTags(socket);
+    if (tags.includes(LIST_TAG)) {
+      // A device sends nothing here but the keepalive, which the platform answers while the object sleeps.
+      socket.close(chatCloseCodes.notTaken, "nothing is taken here");
+      return Promise.resolve();
+    }
     const relay = this.#relay;
     if (relay !== undefined && tags.includes(HOME_TAG)) {
       // The computer's online, so its gateway calls may come: the relay's plan is what holds them.
@@ -7250,7 +7343,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (this.#relay !== undefined && tags.includes(RELAY_CLIENT_TAG)) {
       return this.#relay.clientClosed(socket);
     }
-    if (this.#switching || this.#relayMode) {
+    if (this.#switching || this.#relayMode || tags.includes(LIST_TAG)) {
       return undefined;
     }
     const mac = this.#macLink.owns(this.ctx.getTags(socket));
@@ -12926,6 +13019,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       },
       came: (item) => this.#sendToClients(item, (socket) => isSynced(socket) && speaks(speechOf(socket), "contacts") && this.#isFullDevice(socket)),
       alert: this.#newPeopleAlert(sealed),
+      ...(this.#chats === undefined ? {} : { chats: this.#chats }),
       ...(this.#relayMode
         ? {
             tunnel: {

@@ -632,6 +632,10 @@ class WasmCore implements Core {
         const verified = core.#use(() => live().verifyOwnCard(card));
         return verified.ok ? { ok: true, epoch: verified.epoch } : verified;
       },
+      verifyOwnTalkCard(card) {
+        const verified = core.#use(() => live().verifyOwnTalkCard(card));
+        return verified.ok ? { ok: true, rotations: verified.rotations, n: verified.n } : verified;
+      },
       verifyOwnLine(check) {
         // The backend stores the line, so it always gives its clock (crypto objects rule 358, step 4): never null here.
         const verified = core.#use(() => live().verifyOwnLine({ held: check.held, statements: check.statements, now: check.now }));

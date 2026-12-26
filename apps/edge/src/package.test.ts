@@ -9,6 +9,7 @@ import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { recordedWords } from "@sylo/loop/person-record";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalIntents } from "./at-home/intents.ts";
+import { OWN_CHAT_TABLES, OwnChatStore } from "./chat/own-store.ts";
 import {
   activationSigner,
   EXPORT_TABLE,
@@ -437,6 +438,48 @@ describe("the package", () => {
         expect([...storage.kv.list()].filter(([key]) => key.startsWith("peers."))).toEqual([]);
         // Nor the counters of the tables' own row numbers.
         expect(storage.sql.exec("SELECT name FROM sqlite_sequence WHERE name LIKE 'peer_%'").toArray()).toEqual([]);
+      },
+      { empty: true },
+    );
+  });
+
+  it("carries nothing of the person's chats with other people, takes none a package holds, and leaves the importer's own as it was", async () => {
+    const person = homePerson();
+    const from = { stub: stub(), person };
+    /** A row in every table of the list (./chat/own-store.ts), written as whoever makes a package could write it, and a key beside them. */
+    const write = (storage: DurableObjectStorage, mark: number): void => {
+      new OwnChatStore(storage).make();
+      for (const table of OWN_CHAT_TABLES) {
+        const columns = storage.sql.exec(`SELECT name, type FROM pragma_table_info('${table}')`).toArray();
+        const values = columns.map(({ type }) => (type === "INTEGER" ? mark : `mark ${mark}`));
+        storage.sql.exec(`INSERT INTO ${table} (${columns.map(({ name }) => name).join(", ")}) VALUES (${values.map(() => "?").join(", ")})`, ...values);
+      }
+      storage.kv.put("chats.pause", mark);
+    };
+    const read = (storage: DurableObjectStorage): unknown[] => [
+      ...OWN_CHAT_TABLES.map((table) => storage.sql.exec(`SELECT * FROM ${table}`).toArray()),
+      storage.kv.get("chats.pause"),
+    ];
+    await inStorage(from, (storage) => write(storage, 9));
+    const out = await exported(from);
+    await inStorage(
+      { stub: stub(), person },
+      async (storage, keys) => {
+        write(storage, 4);
+        const own = read(storage);
+        const outcome = await importPackage({ storage, keys: packageKeys(keys, person), source: out.blobs, manifest: out.manifest, expected: BACKUP });
+        expect(outcome.ok).toBe(true);
+        expect(read(storage)).toEqual(own);
+      },
+      { empty: true },
+    );
+    await inStorage(
+      { stub: stub(), person },
+      async (storage, keys) => {
+        const outcome = await importPackage({ storage, keys: packageKeys(keys, person), source: out.blobs, manifest: out.manifest, expected: BACKUP });
+        expect(outcome.ok).toBe(true);
+        expect(storage.sql.exec("SELECT name FROM sqlite_master WHERE name LIKE 'own_chat%'").toArray()).toEqual([]);
+        expect(storage.kv.get("chats.pause")).toBeUndefined();
       },
       { empty: true },
     );

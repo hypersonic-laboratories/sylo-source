@@ -76,7 +76,8 @@ The image is built for amd64 (Intel and AMD) machines, and not yet for arm64.
 A start that finds one missing or malformed says so for each and exits 2, never echoing a value. Every other `SYLO_` name is refused, so a
 typo can't pass for a setting. `src/variables.ts` maps these, and nothing else, to the edge's and the backend's variables: none of ours that a
 server must not send to (`GLITCHTIP_DSN`, `KEYRELEASE_KEY_SET`, the counts' and billing's, the phone line's) is ever set, and the backend's
-standalone mode refuses them besides. The edge binds no `KEYRELEASE`, `COUNTS`, `NEWS_POOL`, `PHONE_CALL` or `IMAGES`.
+standalone mode refuses them besides. The edge binds no `KEYRELEASE`, `COUNTS`, `NEWS_POOL`, `PHONE_CALL`, `CHAT` or
+`IMAGES`.
 
 The models: every call goes to OpenRouter with the person's key, at the address the image carries, which is not a setting in this version; the
 two models above are the only ones a person names, and the embedding, transcription, picture and search models stay the image's, as do the

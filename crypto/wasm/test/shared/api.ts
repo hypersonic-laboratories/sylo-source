@@ -78,8 +78,8 @@ export function defineApiTests(runtime: string, fixtures: Fixtures): void {
     });
 
     test("both builds say the core's own version, which a device reports with its registration (backend API rule 24)", async () => {
-      expect(SyloCrypto.instantiate(await fixtures.release(), { environment: "production" }).coreVersion).toBe(4);
-      expect(SyloCrypto.instantiate(await fixtures.vectors(), { environment: "local", allowTestInputs: true }).coreVersion).toBe(4);
+      expect(SyloCrypto.instantiate(await fixtures.release(), { environment: "production" }).coreVersion).toBe(5);
+      expect(SyloCrypto.instantiate(await fixtures.vectors(), { environment: "local", allowTestInputs: true }).coreVersion).toBe(5);
     });
 
     test("the release module exports the ABI and nothing else, and imports only its randomness", async () => {

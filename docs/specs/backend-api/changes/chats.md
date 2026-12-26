@@ -21,7 +21,8 @@ pauses the chats instead, and the other person is told no reason.
 **Evidence carries the cards, not the chat's log.** The backend has the account's line, so it checks a card against that itself. A log can be longer
 than a report may be, and a made-up log would prove nothing.
 
-**Closed on `production`.** `put_talk_card` is refused there, so nobody has a card before chats open.
+**Closed on `production`,** and on a standalone deployment, which is held as `production` is (rule 228). `put_talk_card` is refused there, so nobody has
+a card before chats open.
 
 **The notification.** `kind` is `chat`, and beside it only the sealed alert, always of one size. An app that didn't say it opens these gets none.
 There is no collapse key: Apple would draw the last one alone, with words the others needed.
@@ -34,4 +35,4 @@ if the person were there.
 **Order.** The backend goes out before the edge and the app that ask. The relay's rule 161 stays as it is: a home account asks for no `chat`
 notification in this version.
 
-**Migration:** one table for talk cards. Its number is taken when PR 4 lands.
+**Migration:** one table for talk cards, `0054_talk_cards.sql`.

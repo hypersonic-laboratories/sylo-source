@@ -433,6 +433,11 @@ export interface HeldChain extends VerifiedChain {
    */
   verifyOwnCard(card: Uint8Array): CoreResult<{ readonly epoch: number }>;
   /**
+   * Rule 376 against the chain as held, its account's own: a talk card the current identity signed for the count of rotations the chain holds.
+   * The card's count of rotations and its number, or the crypto objects spec's code.
+   */
+  verifyOwnTalkCard(card: Uint8Array): CoreResult<{ readonly rotations: number; readonly n: number }>;
+  /**
    * Rule 358 against the chain as held: `held`, the whole line already stored, from its statement 0, and `statements`, what follows it. `now`
    * is the backend's clock, which the backend always gives: it stores the line, so a first statement signed more than two minutes ahead of
    * it is `not_yet_valid`.

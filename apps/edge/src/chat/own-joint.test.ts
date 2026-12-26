@@ -1,0 +1,398 @@
+// Two people's real objects and the real object of their chat together (docs/specs/chats/v1.md), over the edge's own Worker: who gets a pass and each refusal of
+// rule 6, a message with its bell, its row and its alert, a device locked out, a Sylo that moves home and back, and an account that is deleted. What one own object
+// decides in every order of things is in ./own-chats.test.ts.
+import { runInDurableObject } from "cloudflare:test";
+import { type OwnChatRefusal, ownChatRefusals } from "@sylo/protocol/chat";
+import { PING_WIRE } from "@sylo/protocol/client/frames";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openTunnel, type Runtime } from "../home/test-home.ts";
+import type { EdgeEnv } from "../main.ts";
+import { SyloKeys } from "../sylo-keys.ts";
+import { PeerPerson } from "../test-peers.ts";
+import { asked, modes, nextRequest, online } from "../test-two-people.ts";
+import { type Answer, atNoon, b64u, eventually, expectTaken, later, random } from "./test-chat.ts";
+import { type Friend, type Friends, friends, linked, talking } from "./test-own-world.ts";
+
+const FLOW_MS = 60_000;
+const world = globalThis as { chatWorld?: { readonly real: boolean } | undefined };
+
+beforeEach(() => {
+  atNoon();
+  // Each chat's object asks and tells the two people's real objects, not the tests' stand-in for them.
+  world.chatWorld = { real: true };
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  world.chatWorld = undefined;
+});
+
+function expectNo(answer: Answer, code: OwnChatRefusal, detail?: string): void {
+  expect([answer.status, answer.body]).toEqual([ownChatRefusals[code], detail === undefined ? { error: code } : { error: code, detail }]);
+}
+
+/** Runs the alarm of a person's object when one is due by then, as the platform would. */
+async function alarm(friend: Friend, ms: number): Promise<void> {
+  later(ms);
+  await runInDurableObject(friend.stub, (sylo) => sylo.alarm());
+}
+
+/** What the own object asked the backend to notify of, for this person. */
+const alertsOf = ({ backend }: Friends, friend: Friend): readonly unknown[] =>
+  backend.notified.filter(({ account }) => account === friend.id).map(({ body }) => body);
+
+describe("who gets a pass (rule 6)", { timeout: FLOW_MS }, () => {
+  it("is a full device of the person's, by a proof over exactly the request, for a contact", async () => {
+    const { a, b, chat } = await friends();
+    const pass = await a.pass(b);
+    expect(pass.can).toBe("send");
+    expect((await chat.get(pass, "messages")).status).toBe(200);
+    // The second device too, and the chat knows it by its own pass.
+    expect((await a.pass(b, a.person.other)).can).toBe("send");
+  });
+
+  it("is nobody without a proof that passes: none, another request's, another account's, one too old, one used before, a removed device's", async () => {
+    const { a, b } = await friends();
+    const target = `/chats/${a.id}/pass`;
+    const body = JSON.stringify({ with: b.id });
+    const ask = (proof: string | null) => a.ask("POST", "pass", { with: b.id }, { proof });
+    expectNo(await ask(null), "unauthenticated");
+    expectNo(await ask("no proof!"), "unauthenticated");
+    expectNo(await ask(b64u(random(80))), "unauthenticated", (await ask(b64u(random(80)))).body.detail);
+    expectNo(await ask(a.proof("POST", target, body, { target: `/chats/${a.id}/set` })), "unauthenticated", "wrong_request");
+    expectNo(await ask(a.proof("POST", target, body, { body: JSON.stringify({ with: a.id }) })), "unauthenticated", "wrong_request");
+    expect((await ask(b.proof("POST", target, body))).status).toBe(401);
+    expectNo(await ask(a.proof("POST", target, body, { at: Date.now() - 60_001 })), "unauthenticated", "stale_request");
+    expect((await ask(a.proof("POST", target, body, { at: Date.now() + 60_001 }))).status).toBe(401);
+    const once = a.proof("POST", target, body);
+    expectTaken(await ask(once));
+    expectNo(await ask(once), "unauthenticated", "replayed_request");
+    const gone = a.proof("POST", target, body, { by: a.person.other });
+    a.person.remove(a.person.other);
+    // The object pins the head that removed it with the next proof that names it.
+    expectTaken(await ask(a.proof("POST", target, body)));
+    expect((await ask(gone)).status).toBe(401);
+  });
+
+  it("is no web device, on any of these routes", async () => {
+    const { a, b, chat } = await friends();
+    await a.pass(b);
+    // A web entry of a head is a passkey's, which no test can sign: the object is told that this device is one.
+    vi.spyOn(SyloKeys.prototype, "fullDevice").mockReturnValue(false);
+    expectNo(await a.ask("POST", "pass", { with: b.id }), "full_device_required");
+    expectNo(await a.ask("GET", "list"), "full_device_required");
+    expectNo(await a.ask("POST", "set", { chat: chat.chat, muted: true }), "full_device_required");
+    expectNo(await a.ask("GET", "live", undefined, { headers: { upgrade: "websocket" } }), "full_device_required");
+  });
+
+  it("asks 600 times in an hour at most, and nobody else uses that up", async () => {
+    const { a, b } = await friends();
+    await a.pass(b);
+    await runInDurableObject(a.stub, (_sylo, { storage }) => {
+      storage.sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 598) INSERT INTO own_chat_asks (at) SELECT ? FROM n",
+        Date.now(),
+      );
+    });
+    for (let ask = 0; ask < 5; ask += 1) {
+      expect((await a.ask("POST", "pass", { with: b.id }, { proof: b.proof("POST", `/chats/${a.id}/pass`, "") })).status).toBe(401);
+    }
+    await a.pass(b);
+    const refused = await a.ask("POST", "pass", { with: b.id });
+    expectNo(refused, "rate_limited");
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3500);
+  });
+
+  it("asks from a source within the edge's limit, counted apart from a home's tunnel", async () => {
+    const { a, b } = await friends();
+    const keys: string[] = [];
+    const limiter = (success: boolean) => ({
+      limit: ({ key }: { readonly key: string }) => {
+        keys.push(key);
+        return Promise.resolve({ success });
+      },
+    });
+    const refused = await a.ask("POST", "pass", { with: b.id }, { env: { HOME_LIMIT: limiter(false) } });
+    expectNo(refused, "rate_limited");
+    expect(refused.headers.get("retry-after")).not.toBeNull();
+    expectTaken(await a.ask("POST", "pass", { with: b.id }, { env: { HOME_LIMIT: limiter(true) } }));
+    expect(keys.every((key) => /^chats:[0-9a-f]{64}$/.test(key))).toBe(true);
+  });
+
+  it("names an account that isn't the person's own, and one they are linked to", async () => {
+    const all = await friends();
+    const { a, b } = all;
+    expectNo(await a.ask("POST", "pass", { with: a.id }), "invalid_request");
+    for (const body of [{ with: "short" }, {}, { with: b.id, more: 1 }, [b.id]]) {
+      expectNo(await a.ask("POST", "pass", body), "invalid_request");
+    }
+    expectNo(await a.ask("POST", "pass", { with: b64u(random(32)) }), "no_contact");
+    linked(all, false);
+    later(600_001);
+    expectNo(await a.ask("POST", "pass", { with: b.id }), "no_contact");
+  });
+
+  it("is nobody anywhere but on local and staging, and nobody who sends a credential", async () => {
+    const { a, b } = await friends();
+    for (const deployment of ["production", "standalone", "somewhere"]) {
+      expectNo(await a.ask("POST", "pass", { with: b.id }, { env: { SYLO_ENV: deployment } }), "not_available");
+    }
+    expectNo(await a.ask("POST", "pass", { with: b.id }, { headers: { authorization: "Bearer x" } }), "credential_sent");
+    expectNo(await a.ask("GET", "list", undefined, { headers: { cookie: "a=b" } }), "credential_sent");
+    expectNo(await a.ask("GET", "pass"), "not_found");
+    expectNo(await a.ask("GET", "else"), "not_found");
+    expectNo(await a.ask("POST", "pass", { with: "x".repeat(1100) }), "too_large");
+    expectNo(await a.ask("GET", "list?after=x"), "invalid_request");
+    expectNo(await a.ask("GET", "list?before=x"), "invalid_request");
+    expectNo(await a.ask("GET", "live"), "invalid_request");
+    expectNo(await a.ask("POST", "set", { chat: `d.${b64u(random(32))}`, hidden: true }), "not_found");
+  });
+});
+
+describe("two people write to each other", { timeout: FLOW_MS }, () => {
+  it("each message moves both lists, rings the other's phone once with the alert its sender sealed, and is read on every device", async () => {
+    const all = await talking();
+    const { a, b, chat, passes } = all;
+    await eventually(async () => expect(await b.row(a)).toMatchObject({ chat: chat.chat, newest: { seq: 1, mine: false }, unread: 1, hidden: false }));
+    await eventually(async () => expect(await a.row(b)).toMatchObject({ chat: chat.chat, newest: { seq: 1, mine: true }, unread: 0, hidden: false }));
+    await eventually(() => expect(alertsOf(all, b)).toHaveLength(1));
+    expect(alertsOf(all, b)).toEqual([{ kind: "chat", alert: expect.stringMatching(/^[A-Za-z0-9_-]+$/) }]);
+    expect(alertsOf(all, a)).toEqual([]);
+    const tablet = await b.live(b.person.other);
+    expect((await b.ask("POST", "set", { chat: chat.chat, read: 1, count: 1 })).body).toMatchObject({ row: { read: 1, unread: 0 } });
+    await eventually(() => expect(tablet.rows.at(-1)).toMatchObject({ read: 1, unread: 0 }));
+    tablet.socket.send(PING_WIRE);
+    await eventually(() => expect(tablet.pongs()).toBe(1));
+    expectTaken(await chat.say(passes.b, b.phone));
+    await eventually(async () => expect(await a.row(b)).toMatchObject({ newest: { seq: 2, mine: false }, unread: 1 }));
+    await eventually(() => expect(tablet.rows.at(-1)).toMatchObject({ newest: { seq: 2, mine: true } }));
+    tablet.socket.send("else");
+    await eventually(() => expect(tablet.closed()).toBe(1008));
+  });
+
+  it("nobody's phone rings for a chat they have open, and it does once the device was quiet for a minute", async () => {
+    const all = await talking();
+    const { b, chat, passes } = all;
+    await eventually(() => expect(alertsOf(all, b)).toHaveLength(1));
+    await chat.live(passes.b);
+    later(6000);
+    expectTaken(await chat.say(passes.a, all.a.phone));
+    await eventually(async () => expect(await b.row(all.a)).toMatchObject({ newest: { seq: 2 } }));
+    expect(alertsOf(all, b)).toHaveLength(1);
+    later(61_000);
+    expectTaken(await chat.say(passes.a, all.a.phone));
+    await eventually(() => expect(alertsOf(all, b)).toHaveLength(2));
+  });
+
+  it("one who removes or blocks the other isn't told of by anything the other sees", async () => {
+    const all = await talking();
+    const { a, b, backend, chat, passes } = all;
+    await eventually(() => expect(alertsOf(all, b)).toHaveLength(1));
+    const plain = await chat.say(passes.a, a.phone);
+    backend.peopleSelf.set(b.id, { ...backend.peopleSelf.get(b.id), blocks: [a.id], contacts: [] });
+    later(600_001);
+    const [again, theirs] = [await a.pass(b), await b.pass(a)];
+    expect([again.can, theirs.can]).toEqual(["send", "read"]);
+    const blocked = await chat.say(again, a.phone);
+    expect([blocked.status, Object.keys(blocked.body)]).toEqual([plain.status, Object.keys(plain.body)]);
+    expect((await chat.say(theirs, b.phone)).body.error).toBe("read_only");
+    later(6000);
+    await eventually(async () => expect((await b.rows())[0]).toMatchObject({ hidden: true }));
+    expect(alertsOf(all, b).length).toBeLessThanOrEqual(2);
+  });
+
+  it("a chat a contact opens first is in the other's list from its first ask, and shown once it has a message", async () => {
+    const { a, b, chat } = await friends();
+    await a.pass(b);
+    await eventually(async () => expect(await b.row(a)).toMatchObject({ chat: chat.chat, newest: null, hidden: false }));
+  });
+});
+
+describe("a device that is removed (rule 8)", { timeout: FLOW_MS }, () => {
+  it("loses its pass, its chat's socket and the list's socket, and keeps nothing it had", async () => {
+    const { a, b, chat } = await talking();
+    const theirs = await a.pass(b, a.person.other);
+    const [socket, list] = [await chat.live(theirs), await a.live(a.person.other)];
+    a.person.remove(a.person.other);
+    // The object hears of the head with the next proof that names it, as with any frame that does.
+    await a.rows();
+    await eventually(async () => expect((await chat.get(theirs, "messages")).body.error).toBe("no_pass"));
+    await eventually(() => expect([socket.closed(), list.closed()]).toEqual([4001, 4001]));
+    expect((await a.ask("GET", "list", undefined, { by: a.person.other })).status).toBe(401);
+  });
+});
+
+describe("the lists a device keeps with its Sylo (the people spec, rule 34)", { timeout: FLOW_MS }, () => {
+  /** A device of `friend`'s that changes their lists as the app does (the client protocol, rule 1113). */
+  async function lists(friend: Friend): Promise<(list: "contacts" | "blocked" | "muted", op: "add" | "remove", other: Friend) => Promise<void>> {
+    const { device } = await online(await PeerPerson.of(friend.person));
+    return async (list, op, other) => {
+      const frame = { type: "contacts_set", requestId: nextRequest(), list, op, account: other.id } as const;
+      expect(await asked(device, frame, "contacts_result")).toMatchObject({ ok: true });
+    };
+  }
+
+  it("end a pass at once with a contact who is removed, and the chat leaves the list", async () => {
+    const { a, b, chat, passes } = await talking();
+    const socket = await chat.live(passes.a);
+    const change = await lists(a);
+    await change("contacts", "remove", b);
+    await eventually(async () => expect((await chat.get(passes.a, "messages")).body.error).toBe("no_pass"));
+    await eventually(() => expect(socket.closed()).toBe(4001));
+    expect(await a.row(b)).toMatchObject({ hidden: true });
+    const reads = await a.pass(b);
+    expect(reads.can).toBe("read");
+    expect((await chat.get(reads, "messages")).status).toBe(200);
+    // Nothing of it shows on the other's side.
+    expect(await b.row(a)).toMatchObject({ hidden: false, gone: false });
+    expect((await b.pass(a)).can).toBe("send");
+  });
+
+  it("end it with a block too, and the chat comes back once the two linked again after it was lifted", async () => {
+    const all = await talking();
+    const { a, b, chat, passes } = all;
+    const change = await lists(a);
+    await change("blocked", "add", b);
+    await eventually(async () => expect((await chat.get(passes.a, "messages")).body.error).toBe("no_pass"));
+    expect(await a.row(b)).toMatchObject({ hidden: true });
+    expect((await a.pass(b)).can).toBe("read");
+    // Lifting it makes no link: that takes the two of them again, and the backend's word of it. Its last answer is from before the block, and names the contact.
+    later(1);
+    await change("blocked", "remove", b);
+    expect((await a.pass(b)).can).toBe("read");
+    linked(all, false);
+    await alarm(a, 60_001);
+    expect(await a.row(b)).toMatchObject({ hidden: true });
+    linked(all, true);
+    later(600_001);
+    expect((await a.pass(b)).can).toBe("send");
+    expect(await a.row(b)).toMatchObject({ hidden: false });
+  });
+
+  it("hold the one mute there is: set in the list of chats or among the contacts, it is the same", async () => {
+    const all = await talking();
+    const { a, b, chat, passes } = all;
+    await eventually(() => expect(alertsOf(all, b)).toHaveLength(1));
+    const change = await lists(b);
+    const seen = await b.live();
+    await change("muted", "add", a);
+    expect(await b.row(a)).toMatchObject({ muted: true, hidden: false });
+    await eventually(() => expect(seen.rows.at(-1)).toMatchObject({ muted: true }));
+    later(6000);
+    expectTaken(await chat.say(passes.a, a.phone));
+    await eventually(async () => expect(await b.row(a)).toMatchObject({ newest: { seq: 2 }, unread: 2 }));
+    expectTaken(await b.ask("POST", "set", { chat: chat.chat, muted: false }));
+    const kept = await runInDurableObject(
+      b.stub,
+      (_sylo, { storage }) => storage.sql.exec("SELECT COUNT(*) AS n FROM peer_lists WHERE list = 'muted'").one().n,
+    );
+    expect(kept).toBe(0);
+    later(6000);
+    expectTaken(await chat.say(passes.a, a.phone));
+    await eventually(() => expect(alertsOf(all, b)).toHaveLength(2));
+  });
+});
+
+describe("a Sylo that moves to the person's computer, and back (rule 17)", { timeout: FLOW_MS }, () => {
+  it("pauses every chat by the head's number, whatever mode the object is in, reads on, and lifts it", async () => {
+    const all = await talking();
+    const { a, b, chat, passes } = all;
+    expect(await a.asked(b, chat.chat)).toMatchObject({ paused: false, head: a.person.chain.last().seq });
+    /** Pins `head` as the backend passes it on, and asks at once: the object is still in the mode it was in. */
+    const askedAtThePin = (head: Uint8Array) =>
+      runInDurableObject(a.stub, async (sylo) => {
+        expect(await sylo.edgeCancel({ head })).toMatchObject({ head: "taken" });
+        return await sylo.chatAsks({ chat: chat.chat, account: a.id, other: b.id, again: false });
+      });
+    /**
+     * Pins `head` and waits until the object has started again as the other kind, which it does a moment after the pin: no later call of the
+     * test is then cut off by that restart, however slow the machine.
+     */
+    const pinnedAndRestarted = async (head: Uint8Array) => {
+      const before = Symbol("the instance before the pin");
+      await runInDurableObject(a.stub, (sylo) => Reflect.set(sylo, before, true));
+      const answer = await askedAtThePin(head);
+      await eventually(async () => expect(await runInDurableObject(a.stub, (sylo) => Reflect.has(sylo, before))).toBe(false));
+      return answer;
+    };
+    const seq = a.person.chain.last().seq + 1;
+    expect(await pinnedAndRestarted(a.person.homeOn(a.person.device))).toMatchObject({ paused: true, head: seq });
+    await eventually(async () => expect(await a.asked(b, chat.chat)).toMatchObject({ paused: true, head: seq }));
+    await eventually(async () => expect((await chat.say(passes.b, b.phone)).body.error).toBe("waiting"));
+    const reads = await a.pass(b);
+    expect(reads.can).toBe("read");
+    expect((await chat.get(reads, "messages")).body.messages).toHaveLength(1);
+    expect(await a.row(b)).toMatchObject({ hidden: false, newest: { seq: 1 } });
+    expect(await pinnedAndRestarted(a.person.homeOn(null))).toMatchObject({ paused: false, head: seq + 1 });
+    await eventually(async () => expect(await a.asked(b, chat.chat)).toMatchObject({ paused: false, head: seq + 1 }));
+    await eventually(async () => expectTaken(await chat.say(await b.pass(a), b.phone)));
+  });
+});
+
+describe("an account that is deleted (rule 26)", { timeout: FLOW_MS }, () => {
+  it("is told to its chats before the wipe, and the other person's row says so", async () => {
+    const { a, b, backend, chat, passes } = await talking();
+    backend.purged(a.person);
+    await a.stub.purgeAccount();
+    await eventually(async () => expect((await chat.say(passes.b, b.phone)).body.error).toBe("gone"));
+    await eventually(async () => expect(await b.row(a)).toMatchObject({ gone: true }));
+    expect((await chat.get(passes.a, "messages")).body.error).toBe("no_pass");
+    await a.stub.restartAfterPurge().catch(() => undefined);
+    // And what is left there answers what a purged account's object answers.
+    expect(await a.asked(b, chat.chat)).toEqual({ gone: true });
+    expect((await a.ask("GET", "list")).status).toBe(401);
+  });
+});
+
+describe("what a relay keeps (the home spec, rule 13)", { timeout: FLOW_MS }, () => {
+  it("holds the list of chats, and shows it, over the wipe once the computer took the move's tail", async () => {
+    const { a, b, chat } = await talking();
+    await eventually(async () => expect(await a.row(b)).toMatchObject({ newest: { seq: 1 } }));
+    const row = await a.row(b);
+    a.person.homeOn(a.person.device);
+    let runtime: Runtime | undefined;
+    await eventually(async () => {
+      // The object restarts on the way, and takes a tunnel once it is a relay.
+      await a.rows();
+      runtime = await openTunnel(a.person, modes as unknown as EdgeEnv);
+    });
+    await runtime?.hello(a.person);
+    await runtime?.next("relay_welcome");
+    // A device looks at the list on the relay before the wipe too, and the move had a tail.
+    expect(await a.row(b)).toEqual(row);
+    const tail = b64u(random(16));
+    await runInDurableObject(a.stub, (_sylo, { storage }) => storage.kv.put("relay.tail", { package: tail }));
+    runtime?.send({ type: "move_ack", package: tail });
+    await eventually(async () => expect(await runInDurableObject(a.stub, (_sylo, { storage }) => storage.kv.get("relay.tail"))).toBeUndefined());
+    expect(await a.row(b)).toEqual(row);
+    expectTaken(await a.ask("POST", "set", { chat: chat.chat, muted: true }));
+    expect(await a.row(b)).toMatchObject({ muted: true });
+    expect((await a.pass(b)).can).toBe("read");
+  });
+});
+
+describe("a dev user's reset", { timeout: FLOW_MS }, () => {
+  it("leaves the list of chats, which the other people's chats go on with", async () => {
+    const { a, b } = await talking();
+    await eventually(async () => expect(await a.row(b)).toMatchObject({ newest: { seq: 1 } }));
+    const row = await a.row(b);
+    expect(await a.stub.clearForDev(a.person.name)).toBe("cleared");
+    await a.stub.restartForDev(a.person.name).catch(() => undefined);
+    await eventually(async () => expect(await a.row(b)).toEqual(row));
+  });
+});
+
+describe("an object that ends while a chat is still to be told", { timeout: FLOW_MS }, () => {
+  it("tells it from its alarm when it starts again", async () => {
+    const { a, b, chat } = await talking();
+    const theirs = await a.pass(b, a.person.other);
+    await runInDurableObject(a.stub, (_sylo, { storage }) => {
+      const [pass] = storage.sql.exec("SELECT chat, device, until FROM own_chat_passes WHERE device = ?", theirs.device).toArray();
+      storage.sql.exec("INSERT INTO own_chat_ends (chat, device, until) VALUES (?, ?, ?)", pass?.chat ?? "", pass?.device ?? "", pass?.until ?? 0);
+    });
+    await runInDurableObject(a.stub, (_sylo, state) => state.abort("ends here")).catch(() => undefined);
+    expect((await chat.get(theirs, "messages")).status).toBe(200);
+    await alarm(a, 1000);
+    expect((await chat.get(theirs, "messages")).body.error).toBe("no_pass");
+  });
+});

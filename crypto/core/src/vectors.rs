@@ -63,6 +63,7 @@ use crate::web_unlock;
 use crate::{b64u, bip39, es256};
 
 mod backup;
+mod chat;
 mod held;
 mod home;
 mod peers;
@@ -259,19 +260,35 @@ pub const CRYPTO_OBJECTS_PEERS: [&str; 18] = [
     "open_deposit",
 ];
 
-/// The vector file of change `talk` (crypto objects spec, rules 371 to 376), its own file as change `peers`'s is: the six operations the
-/// change adds so far, and the shared ones its cases also use.
-pub const CRYPTO_OBJECTS_TALK: [&str; 13] = [
+/// The vector file of change `talk` (crypto objects spec, rules 371 to 382), its own file as change `peers`'s is: the operations the change
+/// adds, and the shared ones its cases also use.
+pub const CRYPTO_OBJECTS_TALK: [&str; 29] = [
     "derive_talk_keys",
     "seal_talk",
     "open_talk",
     "make_talk_card",
     "verify_own_talk_card",
     "verify_talk_card",
+    "direct_chat",
+    "chat_run",
+    "make_key_set",
+    "open_key_set",
+    "check_key_set",
+    "seal_chat_message",
+    "open_chat_message",
+    "check_chat_message",
+    "make_removal",
+    "verify_removal",
+    "make_card_entry",
+    "verify_card_entries",
+    "card_good",
+    "make_alert",
+    "open_alert",
     "verify_bundle",
     "chain_state",
     "decode_object",
     "open_transfer",
+    "open_kept_device",
     "open_vault",
     "open_vault_labels",
     "open",
@@ -395,9 +412,10 @@ pub fn run(spec: &str, operation: &str, inputs: &Members) -> Outcome {
         "crypto-objects-peers" if peers::OPERATIONS.contains(&operation) => peers::run(operation, inputs),
         "crypto-objects-peers" if CRYPTO_OBJECTS_PEERS.contains(&operation) => crypto_objects(operation, inputs),
         "crypto-objects-made" if CRYPTO_OBJECTS_MADE.contains(&operation) => crypto_objects(operation, inputs),
-        "crypto-objects-server" if server::OPERATIONS.contains(&operation) => server::run(operation, inputs),
+        "crypto-objects-server" | "crypto-objects-talk" if server::OPERATIONS.contains(&operation) => server::run(operation, inputs),
         "crypto-objects-server" if CRYPTO_OBJECTS_SERVER.contains(&operation) => crypto_objects(operation, inputs),
         "crypto-objects-talk" if talk::OPERATIONS.contains(&operation) => talk::run(operation, inputs),
+        "crypto-objects-talk" if chat::OPERATIONS.contains(&operation) => chat::run(operation, inputs),
         "crypto-objects-talk" if CRYPTO_OBJECTS_TALK.contains(&operation) => crypto_objects(operation, inputs),
         "backend-api" if BACKEND_API.contains(&operation) => backend_api(operation, inputs),
         "key-release" if KEY_RELEASE.contains(&operation) => key_release(operation, inputs),

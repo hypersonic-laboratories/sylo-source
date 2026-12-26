@@ -14,7 +14,7 @@ use zeroize::Zeroizing;
 
 use crate::cbor::{self, Map, Value};
 use crate::chain::Chain;
-use crate::check::{MAX_U32, TALK_BOX, array_of, bytes_of, check_ext, invalid, is_bytes, is_bytes_in, is_int, is_time, members, time_value, u32_of};
+use crate::check::{MAX_U32, TALK_BOX, array_of, bytes_of, check_ext, invalid, is_bytes, is_bytes_in, is_int, is_time, members, text_of, time_value, u32_of};
 use crate::ed25519::{self, Seed};
 use crate::envelope::{self, Authentication, Header};
 use crate::error::{Code, Result};
@@ -68,7 +68,8 @@ pub(crate) fn check_card(body: &Map) -> Result<()> {
     check_ext(body)
 }
 
-fn is_number(map: &Map) -> bool {
+/// The two members of rule 372's number.
+pub(crate) fn is_number(map: &Map) -> bool {
     is_int(map.get("rotations"), 0, MAX_U32) && is_int(map.get("n"), 1, MAX_U32)
 }
 
@@ -83,12 +84,31 @@ pub struct Number {
 }
 
 impl Number {
-    fn of(map: &Map) -> Result<Self> {
+    pub(crate) fn of(map: &Map) -> Result<Self> {
         Ok(Self { rotations: u32_of(map, "rotations")?, n: u32_of(map, "n")? })
     }
 
-    fn write(self, map: Map) -> Result<Map> {
+    pub(crate) fn write(self, map: Map) -> Result<Map> {
         map.with("rotations", Value::Int(i64::from(self.rotations)))?.with("n", Value::Int(i64::from(self.n)))
+    }
+}
+
+/// Whose talk card an object names (rules 378 and 381): an account and the number of one of its cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Holder {
+    /// The account id.
+    pub account: [u8; HASH_LEN],
+    /// The card's number.
+    pub number: Number,
+}
+
+impl Holder {
+    pub(crate) fn of(map: &Map) -> Result<Self> {
+        Ok(Self { account: array_of(map, "account")?, number: Number::of(map)? })
+    }
+
+    pub(crate) fn write(&self, map: Map) -> Result<Map> {
+        self.number.write(map.with("account", Value::bytes(&self.account))?)
     }
 }
 
@@ -127,9 +147,26 @@ impl Keys {
         Ok(Self { account, number, talk, alert })
     }
 
+    /// Two new secrets from `random`.
+    fn draw(account: [u8; HASH_LEN], number: Number, random: &mut dyn Random) -> Result<Self> {
+        let (mut talk, mut alert) = (Secret::zeroed(), Secret::zeroed());
+        random.fill(talk.expose_mut())?;
+        random.fill(alert.expose_mut())?;
+        Self::new(account, number, talk, alert)
+    }
+
+    fn copy(&self) -> Result<Self> {
+        Self::new(self.account, self.number, Secret::copy_from(self.talk.expose())?, Secret::copy_from(self.alert.expose())?)
+    }
+
     /// The number the secrets belong to.
     pub const fn number(&self) -> Number {
         self.number
+    }
+
+    /// The account and the number the secrets belong to, as a chat's objects name their card.
+    pub(crate) const fn holder(&self) -> Holder {
+        Holder { account: self.account, number: self.number }
     }
 
     /// The three public keys (operation `derive_talk_keys`).
@@ -146,15 +183,15 @@ impl Keys {
         (self.talk.expose(), self.alert.expose())
     }
 
-    fn recipient(&self) -> Result<Recipient> {
+    pub(crate) fn recipient(&self) -> Result<Recipient> {
         Recipient::derive(KEM_X25519.into(), self.derived(&self.talk, Tag::TalkSeal)?.expose())
     }
 
-    fn signing(&self) -> Result<Seed> {
+    pub(crate) fn signing(&self) -> Result<Seed> {
         Ok(Seed::from_secret(self.derived(&self.talk, Tag::TalkSign)?))
     }
 
-    fn alert_recipient(&self) -> Result<Recipient> {
+    pub(crate) fn alert_recipient(&self) -> Result<Recipient> {
         Recipient::derive(KEM_X25519.into(), self.derived(&self.alert, Tag::TalkAlert)?.expose())
     }
 
@@ -240,17 +277,65 @@ pub fn make(root: &Root, chain: &Chain, n: u32, now: u64, random: &mut dyn Rando
     if root.identity()?.public()? != *chain.identity() {
         return Err(Code::KeyMismatch);
     }
-    let (mut talk, mut alert) = (Secret::zeroed(), Secret::zeroed());
-    random.fill(talk.expose_mut())?;
-    random.fill(alert.expose_mut())?;
-    let keys = Keys::new(*chain.account(), Number { rotations: chain.rotations(), n }, talk, alert)?;
+    let keys = Keys::draw(*chain.account(), Number { rotations: chain.rotations(), n }, random)?;
     let item = vault_items::new_id(random)?;
-    let sealed = seal_box(root, chain, &item, &keys, now, random)?;
-    let contents = keys.number.write(Map::new())?.with("box", Value::bytes(&sealed))?;
-    let place = vault_items::Record { kind: KIND, id: &item, version: 1 };
-    let envelope = root.seal_vault(chain, &place, &contents, now, random)?;
+    let envelope = seal_record(root, chain, &item, &keys, now, random)?;
     let card = make_card(root, &keys, now, random)?;
     Ok(Made { item, envelope, card, keys })
+}
+
+/// Version 1 of the vault record `item` that keeps `keys` (rule 373), sealed to the current `vault` epoch.
+fn seal_record(root: &Root, chain: &Chain, item: &str, keys: &Keys, now: u64, random: &mut dyn Random) -> Result<Vec<u8>> {
+    let sealed = seal_box(root, chain, item, keys, now, random)?;
+    let contents = keys.number.write(Map::new())?.with("box", Value::bytes(&sealed))?;
+    root.seal_vault(chain, &vault_items::Record { kind: KIND, id: item, version: 1 }, &contents, now, random)
+}
+
+/// The next talk keys of an account, made by a rotation with its new ARK (rule 383). The device keeps them with that ARK until their record
+/// and card are stored, so whatever stops it in between, it sends the same card again.
+#[derive(Debug)]
+pub(crate) struct Waiting {
+    item: String,
+    card: Vec<u8>,
+    keys: Keys,
+}
+
+impl Waiting {
+    /// The keys of number 1 after the rotation whose head is the last of `after`, and their card, signed by the identity of `root`, the ARK
+    /// the rotation made.
+    pub(crate) fn make(root: &Root, after: &Chain, at: u64, random: &mut dyn Random) -> Result<Self> {
+        let keys = Keys::draw(*after.account(), Number { rotations: after.rotations(), n: 1 }, random)?;
+        let card = make_card(root, &keys, at, random)?;
+        verify_own_card(after, &card)?;
+        Ok(Self { item: vault_items::new_id(random)?, card, keys })
+    }
+
+    /// The record and the card, once the rotation's head is in `chain`. The record is sealed anew at each call, under the one id.
+    pub(crate) fn record(&self, root: &Root, chain: &Chain, now: u64, random: &mut dyn Random) -> Result<Made> {
+        if root.identity()?.public()? != *chain.identity() {
+            return Err(Code::KeyMismatch);
+        }
+        verify_own_card(chain, &self.card)?;
+        let envelope = seal_record(root, chain, &self.item, &self.keys, now, random)?;
+        Ok(Made { item: self.item.clone(), envelope, card: self.card.clone(), keys: self.keys.copy()? })
+    }
+
+    /// What the device's kept record says of them. The account and the number are the card's.
+    pub(crate) fn to_map(&self) -> Result<Map> {
+        let map = Map::new().with("item", Value::text(&self.item))?.with("card", Value::bytes(&self.card))?;
+        map.with("talk", Value::bytes(self.keys.talk.expose()))?.with("alert", Value::bytes(self.keys.alert.expose()))
+    }
+
+    /// Reads [`Waiting::to_map`]'s form back: [`Code::InvalidObject`] for any other, and for secrets that aren't the card's.
+    pub(crate) fn of_map(map: &Map) -> Result<Self> {
+        members(map, &["item", "card", "talk", "alert"], &[])?;
+        invalid(is_bytes(map.get("talk"), SECRET_LEN) && is_bytes(map.get("alert"), SECRET_LEN) && vault_items::is_id(map.get("item")))?;
+        let card = bytes_of(map, "card").map_err(|_| Code::InvalidObject)?;
+        let named = Unchecked::decode(card).map_err(|_| Code::InvalidObject)?.card;
+        let keys = Keys::new(named.account, named.number, Secret::copy_from(bytes_of(map, "talk")?)?, Secret::copy_from(bytes_of(map, "alert")?)?)?;
+        invalid(keys.public()? == named.public)?;
+        Ok(Self { item: text_of(map, "item")?, card: card.to_vec(), keys })
+    }
 }
 
 /// A version of a talk record the backend served.
@@ -323,21 +408,42 @@ pub struct Card {
     pub public: Public,
 }
 
+impl Card {
+    pub(crate) const fn holder(&self) -> Holder {
+        Holder { account: self.account, number: self.number }
+    }
+}
+
 /// A decoded talk card whose signature nobody checked yet.
-struct Unchecked {
-    card: Card,
+pub(crate) struct Unchecked {
+    pub(crate) card: Card,
     message: Vec<u8>,
     signature: [u8; ed25519::SIGNATURE_LEN],
 }
 
 impl Unchecked {
     /// Decodes a talk card as rule 48 says.
-    fn decode(card: &[u8]) -> Result<Self> {
+    pub(crate) fn decode(card: &[u8]) -> Result<Self> {
         let decoded = object::decode(ObjectType::TalkCard, card)?;
         let body = &decoded.map;
         let public = Public { pk: array_of(body, "pk")?, spk: array_of(body, "spk")?, apk: array_of(body, "apk")? };
         let card = Card { account: array_of(body, "account")?, number: Number::of(body)?, public };
         Ok(Self { card, message: hash::signed_input(&decoded.body)?, signature: *decoded.signature()? })
+    }
+
+    /// Whether the key `identity` signed the card.
+    pub(crate) fn is_signed_by(&self, identity: &[u8; ed25519::KEY_LEN]) -> bool {
+        ed25519::verify(identity, &self.message, &self.signature)
+    }
+
+    /// Refuses a card that isn't `account`'s, or whose keys can't be verified with and sealed to.
+    pub(crate) fn check_keys(&self, account: &[u8; HASH_LEN]) -> Result<()> {
+        let Card { public, .. } = &self.card;
+        if self.card.account != *account {
+            return Err(Code::WrongAccount);
+        }
+        ed25519::PublicKey::parse(&public.spk)?;
+        if kem::public_valid(&public.pk) && kem::public_valid(&public.apk) { Ok(()) } else { Err(Code::InvalidKey) }
     }
 
     /// What both of rule 376's checks do after decoding, in its order: the card is `account`'s; its keys can be verified with and sealed to;
@@ -349,19 +455,11 @@ impl Unchecked {
         mut replaced: impl Iterator<Item = &'a [u8; ed25519::KEY_LEN]>,
         rotations: u32,
     ) -> Result<Card> {
-        let Card { public, number, .. } = self.card;
-        if self.card.account != *account {
-            return Err(Code::WrongAccount);
+        self.check_keys(account)?;
+        if !self.is_signed_by(identity) {
+            return Err(if replaced.any(|old| old != identity && self.is_signed_by(old)) { Code::OldIdentity } else { Code::BadSignature });
         }
-        ed25519::PublicKey::parse(&public.spk)?;
-        if !kem::public_valid(&public.pk) || !kem::public_valid(&public.apk) {
-            return Err(Code::InvalidKey);
-        }
-        let signed_by = |identity: &[u8; ed25519::KEY_LEN]| ed25519::verify(identity, &self.message, &self.signature);
-        if !signed_by(identity) {
-            return Err(if replaced.any(|old| old != identity && signed_by(old)) { Code::OldIdentity } else { Code::BadSignature });
-        }
-        if number.rotations == rotations { Ok(self.card) } else { Err(Code::StaleCard) }
+        if self.card.number.rotations == rotations { Ok(self.card) } else { Err(Code::StaleCard) }
     }
 }
 

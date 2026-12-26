@@ -16,6 +16,7 @@
 /// instance's kept record, proven activations and their mark. An app shows the way to a person's own server only on a core that reports this
 /// number or above, as an older one has none of its operations.
 ///
-/// Change `talk` (rules 371 to 376) doesn't raise it. An older core keeps an epoch entry of `talk-box` and uses it for nothing (rule 64), and a
-/// device publishes its talk card with no word from the account's others: none of them has to know the card first, so none is asked.
-pub const CORE_VERSION: u32 = 4;
+/// 5: its change `talk` (rules 371 to 383): the talk keys and card, a chat's key sets, messages, removals and card entries, the alert, and the
+/// next talk keys a rotation makes. An app opens a chat, and adds the first `talk-box` epoch, only on a core that reports this number or above.
+/// It asks nothing of the account's other devices: an older core keeps an epoch entry of that name and uses it for nothing (rule 64).
+pub const CORE_VERSION: u32 = 5;

@@ -25,6 +25,7 @@ use crate::root::{EpochPlan, Root, es256_kid};
 use crate::rotate;
 use crate::secret::Secret;
 use crate::server::Binding;
+use crate::talk::{self, Waiting};
 use crate::unlock_log::{self, CarriedPin, Head};
 use crate::vault::{self, Blind};
 
@@ -39,8 +40,11 @@ pub const BACKGROUND_ALONE: [ObjectType; 6] =
 
 /// The `type` of what a platform device keeps in its vault.
 const KEPT_TYPE: &str = "platform-device";
-/// The largest kept device: an ARK, an id, three keys, a marker, and a pinned install's server, account and mark, with room to spare.
-const KEPT_LIMIT: usize = 1024;
+/// The kept device's member for the talk keys its rotation made, there until they are stored (rule 383).
+const TALK: &str = "talk";
+/// The largest kept device: an ARK, an id, three keys, a marker, a pinned install's server, account and mark, and a rotation's talk keys with
+/// their card, with room to spare.
+const KEPT_LIMIT: usize = 2048;
 
 /// One of a platform device's keys: its role and its public half, uncompressed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +72,7 @@ pub struct PlatformDevice {
     id: [u8; 16],
     keys: Vec<PlatformKey>,
     marker: Option<Marker>,
+    talk: Option<Waiting>,
 }
 
 /// What a rotation leaves a platform device with (rule 340).
@@ -178,7 +183,12 @@ fn needs_presence(kind: ObjectType, decoded: &object::Decoded) -> Result<bool> {
         | ObjectType::PeerItem
         | ObjectType::ContactPin
         | ObjectType::ServerProof
-        | ObjectType::TalkCard => false,
+        | ObjectType::TalkCard
+        | ObjectType::ChatKeys
+        | ObjectType::ChatMessage
+        | ObjectType::ChatRemoval
+        | ObjectType::ChatCard
+        | ObjectType::ChatAlert => false,
     })
 }
 
@@ -201,7 +211,7 @@ impl PlatformDevice {
         let keys = checked(keys)?;
         let mut id = [0u8; 16];
         random.fill(&mut id)?;
-        Ok(Self { root, id, keys, marker: None })
+        Ok(Self { root, id, keys, marker: None, talk: None })
     }
 
     /// A device recovering the account with its recovery words (rule 90): the ARK from the wrap, checked against the chain's identity, with
@@ -220,7 +230,7 @@ impl PlatformDevice {
     /// # Errors
     /// As [`PlatformDevice::from_root`], but for the generator.
     pub fn joined(root: Root, id: [u8; 16], keys: Vec<PlatformKey>) -> Result<Self> {
-        Ok(Self { root, id, keys: checked(keys)?, marker: None })
+        Ok(Self { root, id, keys: checked(keys)?, marker: None, talk: None })
     }
 
     /// The device with the marker its entry carries (rules 57 and 244): `soft` where its platform made its keys in software, `dev` where a
@@ -512,7 +522,7 @@ impl PlatformDevice {
     pub fn finish_handoff(&self, held: rotate::Held, signed: Option<(&[u8], &[u8])>) -> Result<RotatedDevice> {
         let handoff = signed.map(|(body, der)| self.finish(ObjectType::PeerLine, Role::Biometric, body, der)).transpose()?;
         let rotated = held.finish(handoff.as_deref())?;
-        let device = Self { root: rotated.root, id: rotated.id, keys: self.keys.clone(), marker: self.marker };
+        let device = Self { root: rotated.root, id: rotated.id, keys: self.keys.clone(), marker: self.marker, talk: rotated.talk };
         Ok(RotatedDevice { device, head: rotated.head, handoff: rotated.handoff, card: rotated.card, wrap: rotated.wrap, words: rotated.words })
     }
 
@@ -579,6 +589,15 @@ impl PlatformDevice {
     /// # Errors
     /// [`Code::InvalidKey`] for a vault key that isn't a valid P-256 public key; [`Code::Internal`] if `random` fails.
     pub fn seal_vault(&self, vault_pk: &[u8], random: &mut dyn Random) -> Result<Vec<u8>> {
+        let sealed = vault::seal(vault_pk, &self.kept()?, random)?;
+        // Sealed with the mark it carries, whatever becomes of the store: that needs no prompt, so a store that fails never blocks it.
+        self.root.note_sealed();
+        Ok(sealed)
+    }
+
+    /// The record [`PlatformDevice::seal_vault`] seals and [`PlatformDevice::read_kept`] reads (rule 367). A device with no talk keys waiting
+    /// writes exactly the form of before them, which every earlier core reads.
+    pub(crate) fn kept(&self) -> Result<Zeroizing<Vec<u8>>> {
         let keys = self
             .keys
             .iter()
@@ -590,12 +609,27 @@ impl PlatformDevice {
             .with("ark", Value::bytes(self.root.expose()))?
             .with("id", Value::bytes(&self.id))?
             .with("keys", Value::Array(keys))?;
-        let map = with_binding(with_marker(map, self.marker)?, self.root.binding())?;
-        let plaintext = Zeroizing::new(cbor::encode(&Value::Map(map))?);
-        let sealed = vault::seal(vault_pk, &plaintext, random)?;
-        // Sealed with the mark it carries, whatever becomes of the store: that needs no prompt, so a store that fails never blocks it.
-        self.root.note_sealed();
-        Ok(sealed)
+        let mut map = with_binding(with_marker(map, self.marker)?, self.root.binding())?;
+        if let Some(talk) = &self.talk {
+            map.insert(TALK, Value::Map(talk.to_map()?))?;
+        }
+        Ok(Zeroizing::new(cbor::encode(&Value::Map(map))?))
+    }
+
+    /// The talk record and card this device's rotation left to be stored (rule 383), once `chain` holds the rotation's head, at the device's
+    /// clock `now`; `None` when none wait. The device stores the record, then the card, and says so with [`PlatformDevice::talk_stored`]. Asked
+    /// again before that, it gives the same card and the same record's id, so what was stored already is met again and never doubled.
+    ///
+    /// # Errors
+    /// [`Code::KeyMismatch`] while the chain's current identity isn't this device's; [`talk::verify_own_card`]'s for the card; then as
+    /// [`talk::make`].
+    pub fn rotated_talk(&self, chain: &Chain, now: u64, random: &mut dyn Random) -> Result<Option<talk::Made>> {
+        self.talk.as_ref().map(|talk| talk.record(&self.root, chain, now, random)).transpose()
+    }
+
+    /// Drops the talk keys a rotation left once their record and card are stored: the record has them now. The device is then sealed again.
+    pub fn talk_stored(&mut self) {
+        self.talk = None;
     }
 
     /// This device's notice keys at `now` ([`crate::notice_keys`]), sealed to `notice_pk`, the key the phone's notification extension holds:
@@ -645,7 +679,8 @@ impl PlatformDevice {
         };
         let binding = binding_of(map)?;
         let bound = binding.map_or(0, |binding| 1usize.saturating_add(usize::from(binding.account.is_some())).saturating_add(usize::from(binding.proven)));
-        let members = (if marker.is_some() { 6usize } else { 5 }).saturating_add(bound);
+        let talk = map.get(TALK).map(|talk| Waiting::of_map(talk.as_map().ok_or(Code::InvalidObject)?)).transpose()?;
+        let members = (if marker.is_some() { 6usize } else { 5 }).saturating_add(bound).saturating_add(usize::from(talk.is_some()));
         if map.get("v").and_then(Value::as_int) != Some(1) || map.get("type").and_then(Value::as_text) != Some(KEPT_TYPE) || map.len() != members {
             return Err(Code::InvalidObject);
         }
@@ -667,7 +702,8 @@ impl PlatformDevice {
             })
             .collect::<Result<Vec<_>>>()?;
         let ark = Ark::from_secret(Secret::copy_from(bytes("ark")?).map_err(|_| Code::InvalidObject)?);
-        let mut device = Self { root: Root::from_ark(ark), id: bytes("id")?.try_into().map_err(|_| Code::InvalidObject)?, keys: checked(keys)?, marker: None };
+        let mut device =
+            Self { root: Root::from_ark(ark), id: bytes("id")?.try_into().map_err(|_| Code::InvalidObject)?, keys: checked(keys)?, marker: None, talk };
         // Symmetric: a pinned install reopens no record of another server or of none, an unpinned one none that names a server (rule 367).
         if binding.map(|binding| binding.server).as_ref() != server {
             return Err(Code::WrongServer);

@@ -30,7 +30,7 @@ export function testBuildRequired(): boolean {
 }
 
 /** The stand-in for a native instance: the test build, which only a test takes. Small, since a case's inputs are. */
-function native(): SyloCrypto {
+export function native(): SyloCrypto {
   const build = testBuild();
   if (build === undefined) {
     throw new Error("the crypto module's test build isn't built here: tools/ci/rust.sh wasm all");
@@ -38,7 +38,7 @@ function native(): SyloCrypto {
   return SyloCrypto.instantiate(build, { environment: "local", allowTestInputs: true, maxCallBytes: 262_144 });
 }
 
-function vector(phone: SyloCrypto, spec: string, operation: string, inputs: TapeMap): TapeMap {
+export function vector(phone: SyloCrypto, spec: string, operation: string, inputs: TapeMap): TapeMap {
   const outcome = phone.runVector(spec, operation, inputs);
   if (!outcome.ok) {
     throw new Error(`${operation} was refused: ${outcome.code}`);
@@ -46,7 +46,7 @@ function vector(phone: SyloCrypto, spec: string, operation: string, inputs: Tape
   return outcome.outputs;
 }
 
-function bytesOf(value: unknown, what: string): Uint8Array {
+export function bytesOf(value: unknown, what: string): Uint8Array {
   if (!(value instanceof Uint8Array)) {
     throw new Error(`${what} isn't bytes`);
   }
@@ -61,7 +61,7 @@ function ok<T extends { readonly ok: boolean }>(outcome: T, what: string): Extra
 }
 
 /** The root key in a dev device's file (crypto/core/src/dev.rs): the member `ark`, 32 bytes. Whoever reads the file holds the account, as a phone does. */
-function arkOf(device: DevDevice): Uint8Array {
+export function arkOf(device: DevDevice): Uint8Array {
   const file = device.export();
   // The text "ark" (0x63 and its three letters), then a byte string of 32 bytes (0x58 0x20).
   const marker = [0x63, 0x61, 0x72, 0x6b, 0x58, 0x20];
@@ -73,14 +73,14 @@ function arkOf(device: DevDevice): Uint8Array {
   throw new Error("a dev device's file with no root key");
 }
 
-interface LineKey {
+export interface LineKey {
   readonly pk: Uint8Array;
   readonly secret: Uint8Array;
   readonly kid: Uint8Array;
 }
 
 /** A P-256 key for a line's trusted signer: what a phone's biometric key is, held here in the clear. */
-async function lineKey(core: SyloCrypto): Promise<LineKey> {
+export async function lineKey(core: SyloCrypto): Promise<LineKey> {
   const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
   const pk = new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
   const jwk = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as { readonly d?: string };

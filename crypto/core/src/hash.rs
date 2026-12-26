@@ -160,6 +160,12 @@ pub enum Tag {
     TalkSign,
     /// The alert recipient's secret from the alert secret (rule 372).
     TalkAlert,
+    /// A direct chat's name from its two account ids (rule 377).
+    DirectChat,
+    /// A chat's running hash after one more message (rule 377).
+    ChatRun,
+    /// What a key set says of the chat secret in its boxes (rule 378).
+    ChatKeyCheck,
 }
 
 impl Tag {
@@ -230,6 +236,9 @@ impl Tag {
             Self::TalkSeal => "sylo/v1/talk-seal",
             Self::TalkSign => "sylo/v1/talk-sign",
             Self::TalkAlert => "sylo/v1/talk-alert",
+            Self::DirectChat => "sylo/v1/direct-chat",
+            Self::ChatRun => "sylo/v1/chat-run",
+            Self::ChatKeyCheck => "sylo/v1/chat-key-check",
         }
     }
 }

@@ -27,6 +27,7 @@ import itertools
 import json
 import re
 import sys
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -22838,10 +22839,27 @@ def kept_binding(record: dict[str, Value]) -> tuple[bytes, bytes | None, bool] |
     return server, account, proven is True
 
 
+def kept_talk(record: dict[str, Value]) -> bool:
+    """Whether a kept record holds talk keys that wait to be stored, in rule 367's form."""
+    if "talk" not in record:
+        return False
+    waiting = record["talk"]
+    invalid(isinstance(waiting, dict) and set(waiting) == {"item", "talk", "alert", "card"}, "the members of the talk keys that wait")
+    invalid(all(is_bytes(waiting[name], 32) for name in ("talk", "alert")) and isinstance(waiting["card"], bytes), "two secrets of 32 bytes and a card")
+    invalid(isinstance(waiting["item"], str) and is_b64u_of(waiting["item"], 16), "item is 22 characters of base64url")
+    try:
+        card = card_said(waiting["card"])
+    except Refused as refusal:
+        raise Refused("invalid_object", "the talk keys' card") from refusal
+    invalid(derive_talk_keys({**card, "talk": waiting["talk"], "alert": waiting["alert"]}) == {name: card[name] for name in ("pk", "spk", "apk")},
+            "secrets that don't give the card's keys")
+    return True
+
+
 def open_kept_device(inputs: dict[str, Value]) -> dict[str, Value]:
     """Rule 367's reopening of a kept record."""
     try:
-        record = cbor_decode(inputs["record"], 1024)
+        record = cbor_decode(inputs["record"], 2048)
     except Refused as refusal:
         raise Refused("invalid_object", "not one canonical value of the profile") from refusal
     invalid(isinstance(record, dict), "a kept record is a map")
@@ -22849,7 +22867,7 @@ def open_kept_device(inputs: dict[str, Value]) -> dict[str, Value]:
     invalid((soft, dev) in ((None, None), (True, None), (None, True)), "a marker is soft or dev, true")
     marker = "soft" if soft is True else "dev" if dev is True else None
     binding = kept_binding(record)
-    count = (6 if marker else 5) + (0 if binding is None else 1 + (binding[1] is not None) + binding[2])
+    count = (6 if marker else 5) + (0 if binding is None else 1 + (binding[1] is not None) + binding[2]) + kept_talk(record)
     invalid(is_int(record.get("v"), 1, 1) and record.get("type") == "platform-device" and len(record) == count, "a kept record's members")
     keys = record.get("keys")
     invalid(isinstance(keys, list), "keys is an array")
@@ -23490,7 +23508,8 @@ def build_made() -> dict[str, Value]:
     return {"$schema": "../vectors.schema.json", "cases": cases.cases}
 
 
-# Change `talk` (rules 371 to 376): the epoch name `talk-box`, the keys of a person's chats with people, the record that keeps them, and the card.
+# Change `talk` (rules 371 to 382): the epoch name `talk-box`, the keys of a person's chats with people, the record that keeps them, the card,
+# and the objects of a chat.
 
 TALK_BOX = "talk-box"
 TALK_BOX_LIMIT = 1024
@@ -23517,12 +23536,15 @@ def check_talk_card(body: dict[str, Value]) -> None:
 SIGNED["talk-card"] = (2048, check_talk_card)
 
 
+def talk_derived(tag: str, secret: bytes, holder: dict[str, Value]) -> bytes:
+    """One of rule 372's three secrets, for the account and the number `holder` names."""
+    return hkdf(secret, tagged(f"sylo/v1/talk-{tag}", holder["account"], holder["rotations"], holder["n"]))
+
+
 def derive_talk_keys(inputs: dict[str, Value]) -> dict[str, Value]:
     """Rule 372."""
-    number = (inputs["account"], inputs["rotations"], inputs["n"])
-    seal_secret = hkdf(inputs["talk"], tagged("sylo/v1/talk-seal", *number))
-    sign_seed = hkdf(inputs["talk"], tagged("sylo/v1/talk-sign", *number))
-    alert_secret = hkdf(inputs["alert"], tagged("sylo/v1/talk-alert", *number))
+    seal_secret, sign_seed = (talk_derived(tag, inputs["talk"], inputs) for tag in ("seal", "sign"))
+    alert_secret = talk_derived("alert", inputs["alert"], inputs)
     return {"pk": recipient(KEM_X25519, seal_secret)[1], "spk": ed25519_public(sign_seed), "apk": recipient(KEM_X25519, alert_secret)[1]}
 
 
@@ -23632,11 +23654,669 @@ def verify_talk_card(inputs: dict[str, Value]) -> dict[str, Value]:
     return checked
 
 
+def is_b64u_of(value: str, size: int) -> bool:
+    """Whether `value` is the one b64u text of some `size` bytes."""
+    try:
+        data = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    except ValueError:
+        return False
+    return len(data) == size and base64.urlsafe_b64encode(data).rstrip(b"=").decode() == value
+
+
+def is_chat_name(value: Value) -> bool:
+    """Rule 377: a direct chat's name, or a group's."""
+    sizes = {"d.": 32, "g.": 16}
+    return isinstance(value, str) and value[:2] in sizes and is_b64u_of(value[2:], sizes[value[:2]])
+
+
+def direct_chat_name(a: bytes, b: bytes) -> str:
+    """Rule 377: the lower account id first."""
+    return "d." + base64.urlsafe_b64encode(hashlib.sha256(tagged("sylo/v1/direct-chat", min(a, b), max(a, b))).digest()).rstrip(b"=").decode()
+
+
+def direct_chat(inputs: dict[str, Value]) -> dict[str, Value]:
+    if inputs["a"] == inputs["b"]:
+        raise Refused("wrong_account", "a chat with oneself")
+    return {"chat": direct_chat_name(inputs["a"], inputs["b"])}
+
+
+def chat_run(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 377: the running hash after one more message."""
+    return {"run": hashlib.sha256(tagged("sylo/v1/chat-run", inputs["chat"], inputs["before"], inputs["seq"], inputs["hash"])).digest()}
+
+
+def exact(value: Value, names: set[str], what: str) -> dict[str, Value]:
+    """A map inside a chat's object, which holds exactly the members its rule lists (rule 50)."""
+    invalid(isinstance(value, dict), f"{what} is a map")
+    members(value, names, set(), what)
+    return value
+
+
+def check_holder(value: Value, more: set[str], what: str) -> dict[str, Value]:
+    """An account and the number of one of its cards."""
+    holder = exact(value, {"account", *TALK_NUMBER, *more}, what)
+    invalid(is_bytes(holder["account"], 32), f"{what}'s account is 32 bytes")
+    check_talk_number(holder)
+    return holder
+
+
+def check_log_place(value: Value, what: str) -> None:
+    """The newest log entry an object names: its number and its id."""
+    place = exact(value, {"n", "id"}, what)
+    invalid(is_int(place["n"], 1, U32_MAX) and is_bytes(place["id"], 32), f"{what} is a number from 1 and an id of 32 bytes")
+
+
+def check_key_set(body: dict[str, Value]) -> None:
+    """Rule 378."""
+    members(body, {"v", "type", "chat", "epoch", "by", "check", "to", "log", "at"}, {"ext"}, "a key set")
+    invalid(is_chat_name(body["chat"]), "a key set's chat is a chat's name")
+    invalid(is_int(body["epoch"], 1, U32_MAX), "a key set's epoch is from 1 to 2^32 - 1")
+    check_holder(body["by"], set(), "a key set's by")
+    invalid(is_bytes(body["check"], 32), "a key set's check is 32 bytes")
+    invalid(isinstance(body["to"], list) and len(body["to"]) > 0, "a key set's to is an array of its receivers")
+    for entry in body["to"]:
+        invalid(is_bytes(check_holder(entry, {"box"}, "a receiver")["box"], 1, 1024), "a receiver's box is 1 to 1024 bytes")
+    accounts = [entry["account"] for entry in body["to"]]
+    strictly_increasing(accounts, "a key set's to")
+    if body["chat"].startswith("d."):
+        invalid(len(accounts) == 2 and direct_chat_name(*accounts) == body["chat"], "a direct chat's set is to its two accounts")
+    check_log_place(body["log"], "a key set's log")
+    invalid(is_time(body["at"]), "a key set's at is a time")
+    check_ext(body)
+
+
+SIGNED["chat-keys"] = (16384, check_key_set)
+
+
+def card_said(data: bytes) -> dict[str, Value]:
+    """What a talk card says, checked by whoever gave it: it is only decoded here."""
+    return body_of(data, "talk-card")[0]
+
+
+def same_card(holder: dict[str, Value], card: dict[str, Value]) -> bool:
+    return all(holder[name] == card[name] for name in ("account", *TALK_NUMBER))
+
+
+def under_card(card: dict[str, Value], raw: bytes, sig: bytes) -> None:
+    if not ed25519_verify(card["spk"], signature_input(raw), sig):
+        raise Refused("bad_signature", "the signature doesn't verify under the card's key")
+
+
+def key_check(chat: str, epoch: int, secret: bytes) -> bytes:
+    return hashlib.sha256(tagged("sylo/v1/chat-key-check", chat, epoch, secret)).digest()
+
+
+def key_box_context(chat: str, epoch: int, holder: dict[str, Value]) -> dict[str, Value]:
+    return {"use": "chat-key", "chat": chat, "epoch": epoch, **{name: holder[name] for name in ("account", *TALK_NUMBER)}}
+
+
+class Drawn:
+    """The random bytes a case gives, served in the order an operation draws them."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    def __call__(self, size: int = 32) -> bytes:
+        require(len(self.data) >= size, "a case gives as many random bytes as its operation draws")
+        taken, self.data = self.data[:size], self.data[size:]
+        return taken
+
+
+def make_key_set(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 378: the chat secret sealed to each card, in the order of their accounts."""
+    chat, epoch, drawn = inputs["chat"], inputs["epoch"], Drawn(inputs["random"])
+    cards = sorted((card_said(data) for data in inputs["cards"]), key=lambda card: card["account"])
+    if chat.startswith("d.") and (len(cards) != 2 or direct_chat_name(cards[0]["account"], cards[1]["account"]) != chat):
+        raise Refused("wrong_account", "a direct chat's set is to its two accounts")
+    to = []
+    for card in cards:
+        file_key, ikm_e = drawn(), drawn()
+        box = seal(KEM_X25519, card["pk"], key_box_context(chat, epoch, card), inputs["secret"], file_key, ikm_e, None)
+        to.append({**{name: card[name] for name in ("account", *TALK_NUMBER)}, "box": box})
+    body = {"v": 1, "type": "chat-keys", "chat": chat, "epoch": epoch, "by": inputs["by"], "check": key_check(chat, epoch, inputs["secret"]), "to": to,
+            "log": inputs["log"], "at": inputs["at"]}
+    made = sign_object("ed25519", talk_derived("sign", inputs["talk"], inputs["by"]), encode(body))
+    decode_object("chat-keys", made)
+    return {"set": made}
+
+
+def check_key_set(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 378 as whoever keeps a set and can't open it checks one."""
+    body, raw, sig = body_of(inputs["set"], "chat-keys")
+    if body["chat"] != inputs["chat"] or body["epoch"] != inputs["epoch"]:
+        raise Refused("wrong_chat", "a set of another chat or epoch")
+    card = card_said(inputs["card"])
+    if not same_card(body["by"], card):
+        raise Refused("unknown_key", "the set names another card than the one given")
+    under_card(card, raw, sig)
+    return without(body, "v", "type")
+
+
+def open_key_set(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 378, in its order."""
+    body = check_key_set(inputs)
+    mine = next((entry for entry in body["to"] if same_card(entry, inputs)), None)
+    if mine is None:
+        raise Refused("wrong_recipient", "nothing in the set is for the reader's card")
+    ctx = key_box_context(inputs["chat"], inputs["epoch"], mine)
+    secret, _ = open_envelope(talk_derived("seal", inputs["talk"], inputs), KEM_X25519, ctx, False, mine["box"])
+    if len(secret) != 32 or key_check(inputs["chat"], inputs["epoch"], secret) != body["check"]:
+        raise Refused("key_mismatch", "the secret isn't the one the set's check is of")
+    return {"secret": secret}
+
+
+# The code points a chat's text never holds (the people spec, rule 64): controls but the line feed, direction marks and the two separators.
+WORDS_REFUSED = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]")
+# White_Space, as the people spec's rule 64 reads it.
+WORDS_SPACE = {*range(0x09, 0x0E), 0x20, 0x85, 0xA0, 0x1680, *range(0x2000, 0x200B), 0x2028, 0x2029, 0x202F, 0x205F, 0x3000}
+
+
+def is_words(value: Value, low: int, high: int) -> bool:
+    """Text in the form of the people spec's rule 64. With `low` 0 it may be empty or blank."""
+    if not is_text(value, low, high) or WORDS_REFUSED.search(value) or unicodedata.normalize("NFC", value) != value:
+        return False
+    return low == 0 or any(ord(point) not in WORDS_SPACE and unicodedata.category(point) != "Cf" for point in value)
+
+
+def check_card_number(value: Value, what: str) -> None:
+    """The number of the card an object is signed under."""
+    check_talk_number(exact(value, set(TALK_NUMBER), what))
+
+
+def check_run_place(value: Value, what: str) -> None:
+    """A message's number and the running hash after it: 0 and zero bytes for none."""
+    place = exact(value, {"seq", "run"}, what)
+    invalid(is_int(place["seq"], 0, MAX_INT) and is_bytes(place["run"], 32), f"{what} is a number and a running hash of 32 bytes")
+    invalid(place["seq"] != 0 or place["run"] == bytes(32), f"{what} of no message has zero bytes")
+
+
+def check_chat_words(body: dict[str, Value]) -> None:
+    """Rule 379."""
+    names = {"v", "type", "chat", "epoch", "from", "card", "id", "count", "prev", "words", "seen", "log", "at"}
+    members(body, names, {"reply", "ext"}, "a message")
+    invalid(is_chat_name(body["chat"]), "a message's chat is a chat's name")
+    invalid(is_int(body["epoch"], 1, U32_MAX), "a message's epoch is from 1 to 2^32 - 1")
+    invalid(is_bytes(body["from"], 32), "a message's from is 32 bytes")
+    check_card_number(body["card"], "a message's card")
+    invalid(is_bytes(body["id"], 16) and is_bytes(body.get("reply", bytes(16)), 16), "a message's id and reply are 16 bytes")
+    invalid(is_int(body["count"], 1, MAX_INT) and is_bytes(body["prev"], 32), "a message's count is from 1, and its prev 32 bytes")
+    invalid(body["count"] != 1 or body["prev"] == bytes(32), "a sender's first message has a prev of zero bytes")
+    invalid(is_words(body["words"], 1, 4000), "a message's words are 1 to 4000 code points of the form rule 64 gives")
+    check_run_place(body["seen"], "a message's seen")
+    check_log_place(body["log"], "a message's log")
+    invalid(is_time(body["at"]), "a message's at is a time")
+    check_ext(body)
+
+
+def check_removal(body: dict[str, Value]) -> None:
+    """Rule 380."""
+    members(body, {"v", "type", "chat", "from", "card", "id", "at"}, {"ext"}, "a removal")
+    invalid(is_chat_name(body["chat"]), "a removal's chat is a chat's name")
+    invalid(is_bytes(body["from"], 32) and is_bytes(body["id"], 16), "a removal's from is 32 bytes and its id 16")
+    check_card_number(body["card"], "a removal's card")
+    invalid(is_time(body["at"]), "a removal's at is a time")
+    check_ext(body)
+
+
+def check_card_entry(body: dict[str, Value]) -> None:
+    """Rule 381."""
+    members(body, {"v", "type", "chat", "n", "prev", "step", "of", "line", "at"}, {"card", "more", "cut", "other", "by", "ext"}, "a card entry")
+    invalid(is_chat_name(body["chat"]), "an entry's chat is a chat's name")
+    invalid(is_int(body["n"], 1, U32_MAX) and is_bytes(body["prev"], 32), "an entry's n is from 1, and its prev 32 bytes")
+    invalid(body["n"] != 1 or body["prev"] == bytes(32), "the first entry has a prev of zero bytes")
+    invalid(body["step"] in ("own", "brought"), "an entry's step is own or brought")
+    invalid(is_bytes(body["of"], 32), "an entry's of is 32 bytes")
+    invalid(isinstance(body["line"], list) and all(isinstance(item, bytes) for item in body["line"]), "an entry's line is an array of statements")
+    invalid(body.get("more", True) is True, "an entry's more is true or absent")
+    invalid(all(("more" in body) != (name in body) for name in ("card", "cut")), "an entry has a card and a cut, or more")
+    if "cut" in body:
+        invalid(is_bytes(body["card"], 1, 2048), "an entry's card is 1 to 2048 bytes")
+        check_run_place(body["cut"], "an entry's cut")
+    invalid(("by" in body) == (body["step"] == "brought"), "by comes with brought, and only with it")
+    if "by" in body:
+        check_holder(body["by"], set(), "an entry's by")
+        invalid(body["by"]["account"] != body["of"], "a brought entry is by the other person")
+    invalid("other" not in body or (body["step"] == "own" and "more" not in body and is_bytes(body["other"], 32)), "other comes with an own entry's card")
+    invalid(is_time(body["at"]), "an entry's at is a time")
+    check_ext(body)
+
+
+SIGNED["chat-card"] = (8192, check_card_entry)
+RUN_MOST = 192
+CHAT_MESSAGE_LIMIT = 20480
+SIGNED["chat-message"] = (CHAT_MESSAGE_LIMIT, check_chat_words)
+SIGNED["chat-removal"] = (1024, check_removal)
+
+
+def said_of(body: dict[str, Value]) -> dict[str, Value]:
+    """An object's own members: what an operation gives of it."""
+    return without(body, "v", "type")
+
+
+def message_context(chat: str, epoch: int, sender: bytes, message: bytes) -> dict[str, Value]:
+    return {"use": "chat-message", "chat": chat, "epoch": epoch, "from": sender, "id": message}
+
+
+def message_payload(message: bytes) -> bytes:
+    """Rule 379: the signed message and the fewest zero bytes that make the whole a multiple of 256."""
+    whole = (encode({"m": message, "pad": bytes(size)}) for size in itertools.count())
+    return next(payload for payload in whole if len(payload) % 256 == 0)
+
+
+def seal_chat_message(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 379: the message signed with its sender's talk signing key, then sealed to the chat secret, authenticated."""
+    drawn = Drawn(inputs["random"])
+    holder = {"account": inputs["from"], **inputs["card"]}
+    body = {"v": 1, "type": "chat-message", **without(inputs, "secret", "talk", "random")}
+    message = sign_object("ed25519", talk_derived("sign", inputs["talk"], holder), encode(body))
+    decode_object("chat-message", message)
+    _, pk, _, auth_key = recipient(KEM_X25519, inputs["secret"])
+    ctx = message_context(*(inputs[name] for name in ("chat", "epoch", "from", "id")))
+    envelope = seal(KEM_X25519, pk, ctx, message_payload(message), drawn(), drawn(), auth_key)
+    if len(envelope) > CHAT_MESSAGE_LIMIT:
+        raise Refused("too_large", "a sealed message over 20480 bytes")
+    return {"envelope": envelope, "hash": hashlib.sha256(envelope).digest()}
+
+
+def message_inside(payload: bytes) -> tuple[dict[str, Value], bytes, bytes]:
+    """The signed message of an opened payload. Whatever is wrong with its form is `invalid_object`, but a critical extension this version
+    doesn't know keeps its own code: a reader answers that one with an update."""
+    try:
+        opened = cbor_decode(payload, len(payload))
+        inside = exact(opened, {"m", "pad"}, "a message's payload")
+        invalid(is_bytes(inside["m"], 1, CHAT_MESSAGE_LIMIT) and message_payload(inside["m"]) == payload, "a message's payload is padded as rule 379 says")
+        return body_of(inside["m"], "chat-message")
+    except Refused as refused:
+        if refused.code == "unknown_critical_extension":
+            raise
+        raise Refused("invalid_object", f"not a message: {refused}") from refused
+
+
+def open_chat_message(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 379, in its order."""
+    envelope, asked = inputs["envelope"], {name: inputs[name] for name in ("chat", "epoch", "from", "id")}
+    if len(envelope) > CHAT_MESSAGE_LIMIT:
+        raise Refused("too_large", "a sealed message over 20480 bytes")
+    payload, _ = open_envelope(inputs["secret"], KEM_X25519, message_context(*asked.values()), True, envelope)
+    body, raw, sig = message_inside(payload)
+    if any(body[name] != value for name, value in asked.items()):
+        raise Refused("wrong_chat", "a message signed for another place than the one it was sealed for")
+    card = card_said(inputs["card"])
+    if not same_card({"account": body["from"], **body["card"]}, card):
+        raise Refused("unknown_key", "the message names another card than the one given")
+    under_card(card, raw, sig)
+    return {**said_of(body), "hash": hashlib.sha256(envelope).digest()}
+
+
+def check_chat_message(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 379's check for a report, which needs no key."""
+    card, card_raw, card_sig = body_of(inputs["card"], "talk-card")
+    body, raw, sig = body_of(inputs["message"], "chat-message")
+    if card["account"] != body["from"]:
+        raise Refused("wrong_account", "a card of another account than the message's sender")
+    if body["card"] != {name: card[name] for name in TALK_NUMBER}:
+        raise Refused("unknown_key", "the message names another card than the one given")
+    under_card(card, raw, sig)
+    told = {"signed": ed25519_verify(inputs["identity"], signature_input(card_raw), card_sig)} if "identity" in inputs else {}
+    return {**said_of(body), **told}
+
+
+def make_removal(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 380."""
+    holder = {"account": inputs["from"], **inputs["card"]}
+    removal = sign_object("ed25519", talk_derived("sign", inputs["talk"], holder), encode({"v": 1, "type": "chat-removal", **without(inputs, "talk")}))
+    decode_object("chat-removal", removal)
+    return {"removal": removal}
+
+
+def verify_removal(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 380, in its order."""
+    body, raw, sig = body_of(inputs["removal"], "chat-removal")
+    if body["chat"] != inputs["chat"]:
+        raise Refused("wrong_chat", "a removal in another chat")
+    if body["from"] != inputs["sender"]:
+        raise Refused("wrong_account", "a removal by someone who didn't send the message")
+    card = card_said(inputs["card"])
+    if not same_card({"account": body["from"], **body["card"]}, card):
+        raise Refused("unknown_key", "the removal names another card than the one given")
+    under_card(card, raw, sig)
+    return {"id": body["id"]}
+
+
+def make_card_entry(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 381: one entry, signed under the card of `signer`, which a `brought` one names as `by`."""
+    signer = inputs["signer"]
+    by = {"by": signer} if inputs["step"] == "brought" else {}
+    body = {"v": 1, "type": "chat-card", **without(inputs, "signer", "talk"), **by}
+    entry = sign_object("ed25519", talk_derived("sign", inputs["talk"], signer), encode(body))
+    decode_object("chat-card", entry)
+    return {"entry": entry}
+
+
+def talk_number(holder: dict[str, Value]) -> tuple[int, int]:
+    return holder["rotations"], holder["n"]
+
+
+def entry_broken(condition: bool, why: str) -> None:
+    if not condition:
+        raise Refused("entry_broken", why)
+
+
+def known_line(given: dict[str, Value]) -> dict[str, Value]:
+    """What a reader knows of one of an account's lines from outside the log, as the ids of the numbers it can tell: of number 0, of a statement of
+    it that it holds, and of those given that lead there. Each names the one before, so the id of the one held fixes them, whoever served them."""
+    statement, line = given.get("statement"), given.get("line", [])
+    invalid(statement is not None or not line, "statements that lead to one the reader holds")
+    ids, before, rotations = {}, None, 0
+    for data in line:
+        one = line_statement(data)
+        body, names = one["body"], (one["body"]["n"] - 1, one["body"]["prev"])
+        if body["account"] != given["account"]:
+            raise Refused("wrong_account", "another account's statement")
+        if before not in (None, names):
+            raise Refused("line_broken", "a statement that doesn't follow the one before it")
+        if before is None and body["n"]:
+            ids[names[0]] = names[1]
+        before, rotations = (body["n"], one["id"]), body["rotations"]
+        ids[body["n"]] = one["id"]
+    if statement is not None:
+        if before not in (None, (statement["n"], statement["id"])):
+            raise Refused("line_broken", "statements that don't lead to the one held")
+        ids[statement["n"]] = statement["id"]
+    if ids.get(0, given["id"]) != given["id"]:
+        raise Refused("line_broken", "a line that begins with another number 0 than its first id")
+    return {"account": given["account"], "ids": {0: given["id"]} | ids, "rotations": rotations}
+
+
+def ids_of(line: dict[str, Value]) -> list[bytes]:
+    return [line["ids"][at:at + 32] for at in range(0, len(line["ids"]), 32)]
+
+
+def bear_out(lines: list[dict[str, Value]], known: list[dict[str, Value]]) -> tuple[str | None, int]:
+    """Holds an account's lines in the log against those the reader knows, in the order they were its own, and marks each with the highest number the
+    two have alike. It gives the code that refuses the last one, if any, and the count of rotations the reader knows it stands at."""
+    refused, rotations, rest = "contact_mismatch" if known else None, 0, known
+    for line in lines:
+        ids = dict(enumerate(ids_of(line)))
+        at = next((at for at, one in enumerate(rest) if one["ids"][0] == ids[0]), None)
+        if at is None:
+            refused = "contact_mismatch" if known else None
+            continue
+        told, rest = rest[at], rest[at + 1:]
+        alike = max(n for n, one in told["ids"].items() if ids.get(n) == one)
+        forks = any(n in ids and ids[n] != one for n, one in told["ids"].items())
+        line["held"] = alike if forks else max(alike, line.get("held", 0))
+        short = max(told["ids"]) >= len(ids) and len(ids) - 1 not in told["ids"]
+        refused = "contact_mismatch" if forks or rest else "stale_line" if short else None
+        rotations = told["rotations"]
+    return refused, rotations
+
+
+class LogReader:
+    """Rule 381's check of a chat's entries, one after another, from the first or from what an earlier check gave."""
+
+    def __init__(self, inputs: dict[str, Value]) -> None:
+        self.chat = inputs["chat"]
+        self.entries = [(*body_of(data, "chat-card"), signed_id(data)) for data in inputs["entries"]]
+        log = inputs.get("from", {"chat": self.chat, "n": 0, "id": bytes(32), "accounts": []})
+        if log["chat"] != self.chat:
+            raise Refused("wrong_chat", "what an earlier check gave of another chat")
+        self.n, self.id = log["n"], log["id"]
+        self.accounts = {account["account"]: {**account, "lines": [dict(line) for line in account["lines"]]} for account in log["accounts"]}
+        self.known = [known_line(given) for given in inputs.get("first", [])]
+        # The entries of a run that no card has ended yet, and the last statement of its account's line.
+        self.run: list[tuple[dict[str, Value], bytes, bytes]] = []
+        self.reached: dict[str, Value] | None = None
+
+    def read(self) -> dict[str, Value]:
+        for body, raw, sig, entry_id in self.entries:
+            self.follows(body)
+            self.walk(body)
+            self.run.append((body, raw, sig))
+            if "more" not in body:
+                self.take(body)
+                self.run = []
+            self.n, self.id = body["n"], entry_id
+        entry_broken(not self.run, "a run with no end")
+        for name, account in sorted(self.accounts.items()):
+            lines = account["lines"]
+            refused, rotations = bear_out(lines, [one for one in self.known if one["account"] == name])
+            if refused is not None:
+                raise Refused(refused, "a line that isn't the one the reader knows, or that nothing says leads to the statement it holds")
+            # Only what the account said on its line now, under the identity it has now, tells who the other person is.
+            if "held" not in lines[-1] or rotations > card_said(lines[-1]["cards"][-1]["card"])["rotations"]:
+                account.pop("other", None)
+        accounts = [self.accounts[account] for account in sorted(self.accounts)]
+        return {"chat": self.chat, "n": self.n, "id": self.id, "accounts": accounts}
+
+    def follows(self, body: dict[str, Value]) -> None:
+        others = {account for account in self.accounts if account != body["of"]} | ({body["by"]["account"]} if "by" in body else set())
+        theirs = not self.chat.startswith("d.") or all(direct_chat_name(body["of"], other) == self.chat for other in others)
+        if body["chat"] != self.chat or not theirs:
+            raise Refused("wrong_chat", "an entry of another chat, or about someone who isn't in this one")
+        entry_broken(body["n"] == self.n + 1 and body["prev"] == self.id, "an entry that doesn't follow the one before it")
+        if self.run:
+            entry_broken(all(body.get(name) == self.run[0][0].get(name) for name in ("of", "step", "by")), "an entry of something else inside a run")
+            entry_broken(len(self.run) < RUN_MOST, "a run of more than 192 entries")
+
+    def walk(self, body: dict[str, Value]) -> None:
+        """The entry's statements, from the last one the account's entries reached."""
+        of, account = body["of"], self.accounts.get(body["of"])
+        if not self.run:
+            self.reached = line_statement(account["last"]) if account else None
+        line = [line_statement(data) for data in body["line"]]
+        numbers = [statement["body"]["n"] for statement in line]
+        begins = bool(numbers) and numbers[0] == 0 and not self.run
+        entry_broken(begins or self.reached is not None, "an account's first entry begins its line")
+        begun = [one["ids"][:32] for one in account["lines"]] if account else []
+        entry_broken(not begins or line[0]["id"] not in begun, "a line starts over with a number 0 the account never had here")
+        start = 0 if begins else self.reached["body"]["n"] + 1
+        entry_broken(numbers == list(range(start, start + len(numbers))), "statements that don't follow the last one reached")
+        if any(statement["body"]["account"] != of for statement in line):
+            raise Refused("wrong_account", "another account's statement")
+        for statement, data in zip(line, body["line"], strict=True):
+            if statement["body"]["n"] == 0:
+                check_line_first(statement)
+                account = self.accounts.setdefault(of, {"account": of, "lines": []})
+                account["lines"].append({"ids": b"", "cards": []})
+            else:
+                check_line_next(self.reached, statement)
+            account["lines"][-1]["ids"] += statement["id"]
+            self.reached, account["last"] = statement, data
+
+    def take(self, body: dict[str, Value]) -> None:
+        """The entry that carries the card, and with it the signatures of its whole run."""
+        of, stated = body["of"], self.reached["body"]
+        card, card_raw, card_sig = body_of(body["card"], "talk-card")
+        if card["account"] != of:
+            raise Refused("wrong_account", "another account's card")
+        if not ed_point_valid(card["spk"]) or not x25519_public_valid(card["pk"]) or not x25519_public_valid(card["apk"]):
+            raise Refused("invalid_key", "a card's spk, pk or apk isn't a valid key")
+        if card["rotations"] != stated["rotations"]:
+            raise Refused("stale_card", "a card of another count of rotations than the line's")
+        if not ed25519_verify(stated["identity"], signature_input(card_raw), card_sig):
+            raise Refused("bad_signature", "the card's signature doesn't verify under the line's identity")
+        account = self.accounts[of]
+        now, before = account["lines"][-1], next((line for line in reversed(account["lines"]) if line["cards"]), None)
+        newest, other = before["cards"][-1] if before else None, account.pop("other", None)
+        again = newest is not None and talk_number(card) <= talk_number(card_said(newest["card"]))
+        if again:
+            if body["step"] != "own" or body["card"] != newest["card"]:
+                raise Refused("stale_card", "a card not newer than the account's last here")
+            replaces = newest["step"] == "brought" and body["cut"]["seq"] <= newest["cut"]["seq"]
+            tells = newest["step"] == "own" and "other" in body and body["other"] != other and body["cut"] == newest["cut"]
+            entry_broken(replaces or tells, "the newest card here again, for neither of the two reasons to carry it again")
+        signer = self.newest_card(body["by"]["account"]) if "by" in body else card
+        if signer is None or not same_card(body.get("by", card), signer):
+            raise Refused("unknown_key", "the bringer's card isn't their newest here")
+        for _, raw, sig in self.run:
+            under_card(signer, raw, sig)
+        # A key of an earlier line, or of an identity handed on from, says nothing more of who the other person is.
+        if before is not now or card_said(newest["card"])["rotations"] != card["rotations"]:
+            other = None
+        if again:
+            before["cards"] = before["cards"][:-1]
+        taken = {**{name: body[name] for name in ("card", "step", "cut")}, "statement": {"n": stated["n"], "id": self.reached["id"]}}
+        now["cards"] = [*now["cards"], taken]
+        other = body.get("other", other)
+        if other is not None:
+            account["other"] = other
+
+    def newest_card(self, account: bytes) -> dict[str, Value] | None:
+        cards = [taken for line in self.accounts.get(account, {"lines": []})["lines"] for taken in line["cards"]]
+        return card_said(cards[-1]["card"]) if cards else None
+
+
+def verify_card_entries(inputs: dict[str, Value]) -> dict[str, Value]:
+    return LogReader(inputs).read()
+
+
+def card_good(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 381: whether a message signed under a card of the log was signed before the card after it cut it off."""
+    log = inputs["log"]
+    lines = next(([dict(line) for line in account["lines"]] for account in log["accounts"] if account["account"] == inputs["account"]), [])
+    known = [known_line(given) for given in inputs.get("first", [])]
+    refused, _ = bear_out(lines, [one for one in known if one["account"] == inputs["account"]])
+    cards = [(line, taken) for line in lines for taken in line["cards"]]
+    at = next((index for index, (_, taken) in enumerate(cards) if same_card(inputs, card_said(taken["card"]))), None)
+    if at is None:
+        raise Refused("unknown_key", "a card that isn't in the log")
+    if refused == "stale_line":
+        raise Refused("stale_line", "a line that nothing says leads to the statement the reader holds")
+    line, taken = cards[at]
+    # What a line said after the reader last heard of it may be the next it hears, but not once the line has ended, or left the one it knows.
+    ended = line is not lines[-1] or refused is not None
+    if "held" not in line or ended and taken["statement"]["n"] > line["held"]:
+        raise Refused("card_void", "a card the reader can't bear out")
+    # Every cut after it has to hold the message, not the next alone: a false card before the true one would let more through than none.
+    cuts = [taken["cut"] for line, taken in cards[at + 1:] if "held" in line]
+    if not cuts:
+        return {}
+    runs = {inputs["seq"]: inputs["run"]}
+    for seq, digest in enumerate(inputs["after"], start=inputs["seq"] + 1):
+        runs[seq] = chat_run({"chat": log["chat"], "before": runs[seq - 1], "seq": seq, "hash": digest})["run"]
+    if max(runs) != max(cut["seq"] for cut in cuts) or any(runs.get(cut["seq"]) != cut["run"] for cut in cuts):
+        raise Refused("card_void", "a message past a cut, or one that isn't among those a cut ends")
+    return {}
+
+
+ALERT_SIZE = 2304
+ALERT_WINDOW = 4_500_000
+ALERT_BODY, ALERT_PART = {"use": "chat-alert"}, {"use": "chat-alert-part"}
+
+
+def check_alert_statement(body: dict[str, Value]) -> None:
+    """Rule 382: what a sender signs for one receiver."""
+    members(body, {"v", "type", "chat", "to", "from", "card", "id", "at", "body"}, {"ext"}, "an alert statement")
+    invalid(is_chat_name(body["chat"]), "an alert's chat is a chat's name")
+    invalid(all(is_bytes(body[name], 32) for name in ("to", "from", "body")) and is_bytes(body["id"], 16), "an alert's to, from and body are 32 bytes and its id 16")
+    check_card_number(body["card"], "an alert's card")
+    invalid(is_time(body["at"]), "an alert's at is a time")
+    check_ext(body)
+
+
+SIGNED["chat-alert"] = (ALERT_SIZE, check_alert_statement)
+
+
+def alert_whole(part: bytes, body: bytes) -> bytes | None:
+    """An alert's bytes, padded to its one size; `None` where no pad does it: too long, or a length a pad's head steps over."""
+    wholes = (encode({"v": 1, "part": part, "body": body, "pad": bytes(size)}) for size in range(ALERT_SIZE))
+    return next((whole for whole in wholes if len(whole) == ALERT_SIZE), None)
+
+
+def alert_words(words: str) -> str:
+    """The first words of a message: whole code points, at most 240 of them and at most 700 bytes."""
+    return words[:240].encode()[:700].decode(errors="ignore")
+
+
+def alert_of(inputs: dict[str, Value], words: str, drawn: Drawn) -> bytes | None:
+    """The alert with exactly `words`, for the card `to`."""
+    sender, receiver = card_said(inputs["card"]), card_said(inputs["to"])
+    secret = drawn()
+    _, pk, _, auth_key = recipient(KEM_X25519, secret)
+    body = seal(KEM_X25519, pk, ALERT_BODY, encode({"words": words, "card": inputs["card"]}), drawn(), drawn(), auth_key)
+    said = {"v": 1, "type": "chat-alert", "chat": inputs["chat"], "to": receiver["account"], "from": sender["account"],
+            "card": {name: sender[name] for name in TALK_NUMBER}, "id": inputs["id"], "at": inputs["at"], "body": hashlib.sha256(body).digest()}
+    statement = sign_object("ed25519", talk_derived("sign", inputs["talk"], sender), encode(said))
+    decode_object("chat-alert", statement)
+    part = seal(KEM_X25519, receiver["apk"], ALERT_PART, encode({"k": secret, "s": statement}), drawn(), drawn(), None)
+    return alert_whole(part, body)
+
+
+def make_alert(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 382: words that don't fit lose one code point after another, and each try draws its own random bytes."""
+    drawn, words = Drawn(inputs["random"]), alert_words(inputs["words"])
+    while (alert := alert_of(inputs, words, drawn)) is None:
+        if not words:
+            raise Refused("too_large", "an alert that doesn't fit its one size with no words")
+        words = words[:-1]
+    return {"alert": alert}
+
+
+def inside_of(payload: bytes, names: set[str], what: str) -> dict[str, Value]:
+    """A map inside an alert, which is no object of rule 48's: whatever is wrong with its form is `invalid_object`."""
+    try:
+        return exact(cbor_decode(payload, len(payload)), names, what)
+    except Refused as refused:
+        raise Refused("invalid_object", f"{what} of rule 382's form: {refused}") from refused
+
+
+def open_alert(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 382, in its order."""
+    whole = inside_of(inputs["alert"], {"v", "part", "body", "pad"}, "an alert")
+    invalid(is_int(whole["v"], 1, 1) and all(isinstance(whole[name], bytes) for name in ("part", "body", "pad")), "an alert's v is 1, and its parts bytes")
+    invalid(len(inputs["alert"]) == ALERT_SIZE and not any(whole["pad"]), "an alert is 2304 bytes, padded with zeros")
+    payload, _ = open_envelope(talk_derived("alert", inputs["secret"], inputs), KEM_X25519, ALERT_PART, False, whole["part"])
+    part = inside_of(payload, {"k", "s"}, "an alert's part")
+    invalid(is_bytes(part["k"], 32) and isinstance(part["s"], bytes), "a part holds a secret of 32 bytes and a statement")
+    said, raw, sig = body_of(part["s"], "chat-alert")
+    if said["to"] != inputs["account"]:
+        raise Refused("wrong_account", "an alert for someone else")
+    known = next((person for person in inputs["people"] if person["account"] == said["from"]), None)
+    if known is None:
+        raise Refused("unknown_key", "an alert from someone who isn't among the people given")
+    if said["body"] != hashlib.sha256(whole["body"]).digest():
+        raise Refused("wrong_context", "another body than the one the statement names")
+    payload, _ = open_envelope(part["k"], KEM_X25519, ALERT_BODY, True, whole["body"])
+    body = inside_of(payload, {"words", "card"}, "an alert's body")
+    invalid(is_words(body["words"], 0, 240) and len(body["words"].encode()) <= 700 and isinstance(body["card"], bytes), "a body holds words and a card")
+    card, card_raw, card_sig = body_of(body["card"], "talk-card")
+    if card["account"] != said["from"]:
+        raise Refused("wrong_account", "a card of someone else than the sender")
+    if not ed25519_verify(known["identity"], signature_input(card_raw), card_sig):
+        raise Refused("bad_signature", "a card the identity kept for the sender didn't sign")
+    if talk_number(card) < talk_number(known):
+        raise Refused("stale_card", "a card older than the number kept")
+    if talk_number(said["card"]) != talk_number(card):
+        raise Refused("unknown_key", "the statement names another card than the body's")
+    under_card(card, raw, sig)
+    if said["to"] == said["from"] or said["chat"] != direct_chat_name(said["to"], said["from"]):
+        raise Refused("wrong_chat", "not the chat of the two")
+    if abs(said["at"] - inputs["now"]) > ALERT_WINDOW:
+        raise Refused("stale_item", "an alert from more than 75 minutes away")
+    return {"words": body["words"], **{name: said[name] for name in ("from", "chat", "id", "at")}}
+
+
 TALK_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
     "derive_talk_keys": derive_talk_keys,
     "seal_talk": seal_talk,
     "make_talk_card": make_talk_card,
     "verify_talk_card": verify_talk_card,
+    "direct_chat": direct_chat,
+    "chat_run": chat_run,
+    "make_key_set": make_key_set,
+    "open_key_set": open_key_set,
+    "check_key_set": check_key_set,
+    "seal_chat_message": seal_chat_message,
+    "open_chat_message": open_chat_message,
+    "check_chat_message": check_chat_message,
+    "make_removal": make_removal,
+    "verify_removal": verify_removal,
+    "make_card_entry": make_card_entry,
+    "verify_card_entries": verify_card_entries,
+    "card_good": card_good,
+    "make_alert": make_alert,
+    "open_alert": open_alert,
 }
 TALK_CHAINED: dict[str, Callable[[Chain, dict[str, Value]], dict[str, Value]]] = {
     "open_talk": open_talk,
@@ -23975,6 +24655,913 @@ def talk_card_cases(cases: Cases, t: Talker) -> None:
     contact("malformed", "Bytes that are no card", b"\x00", error="malformed")
 
 
+class Friend:
+    """One person of the chat the cases read, made from their secrets alone: an identity for each count of rotations, the line that states them
+    and a talk card for each number. A line needs no bundle chain here: what a chat reads of one is its statements."""
+
+    def __init__(self, name: str, of: "Friend | None" = None) -> None:
+        """With `of`, someone who has none of that person's keys and says they are that person."""
+        self.name = name
+        self.account = fill(f"chat/{name}/account", 32) if of is None else of.account
+        self.identity = [fill(f"chat/{name}/identity/{turn}", 32) for turn in range(3)]
+        self.talk, self.alert = fill(f"chat/{name}/talk", 32), fill(f"chat/{name}/alert", 32)
+        self.words: SignerOf = ("ed25519", fill(f"chat/{name}/words", 32))
+        self.line = self.follow([], "first")
+
+    def holder(self, rotations: int = 0, n: int = 1) -> dict[str, Value]:
+        return {"account": self.account, "rotations": rotations, "n": n}
+
+    def card(self, rotations: int = 0, n: int = 1, seed: bytes | None = None, **changes: Value) -> bytes:
+        secrets = {**self.holder(rotations, n), "talk": self.talk, "alert": self.alert, "at": TALK_T}
+        body = {**talk_card_body(secrets), **changes}
+        return sign_object("ed25519", self.identity[rotations] if seed is None else seed, encode(body))
+
+    def stated(self, rotations: int, kids: int) -> dict[str, Value]:
+        """What a statement of the line says after `rotations` rotations, with a trusted set of the words that sign it and `kids` - 1 more."""
+        head = self.account if rotations == 0 else fill(f"chat/{self.name}/rotation/{rotations}", 32)
+        trusted = sorted([signer_kid(self.words), *(fill(f"chat/{self.name}/kid/{at}", 32) for at in range(1, kids))])
+        return {"rotations": rotations, "head": line_head_name(head), "identity": ed25519_public(self.identity[rotations]), "floor": rotations, "set": trusted}
+
+    def follow(self, line: list[bytes], *steps: str, start: int = 0, at: int = TALK_T) -> list[bytes]:
+        """`line` with a statement more for each of `steps`; an empty one starts with a statement 0 after `start` rotations."""
+        line = list(line)
+        for step in steps:
+            before = parse(body_bytes(line[-1]))[0] if line else None
+            kids = 1 if before is None else 3 - len(before["set"])
+            rotations = start if before is None else before["rotations"] + (step == "rotate")
+            place = {"n": 0, "prev": self.account} if before is None else {"n": before["n"] + 1, "prev": line_id(line[-1])}
+            was = {"was": before["identity"]} if step == "rotate" else {}
+            body = {"v": 1, "type": "peer-line", "account": self.account, **place, "step": step, **self.stated(rotations, kids), **was, "at": at}
+            line.append(sign_line(body, self.words))
+        return line
+
+    def known(self, line: list[bytes] | None = None, held: int | None = None, lead: list[bytes] | None = None) -> dict[str, Value]:
+        """What a reader knows of a line of theirs: its first id, the statement `held` of it, and the statements `lead` that lead there."""
+        line = self.line if line is None else line
+        statement = {} if held is None else {"statement": {"n": held, "id": line_id(line[held])}}
+        return {"account": self.account, "id": line_id(line[0]), **statement, **({} if lead is None else {"line": lead})}
+
+    def signs(self, body: dict[str, Value], rotations: int = 0, n: int = 1) -> bytes:
+        return sign_object("ed25519", talk_derived("sign", self.talk, self.holder(rotations, n)), encode(body))
+
+
+class Chat:
+    """The direct chat of two people, Ana and Ben, and a third who is in none of it."""
+
+    def __init__(self) -> None:
+        self.ana, self.ben, self.cy = Friend("ana"), Friend("ben"), Friend("cy")
+        self.pair = sorted((self.ana, self.ben), key=lambda friend: friend.account)
+        self.name = direct_chat_name(self.ana.account, self.ben.account)
+        self.other = direct_chat_name(self.ana.account, self.cy.account)
+        self.secret = fill("chat/secret/1", 32)
+        self.log = {"n": 2, "id": fill("chat/log/2", 32)}
+
+    def making(self, **changes: Value) -> dict[str, Value]:
+        return {"chat": self.name, "epoch": 1, "secret": self.secret, "by": self.ana.holder(), "cards": [self.ana.card(), self.ben.card()], "log": self.log,
+                "at": TALK_T, "talk": self.ana.talk, "random": fill("chat/set/random", 128), **changes}
+
+    def set(self, **changes: Value) -> bytes:
+        return make_key_set(self.making(**changes))["set"]
+
+    def says(self, words: str = "See you at 7?", sender: Friend | None = None, **changes: Value) -> dict[str, Value]:
+        """What a message says, but for the two secrets and the random bytes that seal it."""
+        return {"chat": self.name, "epoch": 1, "from": (sender or self.ana).account, "card": {"rotations": 0, "n": 1}, "id": fill("chat/message/1", 16),
+                "count": 1, "prev": bytes(32), "words": words, "seen": {"seq": 0, "run": bytes(32)}, "log": self.log, "at": TALK_T, **changes}
+
+    def sealing(self, words: str = "See you at 7?", sender: Friend | None = None, **changes: Value) -> dict[str, Value]:
+        said = self.says(words, sender, **changes)
+        return {**said, "secret": self.secret, "talk": (sender or self.ana).talk, "random": fill("chat/message/random", 64)}
+
+    def takes_back(self, **changes: Value) -> dict[str, Value]:
+        return {"chat": self.name, "from": self.ana.account, "card": {"rotations": 0, "n": 1}, "id": fill("chat/message/1", 16), "at": TALK_T + HOUR, **changes}
+
+    def entry(self, before: bytes | None, about: Friend, line: list[bytes], card: bytes | None = None, seq: int = 0, by: Friend | None = None,
+              number: tuple[int, int] = (0, 1), **more: Value) -> bytes:
+        """The log's entry after `before`, about `about`: theirs, or brought by `by`, signed under the card of `number`. With no card it is one of a
+        run that goes on; with one, the card before it is cut after message `seq`."""
+        place = {"n": 1, "prev": bytes(32)} if before is None else {"n": parse(body_bytes(before))[0]["n"] + 1, "prev": signed_id(before)}
+        ends = {"more": True} if card is None else {"card": card, "cut": self.after(seq)}
+        signer = about if by is None else by
+        said = {"chat": self.name, **place, "step": "own" if by is None else "brought", "of": about.account, "line": line, **ends, "at": TALK_T, **more}
+        return make_card_entry({**said, "signer": signer.holder(*number), "talk": signer.talk})["entry"]
+
+    def after(self, seq: int) -> dict[str, Value]:
+        """The number of a message and the running hash after it."""
+        run = bytes(32)
+        for at, digest in enumerate(self.hashes(1, seq), start=1):
+            run = chat_run({"chat": self.name, "before": run, "seq": at, "hash": digest})["run"]
+        return {"seq": seq, "run": run}
+
+    def hashes(self, first: int, last: int) -> list[bytes]:
+        """The hashes of the envelopes of the messages from `first` to `last`."""
+        return [fill(f"chat/envelope-hash/{seq}", 32) for seq in range(first, last + 1)]
+
+    def read(self, *entries: bytes, **more: Value) -> dict[str, Value]:
+        return verify_card_entries({"chat": self.name, "entries": list(entries), **more})
+
+    def seal(self, contents: bytes, **place: Value) -> bytes:
+        """Any payload under the chat's own secret, as whoever is in the chat can seal one, in the place of the first message."""
+        _, pk, _, auth_key = recipient(KEM_X25519, self.secret)
+        said = self.says(**place)
+        ctx = message_context(*(said[name] for name in ("chat", "epoch", "from", "id")))
+        return seal(KEM_X25519, pk, ctx, contents, fill("chat/own/file-key", 32), fill("chat/own/ikm-e", 32), auth_key)
+
+
+def chat_name_cases(cases: Cases, c: Chat) -> None:
+    a, b = c.ana.account, c.ben.account
+    cases.add("direct-chat", "The name of the chat of two accounts (rule 377)", "direct_chat", {"a": a, "b": b})
+    cases.add("direct-chat-swapped", "The same two the other way round: the same name (rule 377)", "direct_chat", {"a": b, "b": a})
+    cases.add("direct-chat-other", "One of them with someone else: another name (rule 377)", "direct_chat", {"a": a, "b": c.cy.account})
+    cases.add("direct-chat-alone", "One account twice (rule 377)", "direct_chat", {"a": a, "b": a}, "wrong_account")
+    require(direct_chat({"a": a, "b": b}) == direct_chat({"a": b, "b": a}) and len(c.name) == 45, "a direct chat has one name of 45 characters")
+
+    hashes = [fill(f"chat/envelope-hash/{seq}", 32) for seq in (1, 2, 3)]
+    run, runs = bytes(32), []
+    for seq, digest in enumerate(hashes, start=1):
+        step = {"chat": c.name, "before": run, "seq": seq, "hash": digest}
+        cases.add(f"chat-run-{seq}", f"The running hash after message {seq} of three (rule 377)", "chat_run", step)
+        run = chat_run(step)["run"]
+        runs.append(run)
+    changed = {"chat": c.name, "before": runs[0], "seq": 2, "hash": flip(hashes[1], 0)}
+    cases.add("chat-run-changed", "Message 2 with one bit of its hash changed: another running hash (rule 377)", "chat_run", changed)
+    cases.add("chat-run-other-chat", "The first message of another chat with the same bytes: another running hash (rule 377)", "chat_run",
+              {"chat": c.other, "before": bytes(32), "seq": 1, "hash": hashes[0]})
+    require(chat_run(changed)["run"] != runs[1], "a changed hash changes the running hash")
+
+
+def chat_key_set_cases(cases: Cases, c: Chat) -> None:
+    made = c.set()
+    cases.add("make-key-set", "A chat's first key set: its secret sealed to both people's cards (rule 378)", "make_key_set", c.making())
+    cases.add("make-key-set-order", "The cards given the other way round: the same set (rule 378)", "make_key_set", c.making(cards=[c.ben.card(), c.ana.card()]))
+    require(c.set(cards=[c.ben.card(), c.ana.card()]) == made, "a set doesn't depend on the order its cards are given in")
+    cases.add("make-key-set-stranger", "A set for this chat to someone who isn't in it (rule 378)", "make_key_set",
+              c.making(cards=[c.ana.card(), c.cy.card()]), "wrong_account")
+    cases.add("make-key-set-one", "And to one of the two alone (rule 378)", "make_key_set", c.making(cards=[c.ana.card()]), "wrong_account")
+
+    def opened(case_id: str, description: str, data: bytes, error: str | None = None, reader: Friend = c.ben, **changes: Value) -> None:
+        asked = {"chat": c.name, "epoch": 1, "set": data, "card": c.ana.card(), **reader.holder(), "talk": reader.talk}
+        cases.add(f"open-key-set-{case_id}", f"{description} (rule 378)", "open_key_set", {**asked, **changes}, error)
+
+    opened("receiver", "The other person opens it", made)
+    opened("maker", "And so does the one who made it, on any of their devices", made, reader=c.ana)
+    body = parse(body_bytes(made))[0]
+
+    def resigned(**changes: Value) -> bytes:
+        return c.ana.signs({**body, **changes})
+
+    opened("other-chat", "A set of another chat", c.set(chat=c.other, cards=[c.ana.card(), c.cy.card()]), "wrong_chat", reader=c.ana)
+    opened("other-epoch", "A set of another epoch", c.set(epoch=2), "wrong_chat")
+    opened("other-signer", "The other person's card given for the one it names", made, "unknown_key", card=c.ben.card())
+    opened("other-number", "Another card of the same person's", made, "unknown_key", card=c.ana.card(0, 2))
+    opened("signature-changed", "A bit of the signature changed", encode({**parse(made)[0], "sig": flip(parse(made)[0]["sig"], 3)}), "bad_signature")
+    opened("signed-by-other", "A set that names one person's card, signed with the other's key", c.ben.signs(body), "bad_signature")
+    opened("stranger", "Someone in neither place", made, "wrong_recipient", reader=c.cy)
+    opened("reader-newer-card", "A reader whose card is newer than the one it was sealed to", made, "wrong_recipient", n=2)
+    swapped = [{**entry, "box": other["box"]} for entry, other in zip(body["to"], reversed(body["to"]), strict=True)]
+    opened("boxes-swapped", "The two boxes in each other's places: sealed to another key", resigned(to=swapped), "wrong_recipient")
+    second = [{**entry, "box": elsewhere["box"]} for entry, elsewhere in zip(body["to"], parse(body_bytes(c.set(epoch=2)))[0]["to"], strict=True)]
+    opened("box-other-epoch", "Boxes made for another epoch of the chat", resigned(to=second), "wrong_context")
+    # A maker that gives the two people two secrets: `check` can fit only one of them.
+    odd = parse(body_bytes(c.set(secret=fill("chat/secret/other", 32))))[0]["to"]
+    split = [entry if entry["account"] == c.ana.account else other for entry, other in zip(body["to"], odd, strict=True)]
+    opened("two-secrets-fits", "Two people given two secrets: the one whose secret the check is of", resigned(to=split), reader=c.ana)
+    opened("two-secrets", "And the other, who finds that theirs isn't", resigned(to=split), "key_mismatch")
+    short = seal(KEM_X25519, card_said(c.ben.card())["pk"], key_box_context(c.name, 1, c.ben.holder()), c.secret[:31], fill("chat/short/file-key", 32),
+                 fill("chat/short/ikm-e", 32), None)
+    cut = [{**entry, "box": short} if entry["account"] == c.ben.account else entry for entry in body["to"]]
+    unopened = resigned(to=cut)
+
+    def checked(case_id: str, description: str, data: bytes, error: str | None = None, **changes: Value) -> None:
+        cases.add(f"check-key-set-{case_id}", f"{description} (rule 378)", "check_key_set",
+                  {"chat": c.name, "epoch": 1, "set": data, "card": c.ana.card(), **changes}, error)
+
+    checked("good", "A set, checked by whoever keeps it and has no key", made)
+    checked("ext", "One with an extension, which is among what the check gives", resigned(ext={"note": 1}))
+    checked("box", "One with a box nobody can use: only its receiver finds that", unopened)
+    checked("other-chat", "A set of another chat", c.set(chat=c.other, cards=[c.ana.card(), c.cy.card()]), "wrong_chat")
+    checked("other-epoch", "A set of another epoch", c.set(epoch=2), "wrong_chat")
+    checked("other-signer", "The other person's card given for the one it names", made, "unknown_key", card=c.ben.card())
+    checked("other-number", "Another card of the same person's", made, "unknown_key", card=c.ana.card(0, 2))
+    checked("signature-changed", "A bit of the signature changed", encode({**parse(made)[0], "sig": flip(parse(made)[0]["sig"], 3)}), "bad_signature")
+    checked("signed-by-other", "A set that names one person's card, signed with the other's key", c.ben.signs(body), "bad_signature")
+    checked("card-given", "A card in the set's place", c.ana.card(), "wrong_type")
+    checked("set-given", "A set in the card's place", made, "wrong_type", card=made)
+    opened("short-secret", "A box of 31 bytes, with a check over those", resigned(to=cut, check=key_check(c.name, 1, c.secret[:31])), "key_mismatch")
+
+    def decoded(case_id: str, description: str, data: dict[str, Value] | bytes, error: str | None = None, reason: str = "") -> None:
+        decode(cases, f"decode-key-set-{case_id}", f"{description} (rule 378)", "chat-keys", data if isinstance(data, bytes) else signed(data), error, reason)
+
+    first, last = body["to"]
+    group = "g." + "A" * 22
+    decoded("valid", "A key set", made)
+    decoded("group", "A set of a group's chat, for one person or for more than two", {**body, "chat": group, "to": [first]})
+    decoded("critical", "A critical extension", {**body, "ext": {"!until": TALK_T}}, "unknown_critical_extension")
+    for case_id, description, chat in (
+        ("chat-short", "A name a character short", c.name[:-1]),
+        ("chat-plain", "A name of neither form", "x." + c.name[2:]),
+        ("chat-padded", "A name whose last character holds bits no bytes give", c.name[:-1] + "_"),
+        ("chat-group-short", "A group's name a character short", group[:-1]),
+    ):
+        decoded(case_id, description, {**body, "chat": chat}, "invalid_object", "a chat's name")
+    decoded("epoch-0", "An epoch of 0", {**body, "epoch": 0}, "invalid_object", "epoch is from 1")
+    decoded("to-order", "Its people out of the order of their ids", {**body, "to": [last, first]}, "invalid_object", "out of order")
+    decoded("to-twice", "One of them twice", {**body, "to": [first, first]}, "invalid_object", "out of order or repeated")
+    decoded("to-one", "A direct chat's set to one person", {**body, "to": [first]}, "invalid_object", "its two accounts")
+    decoded("to-empty", "A set to nobody", {**body, "chat": group, "to": []}, "invalid_object", "an array of its receivers")
+    decoded("to-stranger", "A direct chat's set to two people it isn't the chat of", {**body, "chat": c.other}, "invalid_object", "its two accounts")
+    decoded("box-1025", "A box of 1025 bytes", {**body, "to": [first, {**last, "box": bytes(1025)}]}, "invalid_object", "1 to 1024 bytes")
+    decoded("to-extra", "A receiver with a member more", {**body, "to": [first, {**last, "name": "ben"}]}, "invalid_object", "a receiver")
+    decoded("by-no-number", "A signer named with no number", {**body, "by": {"account": c.ana.account}}, "invalid_object", "a key set's by")
+    decoded("log-0", "A log entry of number 0, which no log has", {**body, "log": {**c.log, "n": 0}}, "invalid_object", "a number from 1")
+    decoded("secret", "A secret beside the boxes", {**body, "secret": c.secret}, "invalid_object", "a key set")
+    limit_cases(cases, "chat-keys")
+
+
+def chat_message_cases(cases: Cases, c: Chat) -> None:
+    later = {"count": 2, "prev": fill("chat/prev", 32), "reply": fill("chat/message/0", 16), "seen": {"seq": 3, "run": fill("chat/run/3", 32)}}
+    dinner = "Dinner at Nopa,\nthen a walk \U0001F33F"
+
+    def signed_as(sender: Friend | None = None, **changes: Value) -> bytes:
+        """The signed message alone, whether or not it is of rule 379's form."""
+        who = sender or c.ana
+        return who.signs({"v": 1, "type": "chat-message", **c.says(**changes)}, **changes.get("card", {}))
+
+    def sealed(case_id: str, description: str, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        cases.add(f"seal-chat-message-{case_id}", f"{description} (rule 379)", "seal_chat_message", c.sealing(**changes), error, reason)
+
+    sealed("first", "A sender's first message in a chat")
+    sealed("later", "A later one, which answers another", words=dinner, **later)
+    # 24 bytes short of a multiple of 256: a pad of 24 has a longer head than one of 23, so the payload can only end at the next multiple.
+    pads = {len(parse(message_payload(signed_as(words="a" * size)))[0]["pad"]): size for size in range(1, 300)}
+    require(max(pads) == 278, "the longest pad is 278 bytes")
+    sealed("longest-pad", "Words that leave 24 bytes to a multiple of 256, which no pad fills: the payload ends at the next", words="a" * pads[278])
+    sealed("blank", "Blank words", "invalid_object", "a message's words", words=" \n")
+    sealed("too-large", "One whose extensions bring it past 20480 bytes sealed", "too_large", words="\U0001F33F" * 4000, ext={"note": bytes(4000)})
+
+    def opened(case_id: str, description: str, envelope: bytes, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        asked = {name: c.says()[name] for name in ("chat", "epoch", "from", "id")}
+        cases.add(f"open-chat-message-{case_id}", f"{description} (rule 379)", "open_chat_message",
+                  {**asked, "envelope": envelope, "secret": c.secret, "card": c.ana.card(), **changes}, error, reason)
+
+    def made(**changes: Value) -> bytes:
+        return seal_chat_message(c.sealing(**changes))["envelope"]
+
+    def inside(message: bytes) -> bytes:
+        return c.seal(message_payload(message))
+
+    first = made()
+    opened("first", "A sender's first message", first)
+    opened("later", "A later one, which answers another", made(words=dinner, **later))
+    opened("one", "Words of 1 code point", made(words="K"))
+    longest = made(words="\U0001F33F" * 4000)
+    require(len(longest) <= CHAT_MESSAGE_LIMIT, "the longest words fit a sealed message")
+    opened("longest", "Words of 4000 code points of 4 bytes each", longest)
+    for case_id, description, words in (
+        ("over", "Words of 4001 code points", "a" * 4001),
+        ("empty", "No words", ""),
+        ("blank", "Words of spaces and line feeds alone", " \n \n"),
+        ("invisible", "Words of a zero-width space alone", "\u200b"),
+        ("override", "Words that turn the direction of what follows", "pay \u202eevE"),
+        ("line-separator", "Words with a line separator", "a\u2028b"),
+        ("paragraph-separator", "Words with a paragraph separator", "a\u2029b"),
+        ("tab", "Words with a tab, which a writer makes a space", "a\tb"),
+        ("not-nfc", "Words not in Form C", "cafe\u0301"),
+    ):
+        opened(case_id, description, inside(signed_as(words=words)), "invalid_object", "a message's words")
+
+    opened("moved-chat", "The message in another chat", first, "wrong_context", chat=c.other)
+    opened("moved-epoch", "In another epoch", first, "wrong_context", epoch=2)
+    opened("moved-sender", "As another person's", first, "wrong_context", **{"from": c.ben.account})
+    opened("moved-id", "Under another id", first, "wrong_context", id=fill("chat/message/2", 16))
+    opened("other-secret", "With the secret of another epoch", first, "wrong_recipient", secret=fill("chat/secret/2", 32))
+    opened("too-large", "20481 bytes, refused before they are read", bytes(CHAT_MESSAGE_LIMIT + 1), "too_large")
+    opened("malformed", "Bytes that are no envelope", b"\x00", "malformed")
+    _, pk, _, _ = recipient(KEM_X25519, c.secret)
+    ctx = message_context(*(c.says()[name] for name in ("chat", "epoch", "from", "id")))
+    bare = seal(KEM_X25519, pk, ctx, message_payload(signed_as()), fill("chat/own/file-key", 32), fill("chat/own/ikm-e", 32), None)
+    opened("unauthenticated", "One that anybody who knows the epoch's public key could have sealed", bare, "not_authenticated")
+
+    # Signed for one place and sealed for another, by someone in the chat.
+    opened("signed-other-chat", "A message signed for another chat and sealed for this one", inside(signed_as(chat=c.other)), "wrong_chat")
+    opened("signed-other-epoch", "Signed for another epoch", inside(signed_as(epoch=2)), "wrong_chat")
+    opened("signed-other-sender", "Signed by its real sender and sealed as the other person's", inside(signed_as(sender=c.ben, **{"from": c.ben.account})), "wrong_chat")
+    opened("signed-other-id", "Signed under another id", inside(signed_as(id=fill("chat/message/2", 16))), "wrong_chat")
+    opened("other-card", "The card before the one it names", made(card={"rotations": 0, "n": 2}), "unknown_key")
+    opened("other-person-card", "The other person's card, of the same number", first, "unknown_key", card=c.ben.card())
+    opened("signed-by-other", "The other person signs as this one", inside(signed_as(sender=c.ben)), "bad_signature")
+
+    # The payload.
+    message = signed_as()
+    whole = parse(message_payload(message))[0]
+    opened("pad-more", "256 zero bytes more than it needs", c.seal(encode({**whole, "pad": whole["pad"] + bytes(256)})), "invalid_object", "padded")
+    opened("pad-fewer", "A zero byte fewer", c.seal(encode({**whole, "pad": whole["pad"][1:]})), "invalid_object", "padded")
+    opened("pad-not-zero", "A pad that says something", c.seal(encode({**whole, "pad": b"\x01" + whole["pad"][1:]})), "invalid_object", "padded")
+    opened("no-pad", "No pad", c.seal(encode({"m": message})), "invalid_object", "a message's payload")
+    opened("payload-extra", "A member more beside the pad", c.seal(encode({**whole, "name": "ana"})), "invalid_object", "a message's payload")
+    opened("payload-bytes", "The signed message with nothing round it", c.seal(message), "invalid_object", "a message's payload")
+    opened("not-a-message", "A removal in a message's place", inside(c.ana.signs({"v": 1, "type": "chat-removal", **c.takes_back()})), "invalid_object", "not a message")
+    opened("ext", "An extension it doesn't mark critical", inside(signed_as(ext={"note": 1})))
+    opened("critical", "A critical extension, whose code is its own: the reader updates", inside(signed_as(ext={"!until": TALK_T})), "unknown_critical_extension")
+
+    def checked(case_id: str, description: str, data: bytes, error: str | None = None, **changes: Value) -> None:
+        cases.add(f"check-chat-message-{case_id}", f"{description} (rule 379)", "check_chat_message", {"message": data, "card": c.ana.card(), **changes}, error)
+
+    identity = ed25519_public(c.ana.identity[0])
+    checked("good", "A signed message and the card it names", message)
+    checked("identity", "With the identity key that signed the card", message, identity=identity)
+    checked("identity-other", "With another identity key: anyone can make up a card", message, identity=ed25519_public(c.ben.identity[0]))
+    checked("wrong-account", "Another account's card", message, "wrong_account", card=c.ben.card())
+    checked("other-number", "Another number of the same account's", message, "unknown_key", card=c.ana.card(0, 2))
+    checked("other-key", "A card of the sender's with another key", message, "bad_signature", card=c.ana.card(spk=card_said(c.ben.card())["spk"]))
+    checked("changed", "A bit of the signature changed", encode({**parse(message)[0], "sig": flip(parse(message)[0]["sig"], 9)}), "bad_signature")
+    checked("card-first", "A card that is none beside a message that is none: the card is told first", b"\xa0", "malformed", card=b"\x00")
+
+    body = c.says(words=dinner, **later)
+
+    def decoded(case_id: str, description: str, data: dict[str, Value] | bytes, error: str | None = None, reason: str = "") -> None:
+        whole = data if isinstance(data, bytes) else signed({"v": 1, "type": "chat-message", **data})
+        decode(cases, f"decode-chat-message-{case_id}", f"{description} (rule 379)", "chat-message", whole, error, reason)
+
+    decoded("valid", "A signed message", c.ana.signs({"v": 1, "type": "chat-message", **body}))
+    decoded("first-with-prev", "A first message that names one before it", {**body, "count": 1}, "invalid_object", "zero bytes")
+    decoded("seen-none", "None seen, with a running hash", {**body, "seen": {"seq": 0, "run": fill("chat/run/3", 32)}}, "invalid_object", "zero bytes")
+    decoded("count-0", "A count of 0", {**body, "count": 0}, "invalid_object", "count is from 1")
+    decoded("id-15", "An id of 15 bytes", {**body, "id": bytes(15)}, "invalid_object", "are 16 bytes")
+    decoded("reply-32", "A reply of 32 bytes", {**body, "reply": bytes(32)}, "invalid_object", "are 16 bytes")
+    decoded("card-account", "A card named with its account, which from says already", {**body, "card": c.ana.holder()}, "invalid_object", "a message's card")
+    decoded("words-bytes", "Words that are bytes", {**body, "words": b"hello"}, "invalid_object", "a message's words")
+    decoded("no-seen", "A member missing", without(body, "seen"), "invalid_object", "a message lacks")
+    limit_cases(cases, "chat-message")
+
+
+def chat_removal_cases(cases: Cases, c: Chat) -> None:
+    def made(case_id: str, description: str, **changes: Value) -> None:
+        cases.add(f"make-removal{case_id}", f"{description} (rule 380)", "make_removal", {**c.takes_back(**changes), "talk": c.ana.talk})
+
+    made("", "A person takes back a message of their own")
+    made("-newer-card", "Under a newer card than the message's", card={"rotations": 0, "n": 2})
+    removal = make_removal({**c.takes_back(), "talk": c.ana.talk})["removal"]
+    newer = make_removal({**c.takes_back(card={"rotations": 0, "n": 2}), "talk": c.ana.talk})["removal"]
+
+    def verified(case_id: str, description: str, data: bytes, error: str | None = None, **changes: Value) -> None:
+        asked = {"removal": data, "chat": c.name, "sender": c.ana.account, "card": c.ana.card()}
+        cases.add(f"verify-removal-{case_id}", f"{description} (rule 380)", "verify_removal", {**asked, **changes}, error)
+
+    verified("own", "The sender's own", removal)
+    verified("other-chat", "One from another chat", removal, "wrong_chat", chat=c.other)
+    others = make_removal({**c.takes_back(**{"from": c.ben.account}), "talk": c.ben.talk})["removal"]
+    verified("other-person", "The other person's", others, "wrong_account", card=c.ben.card())
+    verified("earlier-card", "One signed under an earlier card, given the newest", removal, "unknown_key", card=c.ana.card(0, 2))
+    verified("newer-card", "One signed under a newer card, given that one", newer, card=c.ana.card(0, 2))
+    verified("other-person-card", "The other person's card, of the same number", removal, "unknown_key", card=c.ben.card())
+    verified("signed-by-other", "The other person signs as the sender", c.ben.signs({"v": 1, "type": "chat-removal", **c.takes_back()}), "bad_signature")
+
+    body = {"v": 1, "type": "chat-removal", **c.takes_back()}
+    decode(cases, "decode-removal-valid", "A removal (rule 380)", "chat-removal", removal)
+    decode(cases, "decode-removal-seq", "One that names its message by its number too (rule 380)", "chat-removal", signed({**body, "seq": 4}), "invalid_object", "a removal")
+    decode(cases, "decode-removal-id-32", "An id of 32 bytes (rule 380)", "chat-removal", signed({**body, "id": bytes(32)}), "invalid_object", "its id 16")
+    limit_cases(cases, "chat-removal")
+
+
+def chat_line_cases(cases: Cases, c: Chat, checked: Callable[..., None], opens: bytes, brings: bytes, opened: dict[str, Value]) -> None:
+    """Rule 381's lines that start over, that nobody vouched for, and that a device made that was locked out."""
+    ana, ben = c.ana, c.ben
+    newer, told = ana.card(0, 2), {"other": line_id(ben.line[0])}
+
+    def good(case_id: str, description: str, log: dict[str, Value], seq: int, cut: int, error: str | None = None, who: Friend = ana, n: int = 1,
+             rotations: int = 0, **more: Value) -> None:
+        said = {"log": log, **who.holder(rotations, n), "seq": seq, "run": c.after(seq)["run"], "after": c.hashes(seq + 1, cut), **more}
+        cases.add(f"card-good-{case_id}", f"{description} (rule 381)", "card_good", said, error)
+
+    # A line started over.
+    again = ana.follow([], "first", at=TALK_T + DAY)
+    old, now = ana.known(), ana.known(again)
+    starts_over = c.entry(brings, ana, again, newer, 5, number=(0, 2), **told)
+    whole = [opens, brings, starts_over]
+    checked("starts-over", "A line started over, read with its new first id", [starts_over], **{"from": opened}, first=[now])
+    checked("starts-over-whole", "The same log from its first entry, with the first ids of both lines", whole, first=[old, now, ben.known()])
+    checked("starts-over-whole-new", "And with the new line's alone: nobody vouches for the first one", whole, first=[now, ben.known()])
+    checked("starts-over-unsaid", "With no first id: the new line is one nobody vouched for", [starts_over], **{"from": opened})
+    checked("starts-over-old-first", "With the first id of the line before", [starts_over], "contact_mismatch", **{"from": opened}, first=[old])
+    checked("starts-over-order", "With both, the old one as the line it has now", [starts_over], "contact_mismatch", **{"from": opened}, first=[now, old])
+    checked("starts-over-not-yet", "A new first id before an entry that starts the line over", [], "contact_mismatch", **{"from": opened}, first=[old, now])
+    checked("starts-over-same", "The line's own number 0 again", [c.entry(brings, ana, ana.line, newer, 5, number=(0, 2))], "entry_broken", **{"from": opened}, first=[old])
+    both, new_alone = c.read(*whole, first=[old, now, ben.known()]), c.read(*whole, first=[now, ben.known()])
+    back = c.entry(starts_over, ana, ana.line, ana.card(0, 3), 6, number=(0, 3), other=fill("chat/other-line", 32))
+    checked("starts-over-back", "Back to a line it had before, as a device locked out of that one would", [back], "entry_broken", **{"from": both}, first=[now, old])
+    good("line-before", "A message of the line before, for a reader with both first ids", both, 5, 5)
+    good("line-before-past", "One past where it started over", both, 6, 6, "card_void")
+    good("line-before-new", "One of the line before, for a reader with the new first id alone", new_alone, 5, 5, "card_void")
+    good("line-now", "One of the line it has now", new_alone, 6, 6, n=2)
+    turned_back = [c.entry(None, ana, again, ana.card(), **told)]
+    turned_back.append(c.entry(turned_back[0], ben, ben.line, ben.card(), by=ana))
+    turned_back.append(c.entry(turned_back[1], ana, ana.line, newer, 2, number=(0, 2), **told))
+    third = ana.follow([], "first", at=TALK_T + 2 * DAY)
+    turned_back.append(c.entry(turned_back[2], ana, third, ana.card(0, 3), 4, number=(0, 3), **told))
+    ordered = [old, now, ana.known(third), ben.known()]
+    checked("first-ids-order", "An older line after a newer one, for a reader that knows which came first: nobody vouches for it there", turned_back, first=ordered)
+    good("first-ids-order", "A message of that older line, sent after the newer one began", c.read(*turned_back, first=ordered), 3, 4, "card_void", n=2)
+
+    # A line started over with the card its account had last.
+    checked("starts-over-card-own", "A line started over with the account's last card, in its own entry", [c.entry(brings, ana, again, ana.card(), 0)], "entry_broken",
+            "neither of the two reasons", **{"from": opened}, first=[now])
+    checked("starts-over-card-brought", "The same brought by the other person", [c.entry(brings, ana, again, ana.card(), 0, by=ben)], "stale_card", **{"from": opened},
+            first=[now])
+    over = ben.follow([], "first", at=TALK_T + DAY)
+    checked("starts-over-card-taken", "A person's own entry that starts their line over with the card the other person brought", [c.entry(brings, ben, over, ben.card())],
+            **{"from": opened}, first=[ben.known(over)])
+
+    # A line somebody made up.
+    fake_ana, fake_ben = Friend("ana-made-up", ana), Friend("ben-made-up", ben)
+    fakes = {"other": line_id(fake_ben.line[0])}
+    made_up = [c.entry(None, fake_ana, fake_ana.line, fake_ana.card(), **fakes)]
+    made_up.append(c.entry(made_up[0], fake_ben, fake_ben.line, fake_ben.card(), other=line_id(ana.line[0])))
+    made_up.append(c.entry(made_up[1], ana, ana.line, newer, 3, by=fake_ben))
+    checked("made-up", "A made-up line that says who the other person is, a made-up other person, and the true line as that one brings it", made_up, first=[ana.known()])
+    checked("made-up-both", "The same for a reader who has the other person's first id", made_up, "contact_mismatch", first=[ana.known(), ben.known()])
+    checked("made-up-alone", "The made-up line without the true one", made_up[:2], "contact_mismatch", first=[ana.known()])
+    checked("made-up-later", "The true line after a check that had no first id: the made-up one stays one nobody vouched for", made_up[2:],
+            **{"from": c.read(*made_up[:2])}, first=[ana.known()])
+    log = c.read(*made_up, first=[ana.known()])
+    good("made-up", "A message of the made-up line", log, 1, 3, "card_void")
+    good("made-up-true", "One of the true line, in the same log", log, 4, 4, n=2)
+    good("made-up-other", "One of the made-up other person, whom the reader has no first id for", log, 1, 1, "card_void", who=fake_ben)
+    between = c.entry(brings, fake_ana, fake_ana.line, fake_ana.card(0, 2), 2, number=(0, 2), **fakes)
+    around = [opens, brings, between, c.entry(between, ana, again, ana.card(0, 3), 5, number=(0, 3), **told)]
+    checked("made-up-between", "A made-up line between two true ones", around, first=[old, now, ben.known()])
+    log = c.read(*around, first=[old, now, ben.known()])
+    good("made-up-between", "A message of the first line, past the made-up line's cut and up to that of the next true card", log, 4, 5)
+    good("made-up-between-cut", "One that leads to the made-up line's cut alone", log, 1, 2, "card_void")
+
+    # The same over a run of entries that go on.
+    parts = fake_ana.follow(fake_ana.line, "set", "set")
+    run = [c.entry(brings, fake_ana, parts[:2], number=(0, 2))]
+    run.append(c.entry(run[0], fake_ana, parts[2:], fake_ana.card(0, 2), 2, number=(0, 2), **fakes))
+    checked("made-up-run", "A made-up line over two entries", run, "contact_mismatch", **{"from": opened}, first=[old])
+    longer = ana.follow(again, "set", "set")
+    run.append(c.entry(run[1], ana, longer[:2], number=(0, 3)))
+    run.append(c.entry(run[2], ana, longer[2:], ana.card(0, 3), 5, number=(0, 3), **told))
+    checked("made-up-run-between", "And one before the true line, which starts over over two entries too", run, **{"from": opened}, first=[old, now])
+    checked("made-up-run-into", "A true line that begins inside the made-up one's run", [run[0], c.entry(run[0], ana, again, ana.card(0, 3), 5, number=(0, 3), **told)],
+            "entry_broken", **{"from": opened}, first=[old, now])
+
+    # The statement a reader holds.
+    line = ana.follow(ana.line, "set", "set", "set", "set")
+    five, three = c.entry(None, ana, line, ana.card(), **told), c.entry(None, ana, line[:3], ana.card(), **told)
+    checked("held-at", "A line that ends at the statement the reader holds", [five], first=[ana.known(line, 4)])
+    checked("held-below", "One that goes on after it", [five], first=[ana.known(line, 2)])
+    checked("held-first", "One whose number 0 is all the reader holds", [five], first=[ana.known(line, 0)])
+    checked("held-above", "One that ends before it: nothing says it leads there", [three], "stale_line", first=[ana.known(line, 4)])
+    checked("held-above-led", "The same with the statements between", [three], first=[ana.known(line, 4, line[3:])])
+    checked("held-above-led-whole", "And with the whole line", [three], first=[ana.known(line, 4, line)])
+    checked("held-above-led-short", "With the last of the two between alone", [three], "stale_line", first=[ana.known(line, 4, line[4:])])
+    checked("held-led-elsewhere", "Statements that don't lead to the one held", [three], "line_broken", first=[ana.known(line, 4, line[3:4])])
+    checked("held-led-hole", "Statements with one left out", [three], "line_broken", first=[ana.known(line, 4, [line[2], line[4]])])
+    checked("held-led-other-line", "Statements of a line that begins with another number 0", [three], "line_broken",
+            first=[{**ana.known(line), "statement": ana.known(longer, 2)["statement"], "line": longer}])
+    checked("held-led-nowhere", "Statements that lead to none held", [three], "invalid_object", "statements that lead to one", first=[{**ana.known(line), "line": line[1:]}])
+    checked("held-other-first", "Another number 0 held than the first id", [three], "line_broken", first=[{**ana.known(line), "statement": ana.known(again, 0)["statement"]}])
+    checked("held-led-other-account", "Statements of the other person's line", [three], "wrong_account", first=[ana.known(line, 4, ben.line)])
+    ahead = c.read(three, first=[ana.known(line, 4, line[3:])])
+    checked("held-again", "The next check, given the statement held alone", [], "stale_line", **{"from": ahead}, first=[ana.known(line, 4)])
+    checked("held-reached", "And one with an entry that reaches it", [c.entry(three, ana, line[3:], newer, number=(0, 2))], **{"from": ahead}, first=[ana.known(line, 4)])
+
+    # A line a device made that was locked out: its signer is in the set of the statement before, and its first id is right.
+    thief = Friend("ana-locked-out", ana)
+    thief.words, thief.identity[0] = ana.words, ana.identity[0]
+    turned, forked = ana.follow(ana.line, "rotate"), thief.follow(ana.line, "rotate")
+    fork = c.entry(brings, thief, forked[1:], thief.card(1, 1), 4, number=(1, 1), **fakes)
+    checked("fork", "A device that was locked out hands its account's line on to itself, for a reader who holds the true statement of that number",
+            [opens, brings, fork], "contact_mismatch", first=[ana.known(turned, 1)])
+    checked("fork-unseen", "For a reader whose pin hasn't come that far", [fork], **{"from": opened}, first=[ana.known(turned, 0)])
+    taken = c.read(fork, **{"from": opened}, first=[ana.known(turned, 0)])
+    checked("fork-pin-moves", "The same reader once its pin moved, from what the check before gave", [], "contact_mismatch", **{"from": taken}, first=[ana.known(turned, 1)])
+    good("fork-unseen", "A message under the card of that hand-over, before the reader's pin moved", taken, 5, 5, rotations=1, first=[ana.known(turned, 0)])
+    good("fork-seen", "And after: the statement the card stands at isn't the line's", taken, 5, 5, "card_void", rotations=1, first=[ana.known(turned, 1)])
+    good("fork-seen-before", "One under the card before it, which stands where the two lines are still one", taken, 2, 4, first=[ana.known(turned, 1)])
+    good("fork-pin-further", "A pin further on, with nothing that says how the line leads there", taken, 5, 5, "stale_line", rotations=1,
+         first=[ana.known(ana.follow(turned, "set"), 2)])
+    true = c.read(c.entry(brings, ana, turned[1:], ana.card(1, 1), 4, number=(1, 1), **told), **{"from": opened}, first=[ana.known(turned, 0)])
+    checked("pin-moves", "And where the entry was the account's own", [], **{"from": true}, first=[ana.known(turned, 1)])
+    further = ana.follow(ana.line, "set", "rotate")
+    checked("fork-before", "A fork from a statement before the one held, which it doesn't reach", [fork], "stale_line", **{"from": opened}, first=[ana.known(further, 2)])
+    checked("fork-before-led", "The same with the statements between", [fork], "contact_mismatch", **{"from": opened}, first=[ana.known(further, 2, further[1:])])
+    checked("fork-before-led-last", "And with the last of them, which names the true one of that number", [fork], "contact_mismatch", **{"from": opened},
+            first=[ana.known(further, 2, further[2:])])
+    halves = [c.entry(brings, thief, forked[1:], number=(1, 1))]
+    halves.append(c.entry(halves[0], thief, thief.follow(forked, "set")[2:], thief.card(1, 1), 4, number=(1, 1), **fakes))
+    checked("fork-run", "A fork over a run of entries", halves, "contact_mismatch", **{"from": opened}, first=[ana.known(turned, 1)])
+
+    # Such a device still signs for the count it knew, so only what the account says at its count now tells who the other person is.
+    says = [c.entry(None, ana, ana.line, ana.card(), **fakes)]
+    says.append(c.entry(says[0], fake_ben, fake_ben.line, fake_ben.card(), other=line_id(ana.line[0])))
+    says.append(c.entry(says[1], ana, turned[1:], ana.card(1, 1), 3, by=fake_ben))
+    checked("other-before-lock-out", "Who the other person is, as a device says that was locked out since", says, first=[ana.known(turned, 1)])
+    says.append(c.entry(says[2], ana, [], ana.card(1, 1), 3, number=(1, 1), **told))
+    checked("other-after-lock-out", "And as the account's own entry says after that", says, first=[ana.known(turned, 1)])
+    checked("other-before-held", "The same where the log hasn't the statement of the lock-out yet", [opens], first=[ana.known(turned, 1, turned[1:])])
+    waits = c.read(opens, first=[ana.known(turned, 1, turned[1:])])
+    checked("other-again-before-held", "Another first id from that device in the next check", [c.entry(opens, ana, [], ana.card(), **fakes)], **{"from": waits},
+            first=[ana.known(turned, 1, turned[1:])])
+    for case_id, held in (("made-up", c.read(*made_up, first=[ana.known()])), ("other-before-lock-out", c.read(*says[:3], first=[ana.known(turned, 1)])), ("held-ahead", waits)):
+        require(all("other" not in account for account in held["accounts"]), f"{case_id}: nothing says who the other person is")
+
+    # An earlier line counts only as far as the reader heard of it: whoever could sign for it then can still go on with it.
+    ended = ana.follow(ana.line, "set")
+    more_of_it = thief.follow(ended, "set")
+    ends = [c.entry(None, ana, ended, ana.card(), **told)]
+    ends.append(c.entry(ends[0], thief, more_of_it[2:], thief.card(0, 2), 3, number=(0, 2), **fakes))
+    ends.append(c.entry(ends[1], ana, again, ana.card(0, 3), 5, number=(0, 3), **told))
+    heard = {"first": [ana.known(ended, 1), now]}
+    checked("ended-extended", "An earlier line that goes on past the statement the reader held of it", ends, **heard)
+    checked("ended-short", "An earlier line that ends before that statement, with nothing that leads there: it counts to its number 0", ends,
+            first=[ana.known(ana.follow(more_of_it, "set"), 3), now])
+    checked("ended-first", "And one of which the reader has the first id alone", ends, first=[old, now])
+    forks = [c.entry(None, ana, ana.line, ana.card(), **told)]
+    forks.append(c.entry(forks[0], thief, forked[1:], thief.card(1, 1), 3, number=(1, 1), **fakes))
+    forks.append(c.entry(forks[1], ana, ana.follow([], "first", start=2, at=TALK_T + DAY), ana.card(2, 1), 5, number=(2, 1), **told))
+    renewed = ana.known(ana.follow([], "first", start=2, at=TALK_T + DAY))
+    checked("ended-forked", "An earlier line that a device handed on to itself, before the account's true new one", forks, first=[ana.known(turned, 1), renewed])
+    checked("ended-forked-later", "The same from a check made before the reader's pin moved", forks[2:], **{"from": c.read(*forks[:2], first=[old])},
+            first=[ana.known(turned, 1), renewed])
+    checked("ended-later", "A reader that gives the new line alone: the one before counts as far as an earlier check bore it out", ends[2:],
+            **{"from": c.read(*ends[:2], first=[ana.known(ended, 1)])}, first=[now])
+    log = c.read(*ends, **heard)
+    good("ended-held", "A message under the earlier line's card at the statement held", log, 2, 5)
+    good("ended-past", "One under a card past that statement", log, 4, 5, "card_void", n=2)
+    good("ended-past-before", "The same card while the line stands: the next statement a reader hears of may be this one", c.read(*ends[:2], first=[ana.known(ended, 1)]), 4, 4, n=2)
+    good("ended-soon", "And for a reader whose pin names the new line, which the log hasn't yet", c.read(*ends[:2], first=[ana.known(ended, 1)]), 4, 4, "card_void", n=2, **heard)
+    good("ended-now", "One of the line it has now", log, 6, 6, n=3)
+
+    # A card more in the log only ever takes away: a message counts when every cut after it holds it.
+    knows = {"over": [old, now, ben.known()], "lock-out": [ana.known(turned, 1), ben.known()]}
+
+    def true_card(before: bytes, name: str) -> bytes:
+        """The account's own entry with its new card, whose cut is message 5: with a line started over, or after a lock-out."""
+        line, number = (again, (0, 3)) if name == "over" else (turned[1:], (1, 1))
+        return c.entry(before, ana, line, ana.card(*number), 5, number=number, **told)
+
+    false = c.entry(brings, thief, [], thief.card(0, 2), 8, number=(0, 2), **fakes)
+    for name, how in (("over", "the first of a new line"), ("lock-out", "the one after a lock-out")):
+        with_it, without_it = c.read(opens, brings, false, true_card(false, name), first=knows[name]), c.read(opens, brings, true_card(brings, name), first=knows[name])
+        good(f"cut-falls-{name}", f"A message past the cut of the account's true card, {how}, and before that of a false card put in ahead of it", with_it, 6, 8, "card_void")
+        good(f"cut-falls-{name}-at", "One at the true card's cut, before the false one's", with_it, 5, 8)
+        good(f"cut-falls-{name}-without", "The first with no false card in the log", without_it, 6, 6, "card_void")
+        good(f"cut-falls-{name}-without-at", "And the second", without_it, 5, 5)
+    slipped = [*c.hashes(1, 3), fill("chat/slipped", 32), *c.hashes(5, 8)]
+    runs = [bytes(32)]
+    for seq, digest in enumerate(slipped, start=1):
+        runs.append(chat_run({"chat": c.name, "before": runs[-1], "seq": seq, "hash": digest})["run"])
+    for name, end in (("above", 8), ("below", 4)):
+        false = c.entry(brings, thief, [], thief.card(0, 2), number=(0, 2), cut={"seq": end, "run": runs[end]}, **fakes)
+        log = c.read(opens, brings, false, true_card(false, "lock-out"), first=knows["lock-out"])
+        good(f"cut-falls-slipped-{name}", f"An old key's message put in the place of another, with a false card whose cut, {name} the true one's, holds it", log, 4, 4, "card_void",
+             run=runs[4], after=slipped[4:max(end, 5)])
+    steady = [opens, brings]
+    for n, seq, by in ((2, 3, None), (3, 3, None), (4, 6, ben)):
+        steady.append(c.entry(steady[-1], ana, [], ana.card(0, n), seq, by=by, number=(0, 1 if by else n)))
+    log = c.read(*steady, first=[old, ben.known()])
+    good("cuts-rise", "A message with three cards after it, whose cuts stay the same or rise", log, 2, 6)
+    good("cuts-rise-at", "One at the first of those cuts", log, 3, 6)
+    good("cuts-rise-past", "One past it", log, 4, 6, "card_void")
+    good("cuts-rise-later", "One under the third card, up to the last cut", log, 5, 6, n=3)
+    good("cuts-rise-none", "One under the second, which signed nothing: the third has the same cut", log, 4, 6, "card_void", n=2)
+    good("cuts-rise-short", "Hashes that end at the next cut, before the last", log, 2, 3, "card_void")
+
+
+def chat_log_cases(cases: Cases, c: Chat) -> None:
+    ana, ben = c.ana, c.ben
+    ids = {friend.name: line_id(friend.line[0]) for friend in (ana, ben)}
+
+    def firsts(**given: bytes) -> list[dict[str, Value]]:
+        return sorted(({"account": friend.account, "id": given[friend.name]} for friend in (ana, ben) if friend.name in given), key=lambda one: one["account"])
+
+    def checked(case_id: str, description: str, entries: list[bytes], error: str | None = None, reason: str = "", **more: Value) -> None:
+        cases.add(f"verify-card-entries-{case_id}", f"{description} (rule 381)", "verify_card_entries", {"chat": c.name, "entries": entries, **more}, error, reason)
+
+    start = {"chat": c.name, "n": 1, "prev": bytes(32), "step": "own", "of": ana.account, "line": ana.line, "at": TALK_T, "signer": ana.holder(), "talk": ana.talk}
+    ends = {"card": ana.card(), "cut": c.after(0)}
+
+    def makes(case_id: str, description: str, said: dict[str, Value], error: str | None = None, reason: str = "") -> None:
+        cases.add(f"make-card-entry-{case_id}", f"{description} (rule 381)", "make_card_entry", said, error, reason)
+
+    makes("own", "A person's own entry", {**start, **ends, "other": ids["ben"]})
+    makes("brought", "One they bring, which names their card as its signer's",
+          {**start, "n": 2, "prev": fill("chat/log/1", 32), "step": "brought", "of": ben.account, "line": ben.line, "card": ben.card(), "cut": c.after(3)})
+    makes("more", "One whose line goes on in the next", {**start, "more": True})
+    makes("more-card", "One whose line goes on and that carries the card too", {**start, **ends, "more": True}, "invalid_object", "a card and a cut, or more")
+
+    # How a chat opens: the one who opens it puts in their own entry and brings the other person's.
+    opens = c.entry(None, ana, ana.line, ana.card(), other=ids["ben"])
+    brings = c.entry(opens, ben, ben.line, ben.card(), by=ana)
+    checked("opened", "A chat's first two entries: a person's own, and the other's as they bring it", [opens, brings], first=firsts(**ids))
+    checked("no-first", "The same with no first id to compare: nobody vouched for either line, and neither says anything of the other", [opens, brings])
+    checked("first-later", "And then with both, after a check that had none", [], **{"from": c.read(opens, brings)}, first=firsts(**ids))
+    checked("none", "No entry yet", [])
+    checked("one", "The first alone", [opens])
+    opened = c.read(opens, brings, first=firsts(**ids))
+    checked("going-on", "Nothing after what an earlier check gave", [], **{"from": opened}, first=firsts(**ids))
+    checked("first-other", "A first id that isn't that of the line brought", [opens, brings], "contact_mismatch", first=firsts(ana=ids["ana"], ben=fill("chat/other-line", 32)))
+    checked("first-other-known", "The same against what an earlier check gave", [], "contact_mismatch", **{"from": opened}, first=firsts(ben=fill("chat/other-line", 32)))
+    joins = c.entry(brings, ben, [], ben.card(), other=ids["ana"])
+    checked("own-after-brought", "The other person's own entry takes the place of the one brought, with the same card", [joins], **{"from": opened}, first=firsts(**ids))
+    both = c.read(opens, brings, joins, first=firsts(**ids))
+
+    # A newer card, brought and then its person's own.
+    newer = ana.card(0, 2)
+    brought = c.entry(joins, ana, [], newer, 5, by=ben)
+    checked("newer-brought", "A newer card the other person brings, with the chat's newest message as its cut", [brought], **{"from": both})
+    after_brought = c.read(brought, **{"from": both})
+    for case_id, description, seq, error in (
+        ("lower", "with a cut below it", 3, None),
+        ("same", "with the same cut", 5, None),
+        ("above", "with a cut above it", 6, "entry_broken"),
+    ):
+        own = c.entry(brought, ana, [], newer, seq, number=(0, 2))
+        checked(f"replaces-{case_id}", f"Then the person's own entry with that card, {description}", [own], error, "neither of the two reasons" if error else "",
+                **{"from": after_brought})
+    replaced = c.entry(brought, ana, [], newer, 3, number=(0, 2))
+    after_replaced = c.read(replaced, **{"from": after_brought})
+    checked("replaces-twice", "That own entry once more with a lower cut: the one brought is no longer the newest",
+            [c.entry(replaced, ana, [], newer, 2, number=(0, 2))], "entry_broken", "neither of the two reasons", **{"from": after_replaced})
+    linked = fill("chat/ben/other-line", 32)
+    checked("other-again", "Its person's newest card again, to say another first id of the other person's: the two linked again",
+            [c.entry(replaced, ana, [], newer, 3, number=(0, 2), other=linked)], **{"from": after_replaced})
+    checked("other-same", "The same card and the same first id again", [c.entry(replaced, ana, [], newer, 3, number=(0, 2), other=ids["ben"])], "entry_broken",
+            "neither of the two reasons", **{"from": after_replaced})
+    checked("other-cut", "Another first id with another cut", [c.entry(replaced, ana, [], newer, 2, number=(0, 2), other=linked)], "entry_broken",
+            "neither of the two reasons", **{"from": after_replaced})
+    checked("brought-again", "The newest card brought again", [c.entry(replaced, ana, [], newer, 3, by=ben)], "stale_card", **{"from": after_replaced})
+    checked("older", "A card older than the newest here", [c.entry(replaced, ana, [], ana.card(), 5)], "stale_card", **{"from": after_replaced})
+    checked("same-number", "The newest card's number with other bytes", [c.entry(replaced, ana, [], ana.card(0, 2, at=TALK_T + 1), 5, number=(0, 2))], "stale_card",
+            **{"from": after_replaced})
+
+    # What follows what.
+    checked("other-chat", "An entry of another chat", [opens], "wrong_chat", chat=c.other)
+    stranger = make_card_entry({"chat": c.name, "n": 2, "prev": signed_id(opens), "step": "brought", "of": c.cy.account, "line": c.cy.line, "card": c.cy.card(),
+                                "cut": c.after(0), "at": TALK_T, "signer": ana.holder(), "talk": ana.talk})["entry"]
+    checked("stranger", "One that brings someone who isn't in the chat", [opens, stranger], "wrong_chat")
+    checked("other-from", "What an earlier check gave of another chat", [], "wrong_chat", **{"from": {**opened, "chat": c.other}})
+    checked("left-out", "The second entry without the first", [brings], "entry_broken")
+    checked("swapped", "The two in each other's places", [brings, opens], "entry_broken")
+    checked("twice", "The first twice", [opens, opens], "entry_broken")
+    apart = c.entry(None, ana, ana.line, ana.card(), at=TALK_T + 1)
+    checked("other-prev", "A second that goes on from another first", [apart, brings], "entry_broken")
+    checked("decoded-first", "An entry that doesn't decode after one that doesn't follow: the first is told", [brings, b"\x00"], "malformed")
+
+    # Who signed it.
+    signed_by = parse(body_bytes(brings))[0]
+    early = c.entry(opens, ben, ben.line, ben.card(), by=ana, number=(0, 2))
+    checked("signer-card", "One brought under a card of the bringer's that isn't here", [opens, early], "unknown_key")
+    checked("signer-old-card", "One brought under the card before the bringer's newest here",
+            [c.entry(replaced, ben, [], ben.card(0, 2), 5, by=ana, number=(0, 1))], "unknown_key", **{"from": after_replaced})
+    alone = c.entry(None, ben, ben.line, ben.card(), by=ana)
+    checked("signer-none", "One brought by someone with no entry here", [alone], "unknown_key")
+    checked("signed-by-other", "One that says the first person brought it and that the other signed", [opens, ben.signs(signed_by)], "bad_signature")
+    foreign = {**parse(body_bytes(joins))[0], "other": ids["ana"]}
+    checked("own-by-other", "The other person's own entry, signed by the first", [ana.signs(foreign)], "bad_signature", **{"from": opened})
+
+    # The line and the card.
+    checked("no-line", "A person's first entry with no line", [c.entry(None, ana, [], ana.card())], "entry_broken")
+    long = ana.follow(ana.line, "set", "set", "set", "set")
+    checked("line-from-1", "A first entry whose line begins at number 1", [c.entry(None, ana, long[1:], ana.card())], "entry_broken")
+    checked("line-hole", "A statement left out inside an entry", [c.entry(None, ana, [long[0], long[2]], ana.card())], "entry_broken")
+    checked("line-again", "A statement the entries before carried already", [c.entry(brings, ana, ana.line, newer, 5, number=(0, 2))], "entry_broken", **{"from": opened})
+    fork = ana.follow(ana.follow([], "first", at=TALK_T + 1), "set")
+    checked("line-other", "A statement that follows another line's", [c.entry(None, ana, [long[0], fork[1]], ana.card())], "line_broken")
+    checked("line-not-one", "A line of something else", [c.entry(None, ana, [ana.card()], ana.card())], "wrong_type")
+    checked("line-other-account", "The other person's line", [c.entry(None, ana, ben.line, ana.card())], "wrong_account")
+    forged = encode({**parse(ana.line[0])[0], "sig": flip(parse(ana.line[0])[0]["sig"], 5)})
+    checked("line-signature", "A first statement with a bit of its signature changed", [c.entry(None, ana, [forged], ana.card())], "bad_signature")
+    checked("card-other-account", "The other person's card", [c.entry(None, ana, ana.line, ben.card())], "wrong_account")
+    checked("card-invalid-key", "A card whose key is of small order", [c.entry(None, ana, ana.line, ana.card(pk=bytes(32)))], "invalid_key")
+    checked("card-signature", "A card another identity signed", [c.entry(None, ana, ana.line, ana.card(seed=ben.identity[0]))], "bad_signature")
+    checked("card-not-one", "A line statement in the card's place", [c.entry(None, ana, ana.line, ana.line[0])], "wrong_type")
+
+    # A lock-out: a statement that rotates, and a card of the new count.
+    turned = ana.follow(ana.line, "rotate")
+    locks_out = c.entry(brings, ana, turned[1:], ana.card(1, 1), 4, number=(1, 1))
+    checked("rotated", "After a lock-out, the statement that says so and the first card of the new identity", [locks_out], **{"from": opened})
+    after_lock_out = c.read(locks_out, **{"from": opened})
+    checked("rotated-first", "A person whose line has rotated in their first entry", [c.entry(None, ana, turned, ana.card(1, 1), number=(1, 1))])
+    held_back = c.entry(brings, ana, turned[1:], ana.card(0, 9), 4, number=(0, 9))
+    checked("rotated-old-card", "The same statement with a card of the identity it replaced, as a device that was locked out can sign one", [held_back], "stale_card",
+            **{"from": opened})
+    checked("rotated-old-card-later", "Such a card once the new one is in", [c.entry(locks_out, ana, [], ana.card(0, 9), 4, number=(0, 9))], "stale_card",
+            **{"from": after_lock_out})
+    checked("rotated-unsaid", "A card of the new count with no statement of it", [c.entry(brings, ana, [], ana.card(1, 1), 4, number=(1, 1))], "stale_card",
+            **{"from": opened})
+
+    # A line longer than one entry.
+    parts = [long[:2], long[2:4], long[4:]]
+    first = c.entry(None, ana, parts[0])
+    second = c.entry(first, ana, parts[1])
+    third = c.entry(second, ana, parts[2], ana.card(), other=ids["ben"])
+    checked("run", "A line over three entries", [first, second, third], first=firsts(ana=ids["ana"]))
+    checked("run-no-end", "The same without its last", [first, second], "entry_broken", "a run with no end")
+    checked("run-hole", "With one left out", [first, third], "entry_broken")
+    checked("run-swapped", "With two swapped", [second, first, third], "entry_broken")
+    changed = encode({"body": encode({**parse(body_bytes(second))[0], "at": TALK_T + 1}), "sig": parse(second)[0]["sig"]})
+    checked("run-changed", "With one changed: the next doesn't name it", [first, changed, third], "entry_broken")
+    resigned = {**parse(body_bytes(third))[0], "prev": signed_id(changed)}
+    checked("run-changed-followed", "With one changed and the last signed again after it", [first, changed, ana.signs(resigned)], "bad_signature")
+    broken_in = c.entry(c.entry(opens, ben, ben.line, by=ana), ana, [], newer, 0, number=(0, 2))
+    checked("run-other-person", "An entry about the other person inside a run", [opens, c.entry(opens, ben, ben.line, by=ana), broken_in], "entry_broken", "inside a run")
+    checked("run-starts-over", "A number 0 inside a run", [first, c.entry(first, ana, ana.line, ana.card())], "entry_broken")
+    endless = [c.entry(None, ana, ana.line)]
+    while len(endless) < RUN_MOST:
+        endless.append(c.entry(endless[-1], ana, []))
+    checked("run-193", "A run of 193 entries", [*endless, c.entry(endless[-1], ana, [], ana.card())], "entry_broken", "more than 192")
+
+    chat_line_cases(cases, c, checked, opens, brings, opened)
+
+    def good(case_id: str, description: str, log: dict[str, Value], seq: int, cut: int, error: str | None = None, who: Friend = ana, number: tuple[int, int] = (0, 1),
+             **changes: Value) -> None:
+        said = {"log": log, **who.holder(*number), "seq": seq, "run": c.after(seq)["run"], "after": c.hashes(seq + 1, cut), **changes}
+        cases.add(f"card-good-{case_id}", f"{description} (rule 381)", "card_good", said, error)
+
+    good("newest", "A message under its sender's newest card", after_replaced, 6, 6, number=(0, 2))
+    good("not-here", "One under a card that isn't in the log", after_replaced, 6, 6, "unknown_key", number=(0, 3))
+    good("nobody", "One of someone with no entry", after_replaced, 1, 1, "unknown_key", who=c.cy)
+    for case_id, description, log, end in (("own", "an own entry's cut", after_replaced, 3), ("brought", "a brought entry's cut", after_brought, 5)):
+        good(f"{case_id}-before", f"One under the card before, up to {description}", log, 1, end)
+        good(f"{case_id}-at", f"The last one, at {description}", log, end, end)
+        good(f"{case_id}-past", f"One past {description}", log, end + 1, end + 1, "card_void")
+    good("short", "Hashes that end before the cut", after_replaced, 1, 2, "card_void")
+    good("long", "And after it", after_replaced, 1, 4, "card_void")
+    # A removed message keeps its hash, so a removal between the message and the cut changes nothing.
+    good("removed-between", "A message before a removed one, both before the cut: the hash of the removed one is there still", after_replaced, 2, 3)
+    slipped = fill("chat/slipped", 32)
+    run = chat_run({"chat": c.name, "before": c.after(1)["run"], "seq": 2, "hash": slipped})["run"]
+    good("slipped-in", "An old key's message put in the place of one before the cut, after the entry was made", after_replaced, 2, 3, "card_void", run=run)
+    good("run-other", "The same as a reader of the hashes sees it: one before it no longer leads to the cut", after_replaced, 1, 3, "card_void",
+         after=[slipped, *c.hashes(3, 3)])
+
+    body, bringing = parse(body_bytes(opens))[0], parse(body_bytes(brings))[0]
+
+    def decoded(case_id: str, description: str, data: dict[str, Value] | bytes, error: str | None = None, reason: str = "") -> None:
+        decode(cases, f"decode-card-entry-{case_id}", f"{description} (rule 381)", "chat-card", data if isinstance(data, bytes) else signed(data), error, reason)
+
+    decoded("own", "A person's own entry", opens)
+    decoded("brought", "One they bring", brings)
+    decoded("more", "One whose line goes on", first)
+    decoded("more-false", "A more of false", {**body, "more": False}, "invalid_object", "more is true")
+    decoded("more-card", "A card beside more", {**body, "more": True}, "invalid_object", "a card and a cut, or more")
+    decoded("more-other", "The other person's first id beside more", {**without(body, "card", "cut"), "more": True}, "invalid_object", "an own entry's card")
+    decoded("no-card", "Neither a card nor more", without(body, "card"), "invalid_object", "a card and a cut, or more")
+    decoded("no-cut", "A card with no cut", without(body, "cut"), "invalid_object", "a card and a cut, or more")
+    decoded("own-by", "An own entry that says who brought it", {**body, "by": ben.holder()}, "invalid_object", "by comes with brought")
+    decoded("brought-no-by", "One brought by nobody", without(bringing, "by"), "invalid_object", "by comes with brought")
+    decoded("brought-other", "One brought that says a first id", {**bringing, "other": ids["ana"]}, "invalid_object", "an own entry's card")
+    decoded("brought-self", "One brought by the person it is about", {**bringing, "by": ben.holder()}, "invalid_object", "by the other person")
+    decoded("step", "A step of another name", {**body, "step": "first"}, "invalid_object", "own or brought")
+    decoded("first-with-prev", "A first entry that names one before it", {**body, "prev": signed_id(brings)}, "invalid_object", "zero bytes")
+    decoded("cut-none", "A cut after no message, with a running hash", {**body, "cut": {"seq": 0, "run": c.after(1)["run"]}}, "invalid_object", "zero bytes")
+    decoded("line-text", "A statement that isn't bytes", {**body, "line": ["first"]}, "invalid_object", "an array of statements")
+    limit_cases(cases, "chat-card")
+
+
+def chat_alert_cases(cases: Cases, c: Chat) -> None:
+    ana, ben, cy = c.ana, c.ben, c.cy
+    drawn = fill("chat/alert/random", 160 * 4)
+
+    def making(words: str = "See you at 7?", to: Friend = ben, **changes: Value) -> dict[str, Value]:
+        return {"chat": c.name, "id": fill("chat/message/1", 16), "words": words, "card": ana.card(), "to": to.card(), "at": TALK_T, "talk": ana.talk, "random": drawn,
+                **changes}
+
+    def made(*args: Value, **changes: Value) -> bytes:
+        return make_alert(making(*args, **changes))["alert"]
+
+    knows = [{**ana.holder(), "identity": ed25519_public(ana.identity[0])}]
+
+    def opened(case_id: str, description: str, alert: bytes, error: str | None = None, reason: str = "", reader: Friend = ben, **changes: Value) -> None:
+        asked = {"alert": alert, **reader.holder(), "secret": reader.alert, "people": knows, "now": TALK_T, **changes}
+        cases.add(f"open-alert-{case_id}", f"{description} (rule 382)", "open_alert", asked, error, reason)
+
+    def words_of(alert: bytes) -> str:
+        return open_alert({"alert": alert, **ben.holder(), "secret": ben.alert, "people": knows, "now": TALK_T})["words"]
+
+    long, wide = "a" * 4000, "\U0001F33F" * 4000
+    # Today's cards leave room for the longest words. One with extensions may not, or may leave a length no pad fills.
+    noted = [ana.card(ext={"note": bytes(size)}) for size in range(440, 700)]
+    stepped = next(card for card in noted if alert_of(making(card=card), "a" * 240, Drawn(drawn)) is None)
+    full = next(card for card in noted if alert_of(making(card=card), wide[:173], Drawn(drawn)) is None and alert_of(making(card=card), wide[:172], Drawn(drawn)))
+    for case_id, description, words, card, kept in (
+        ("good", "An alert for a short message", "See you at 7?", ana.card(), 13),
+        ("long", "One for a message of 4000 code points, of which it has the first 240", long, ana.card(), 240),
+        ("wide", "One for 4000 code points of 4 bytes each: as many as 700 bytes hold", wide, ana.card(), 175),
+        ("cut-inside", "One whose 700th byte is inside a code point, which it leaves out whole", "a" + wide, ana.card(), 175),
+        ("stepped-over", "One whose length no pad can bring to 2304 bytes: a code point fewer", long, stepped, 239),
+        ("full", "One whose card leaves less room: the words are cut shorter", wide, full, 172),
+    ):
+        cases.add(f"make-alert-{case_id}", f"{description} (rule 382)", "make_alert", making(words, card=card))
+        require(len(words_of(made(words, card=card))) == kept, f"{case_id}: an alert keeps {kept} code points")
+        opened(case_id, description, made(words, card=card))
+    cases.add("make-alert-no-room", "One whose card leaves room for no words at all (rule 382)", "make_alert",
+              making("K", card=ana.card(ext={"note": bytes(1400)})), "too_large")
+    opened("blank", "One whose first 240 code points are blank: the message's words go on after them", made(" " * 240 + "x"))
+
+    other = c.other
+    opened("other-person", "One made for someone else, whose part the reader can't open", made(to=cy, chat=other), "wrong_recipient")
+    whole = parse(made())[0]
+    payload, _ = open_envelope(talk_derived("alert", ben.alert, ben.holder()), KEM_X25519, ALERT_PART, False, whole["part"])
+    inside = parse(payload)[0]
+
+    def sealed(contents: dict[str, Value] | bytes, to: Friend = ben, ctx: dict[str, Value] = ALERT_PART) -> bytes:
+        data = contents if isinstance(contents, bytes) else encode(contents)
+        return seal(KEM_X25519, card_said(to.card())["apk"], ctx, data, fill("chat/alert/file-key", 32), fill("chat/alert/ikm-e", 32), None)
+
+    def parted(contents: dict[str, Value] | bytes, body: bytes | None = None, **more: Value) -> bytes:
+        return alert_whole(sealed(contents, **more), whole["body"] if body is None else body)
+
+    def stated(sender: Friend = ana, **changes: Value) -> dict[str, Value]:
+        said = {**parse(body_bytes(inside["s"]))[0], **changes}
+        return {"k": inside["k"], "s": sender.signs(said, said["card"]["rotations"], said["card"]["n"])}
+
+    opened("passed-on", "One its receiver seals again for a third person: the statement names whom it was made for", parted(inside, to=cy), "wrong_account", reader=cy)
+    opened("unknown-sender", "One from someone who isn't among the people given", made(), "unknown_key", people=[])
+
+    def bodied(contents: dict[str, Value], secret: bytes = inside["k"], signs: Friend = ana, authenticated: bool = True, **changes: Value) -> bytes:
+        """An alert whose body is any map at all, named by a statement signed for it."""
+        _, pk, _, auth_key = recipient(KEM_X25519, secret)
+        body = seal(KEM_X25519, pk, ALERT_BODY, encode(contents), fill("chat/alert/body-key", 32), fill("chat/alert/body-ikm", 32), auth_key if authenticated else None)
+        return parted(stated(signs, body=hashlib.sha256(body).digest(), **changes), body)
+
+    says = {"words": "See you at 7?", "card": ana.card()}
+    opened("other-body", "The body of another alert", alert_whole(whole["part"], parse(made("Lunch?", random=fill("chat/alert/other", 160)))[0]["body"]), "wrong_context")
+    opened("body-secret", "A body sealed to another secret than the part's", bodied(says, secret=fill("chat/alert/k", 32)), "wrong_recipient")
+    opened("body-unauthenticated", "A body anyone who saw its key id could have sealed", bodied(says, authenticated=False), "not_authenticated")
+    opened("card-other-person", "A body with someone else's card", bodied({**says, "card": cy.card()}), "wrong_account")
+    opened("card-made-up", "A card the sender's identity didn't sign", bodied({**says, "card": ana.card(seed=cy.identity[0])}), "bad_signature")
+    opened("card-older", "A card older than the number kept", made(), "stale_card", people=[{**knows[0], "n": 2}])
+    opened("card-older-rotations", "A card of a lower count of rotations, with a higher number", made(card=ana.card(0, 9)), "stale_card", people=[{**knows[0], "rotations": 1}])
+    newer = made(card=ana.card(0, 2))
+    opened("card-newer", "A newer card under the same identity", newer)
+    opened("card-other-number", "A statement that names another card than the body's", bodied(says, card={"rotations": 0, "n": 2}), "unknown_key")
+    opened("signed-by-other", "A statement someone else signed", bodied(says, signs=cy), "bad_signature")
+    opened("other-chat", "A chat that isn't the two people's", made(chat=other), "wrong_chat")
+    opened("group", "A group's chat, which this version has none of", made(chat="g." + "A" * 22), "wrong_chat")
+    for case_id, description, now, error in (
+        ("early", "75 minutes before it was written, by the phone's clock", TALK_T - ALERT_WINDOW, None),
+        ("too-early", "And a millisecond more", TALK_T - ALERT_WINDOW - 1, "stale_item"),
+        ("late", "75 minutes after", TALK_T + ALERT_WINDOW, None),
+        ("too-late", "And a millisecond more", TALK_T + ALERT_WINDOW + 1, "stale_item"),
+    ):
+        opened(case_id, description, made(), error, now=now)
+
+    # The forms.
+    opened("short", "An alert of 2303 bytes", encode({**whole, "pad": whole["pad"][1:]}), "invalid_object", "2304 bytes")
+    opened("pad-not-zero", "A pad that says something", encode({**whole, "pad": b"\x01" + whole["pad"][1:]}), "invalid_object", "2304 bytes")
+    opened("version", "A version this one doesn't know", encode({**whole, "v": 2}), "invalid_object", "v is 1")
+    opened("extra", "A member more", encode({**whole, "from": "Ana"}), "invalid_object", "an alert")
+    opened("not-one", "Bytes that are no alert", b"\x00", "invalid_object", "an alert")
+    opened("part-context", "A part sealed for something else", parted(inside, ctx=ALERT_BODY), "wrong_context")
+    opened("part-extra", "A part with a member more", parted({**inside, "n": 1}), "invalid_object", "an alert's part")
+    opened("part-secret", "A part whose secret is 31 bytes", parted({**inside, "k": inside["k"][1:]}), "invalid_object", "a secret of 32 bytes")
+    opened("part-other", "A message in the statement's place", parted({**inside, "s": ana.signs({"v": 1, "type": "chat-message", **c.says()})}), "wrong_type")
+    opened("body-extra", "A body with a name in it, which the phone never reads from one", bodied({**says, "name": "Ana"}), "invalid_object", "an alert's body")
+    opened("body-words-241", "Words of 241 code points", bodied({**says, "words": "a" * 241}), "invalid_object", "words and a card")
+    opened("body-words-704", "Words of 176 code points and 704 bytes", bodied({**says, "words": "\U0001F33F" * 176}), "invalid_object", "words and a card")
+    opened("body-words-override", "Words that turn the direction of what follows", bodied({**says, "words": "pay \u202eevE"}), "invalid_object", "words and a card")
+
+    said = parse(body_bytes(inside["s"]))[0]
+
+    def decoded(case_id: str, description: str, data: dict[str, Value] | bytes, error: str | None = None, reason: str = "") -> None:
+        decode(cases, f"decode-alert-{case_id}", f"{description} (rule 382)", "chat-alert", data if isinstance(data, bytes) else signed(data), error, reason)
+
+    decoded("valid", "An alert statement", inside["s"])
+    decoded("words", "One with the words in it", {**said, "words": "See you at 7?"}, "invalid_object", "an alert statement")
+    decoded("no-to", "One that names no receiver", without(said, "to"), "invalid_object", "an alert statement")
+    decoded("body-16", "A body's hash of 16 bytes", {**said, "body": bytes(16)}, "invalid_object", "body are 32 bytes")
+    limit_cases(cases, "chat-alert")
+
+
+def talk_kept_cases(cases: Cases, w: World, t: Talker) -> None:
+    """A device's kept record while the talk keys its rotation left wait to be stored."""
+    secrets = {"account": t.account, "rotations": 1, "n": 1, "talk": fill("talk/kept/talk", 32), "alert": fill("talk/kept/alert", 32), "ark": t.arks[1], "at": TALK_T}
+    card = make_talk_card(secrets)["card"]
+    waiting = {"item": TALK_ITEM, "talk": secrets["talk"], "alert": secrets["alert"], "card": card}
+
+    def add(case_id: str, description: str, talk: Value, error: str | None = None, reason: str = "", instance: bytes | None = None, **more: Value) -> None:
+        cases.add(f"open-kept-device-talk{case_id}", f"{description} (rule 367)", "open_kept_device",
+                  {"record": kept_record(w, talk=talk, **more), "server": instance}, error, reason)
+
+    linux = [{"role": role, "pk": es256_public(es256_scalar(f"server/kept/soft/{role}"))} for role in ("background", "passcode")]
+    bound = {"server": SERVER_ID, "account": t.account, "proven": True}
+    add("", "A record with the talk keys a rotation left to store, on an instance with no server", waiting)
+    add("-full", "One with every other member a record may have", waiting, instance=SERVER_ID, keys=linux, soft=True, **bound)
+    add("-extra", "A member more beside it", waiting, "invalid_object", "a kept record's members", extra=1)
+    add("-not-map", "Talk keys that are no map", card, "invalid_object", "the members of the talk keys that wait")
+    for name in waiting:
+        add(f"-no-{name}", f"One with no {name}", without(waiting, name), "invalid_object", "the members of the talk keys that wait")
+    add("-member", "One with a member more", {**waiting, "n": 1}, "invalid_object", "the members of the talk keys that wait")
+    add("-item-short", "An item that isn't a record's id", {**waiting, "item": TALK_ITEM[:-1]}, "invalid_object", "item is 22 characters")
+    add("-talk-short", "A talk secret of 31 bytes", {**waiting, "talk": secrets["talk"][:31]}, "invalid_object", "two secrets of 32 bytes")
+    add("-card-not-one", "Bytes that are no card", {**waiting, "card": b"\x00"}, "invalid_object", "the talk keys' card")
+    add("-other-talk", "Another talk secret than the card's", {**waiting, "talk": secrets["alert"]}, "invalid_object", "secrets that don't give the card's keys")
+    add("-other-alert", "Another alert secret than the card's", {**waiting, "alert": secrets["talk"]}, "invalid_object", "secrets that don't give the card's keys")
+
+
 def talk_cases(cases: Cases) -> None:
     w = World()
     r = Rotating(w)
@@ -23988,6 +25575,14 @@ def talk_cases(cases: Cases) -> None:
     talk_box_cases(cases, t)
     talk_decode_cases(cases, t)
     talk_card_cases(cases, t)
+    c = Chat()
+    chat_name_cases(cases, c)
+    chat_key_set_cases(cases, c)
+    chat_message_cases(cases, c)
+    chat_removal_cases(cases, c)
+    chat_log_cases(cases, c)
+    chat_alert_cases(cases, c)
+    talk_kept_cases(cases, w, t)
 
 
 def build_talk() -> dict[str, Value]:

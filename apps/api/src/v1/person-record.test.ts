@@ -825,7 +825,7 @@ describe("get_people_self (rule 207)", () => {
     const ana = await owner(backend, "dev-a");
     const ben = await owner(backend, "dev-b");
     const dee = await owner(backend, "dev-d");
-    expect(answered(await self(backend, dee))).toEqual([200, { blocks: [], restricted: false, terms_ok: false }]);
+    expect(answered(await self(backend, dee))).toEqual([200, { blocks: [], restricted: false, terms_ok: false, contacts: [] }]);
     const blocked = [new Uint8Array(32).fill(9), new Uint8Array(32).fill(2), new Uint8Array(32).fill(5)];
     for (const account of blocked) {
       expect((await write(ana, "PUT", `/v1/blocks/${b64(account)}`)).status).toBe(200);
@@ -843,10 +843,13 @@ describe("get_people_self (rule 207)", () => {
         terms_ok: true,
         card: b64(card(ana)),
         test_peers: [b, c].sort((x, y) => Buffer.compare(x, y)).map(b64),
+        contacts: [],
+        first: b64(fakeStatementId(first(ana))),
+        tip: { n: 0, id: b64(fakeStatementId(first(ana))) },
       },
     ]);
     expect(responseSchemas.get_people_self.safeParse(answer.json).success).toBe(true);
-    expect((await self(backend, ben)).json).toEqual({ blocks: [], restricted: false, terms_ok: false, test_peers: [b64(a)] });
+    expect((await self(backend, ben)).json).toEqual({ blocks: [], restricted: false, terms_ok: false, test_peers: [b64(a)], contacts: [] });
   });
 
   it("says terms_ok false for a record below the multiplayer version, and where the deployment names none", async () => {

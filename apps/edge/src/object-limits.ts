@@ -63,3 +63,6 @@ export const STORAGE_SYNC_MS = 10_000;
 
 /** The longest a call to a phone call's own object is waited for. */
 export const PHONE_CALL_MS = 20_000;
+
+/** The longest a call between a person's own object and a chat's is waited for, either way. */
+export const CHAT_MS = 10_000;

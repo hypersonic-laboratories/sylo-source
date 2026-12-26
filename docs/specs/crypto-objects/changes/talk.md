@@ -3,9 +3,9 @@
 - **PR:** (this PR)
 - **Rules:** new rules 371 (the epoch name `talk-box`), 372 (the talk secrets), 373 (the talk record), 374 (which record a device uses), 375 (the talk
   card), 376 (checking one), 377 (a chat's name and running hash), 378 (the key set), 379 (the message), 380 (the removal), 381 (the card entry), 382
-  (the alert) and 383 (talk and a rotation), claimed in #498. Rules 10, 17, 25, 28, 32, 35, 49, 62, 64, 121, 122, 253, 290, 340 and 357 amended in
-  place, and the Operations, Errors, Extension points, Security considerations and Vectors sections. Five new codes: `card_conflict`, `held_broken`,
-  `wrong_chat`, `entry_broken`, `card_void`. Text only
+  (the alert) and 383 (talk and a rotation), claimed in #498. Rules 10, 17, 25, 28, 32, 35, 49, 62, 64, 121, 122, 253, 290, 340, 357 and 367 amended
+  in place, and the Operations, Errors, Extension points, Security considerations and Vectors sections. Five new codes: `card_conflict`,
+  `held_broken`, `wrong_chat`, `entry_broken`, `card_void`. Text only
 - **Deep-gated:** yes
 
 Two people write to each other from their own devices (the chats spec). Their devices need a key that other people can seal to and check, that a new
@@ -28,7 +28,8 @@ epoch and a link, whatever the name is (rules 64 and 340). The test `a_rotation_
 record whose public keys the identity key it has now has signed in the newest card. A card of a replaced identity only vouches for what is old.
 
 **Numbers compare the count of lock-outs first,** then the card's own number, everywhere: at the backend, in a contact's hold, in a chat's log and in
-what a phone keeps for its lock screen.
+what a phone keeps for its lock screen. That count is only the card's own word, and an old key can sign any. So a card counts as someone's newest only
+when the count is the one their chain or line has reached.
 
 **A lock-out never waits for any of this.** A talk record that is missing or doesn't open stops no step of it.
 
@@ -68,17 +69,68 @@ the core refuse it in what a rotation is told to drop.
   take-in and never dropped; the kind `talk` among the vault's; `derive_talk_keys`, `seal_talk`, `open_talk`, `make_talk_card`,
   `verify_own_talk_card`, `verify_talk_card`; the places above. Its `make_talk` and `open_talk` give public keys and keep nothing.
   A held card that fails is `held_broken` (rule 376), before anything calls the check.
-- **PR 3, the core's chat objects:** the operations of rules 377 to 382, and the talk handle (rule 374), which `make_talk` and `open_talk` then give.
-  Also what rule 383 needs of a rotation: the secrets and the card made with the new root key and kept with it, and the record made from them once the
-  head is stored. It raises the core's version (`CORE_VERSION`) from 4 to 5: builds at 4 exist that have no `make_talk`, so 4 tells nothing about
-  chats.
+- **PR 3, the core's chat objects:** the operations of rules 377 to 382, `check_key_set` among them, and the talk handle (rule 374), which `make_talk`
+  and `open_talk` then give. Also what rule 383 needs of a rotation: the secrets and the card made with the new root key and kept with it, and the
+  record made from them once the head is stored. It raises the core's version (`CORE_VERSION`) from 4 to 5: builds at 4 exist that have no
+  `make_talk`, so 4 tells nothing about chats.
+- **PR 4, the backend, or a PR after it:** `get_people_self` also answers `tip`, the line's newest statement (the backend API spec, rule 239), in the
+  same snapshot as `first`. The talk card stays when a line starts over: the device sends the next one.
+- **PR 5, the chat's object:** it checks what is signed with the module's calls that take no secret, before it stores anything. Entries
+  (`verify_card_entries`): it keeps what the last check gave and goes on from it, takes a run whole, and holds each entry's account to its own two,
+  which the core can't tell from entries about one account alone. It gives the first id and the newest statement of the account the entry is about,
+  and of no one else: with a first id for the other person that has changed since, the core refuses every entry (`contact_mismatch`), this person's
+  too. Another statement at that number is `contact_mismatch` and a line that ends before it `stale_line`: both are the chats spec's `wrong_line`. The
+  object itself holds the card's count, and the last statement its entries carried, to what it was told: a false one past that number passes the core.
+  Told of none, it takes no entry. It asks the own object once, runs both checks again, and only then refuses (the chats spec, rule 13). What it keeps
+  of the line changes by rule 15 there: the counts and numbers only go up, and another first id comes only by an answer it asked for. The cut is the
+  object's own to hold: to its messages (`wrong_cut`), and an `own` one to the account's newest message under an earlier card that isn't removed, by
+  the card number it keeps for each (`behind`). The core never compares the cuts of two cards. Key sets (`check_key_set`): whether one is due, and
+  whether its cards and its entry are in the log and the newest there, is the object's own to check. Removals (`verify_removal`): under the sender's
+  newest card in the log. It can't check a message's signature, which is sealed, nor find a wrong secret in a set: the person who finds one says so
+  (the chats spec, rule 11).
+- **PR 6, the person's own object:** it tells a chat the count of lock-outs of the chain it pinned, and the first id and the newest statement of the
+  account's line as the backend answers them, never from a card or an entry. At each rotation head it pins it tells every chat the count at once, asks
+  the backend again, and tells the statement when it has it. A line started over changes the first id with no rotation, so when a chat asks again, an
+  answer more than 10000 ms old is not enough. It passes an alert on whole, 2304 bytes, and has nothing that opens one.
 - **PR 7, the app:** the first epoch, which looks first whether the name is listed, since `headAddingEpochs` adds one even then; the record and the
   card; two devices at once; an epoch that isn't the person's, shown as a reason to lock out, once its own clock, an unknown KEM and a root key that
   no longer gives the chain's current identity are ruled out (rule 371); a contact's card kept only once the pin stands at its count of rotations, and
   a held card that has gone bad (rule 376); rule 383, stopped at every step. Before any of it, and before it shows a chat, it checks that this
   device's own core is native and reports version 5 or above. Below that it adds no epoch, makes no record and no card, locks a device out as a build
   before this change does (rule 383), and says to update. It doesn't ask what the other devices report (rule 371).
-- **PR 10, alerts:** the alert secret sealed for the phone's notification code (rule 374).
+- **PR 7 and a lock-out:** the app begins the rotation with word that the account has a talk card, and seals the device the rotation gives, which
+  holds the next talk keys, before it posts the head. Once the head is stored, at every start and every retry, it asks `rotated_talk`, stores the
+  record, sends the card, says `talk_stored` and seals the device again. The record is sealed anew each time under one id, so a version 1 the backend
+  has already is this record. `no_current_epoch`: it adds the first epoch of `talk-box`, then goes on. `card_taken`: another device came first, so it
+  deletes its own record, says `talk_stored` and uses the one taken (rule 374). When none wait and there is no card under the new identity, it makes
+  one with `make_talk`. An older build can't reopen the device while keys wait (rule 367).
+- **PR 7 and a line started over** (rule 357): the device that starts it over first makes the next talk card, with the next `n`, though the identity
+  is the same. Then it publishes the first statement and puts the new line with that card in every chat. The log takes the new line only with a newer
+  card (rule 381), so without one the chat stays stuck. A device that finds the new line missing in a chat, and the newest card there already, makes
+  the next card first (the chats spec, rule 18). Once the two linked again, the other person's device puts the entry in if it isn't there, and its own
+  person's entry with the new `other`.
+- **PR 7 and whose line it is** (the chats spec, rules 21 to 23): for its own person the app gives the check its own line's first id and newest
+  statement, and the first id and the newest statement of an earlier line, as far as `verify_own_line` passes it on its chain cut after one of its
+  heads. For the other person it gives the pin's first id, number and statement, and those of the pins it held before, which it has to keep from now
+  on, each good no further than its statement. They go in oldest first, the line of today last. It keeps the statements it walks when a pin moves, and
+  gives them at every check until the log reaches the pin. When a pin or its own line moves, it checks each log it kept again, with no entries, and
+  asks `card_good` again for the messages. `card_good` always gets every line; the check gets a new one only once the log has it. A log past its pin
+  makes it ask for the record before it seals. A check that refuses names no place, so the app gives fewer entries until one passes. A beginning it
+  can't bear out hides its messages and stops nothing; an entry of a new line that isn't in yet is waited for, and brought. The words for both are in
+  rule 23 there. With no pin it takes the check's `other` only when its own person's newest card in the log has the count of rotations its own chain
+  has: the core drops `other` only when the reader's count is the higher one, so the app compares the two itself (rule 21 there). It seals to a card
+  from the log only on a line with `held`, at a statement no higher than that (rule 20 there). `card_good` takes the hashes up to the furthest cut of
+  the cards after the message's.
+- **PR 7 and a cut** (the chats spec, rules 18 and 21): the app keeps a chain of running hashes it worked out itself, and names only those in a cut,
+  `own` or `brought`, never one from an entry or an answer. Reading back, it ends at an earlier entry's cut only when that names its own chain's
+  running hash. With a `brought` entry of the same card in, it gives `card_good` the log as checked before that entry, since the core drops that
+  entry's cut once the `own` one is in. After `log_moved` and `behind` it reads on and works the cut out again; when `behind` meets the same cut
+  twice, it names the place it began to read at. It asks `card_good` about the newest message under each card, and again whenever an entry with a card
+  comes in. It doesn't ask while the furthest later cut is past the newest message it has: the core answers `card_void` for hashes that don't reach
+  that cut, which here only means that they aren't in yet.
+- **PR 10, alerts:** the way out of the core for the alert secret, which has none yet: sealed to a key the phone's notification code alone holds (rule
+  374). And `open_alert` for that code, which so far has its vectors and no call. The app stores for it each contact's identity and the number of
+  their newest card, as it checked them itself. The notification code never writes a number it read in an alert (rule 382).
 - **Production doesn't turn lock-out on before the build that carries PR 7.** Until then a lock-out there leaves the person's chats waiting with no
   device that can end it. The release list of the lock-out switch gets this line with PR 7.
 

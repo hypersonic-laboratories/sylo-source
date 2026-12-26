@@ -1,9 +1,10 @@
-// The person record (docs/specs/backend-api/v1.md, rules 203 to 207 and 209; docs/specs/people/v1.md, rules 32 to 38): an account's line and
-// its newest peer card, each checked by the crypto core against the stored chain before it is stored, and served, with no bundle head, to an
-// account related to it. The backend holds no key: a card and a line statement are public objects, and no contact relies on these checks
-// (crypto objects rules 347 and 358). Every key rule here is the same in lab and in the default mode: lab lifts nothing of it. From 1.76
-// two accounts are related by a contact row either way, on every deployment: no code here reads the deployment's name (rule 204).
-import { cardReplacements, MAX_BLOCKS, PERSON_LIMITS } from "@sylo/protocol/api/routes";
+// The person record (docs/specs/backend-api/v1.md, rules 203 to 207, 209, 237 and 239; docs/specs/people/v1.md, rules 32 to 38): an account's
+// line, its newest peer card and its newest talk card (talk-cards.ts stores those), each checked by the crypto core against the stored chain
+// before it is stored, and served, with no bundle head, to an account related to it. The backend holds no key: a card and a line statement
+// are public objects, and no contact relies on these checks (crypto objects rules 347, 358 and 376). Every key rule here is the same in lab
+// and in the default mode: lab lifts nothing of it. From 1.76 two accounts are related by a contact row either way, on every deployment: no
+// code here reads the deployment's name (rule 204).
+import { CONTACT_LIMITS, cardReplacements, MAX_BLOCKS, PERSON_LIMITS } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
@@ -35,7 +36,9 @@ export const LINE_MAX_BYTES = 1_048_576;
 export const LINE_FULL = "line_full";
 
 const statementRow = z.strictObject({ n: z.int(), id: z.instanceof(Uint8Array), statement: z.instanceof(Uint8Array) });
+const endsRow = z.strictObject({ first: z.instanceof(Uint8Array), n: z.int(), id: z.instanceof(Uint8Array) });
 const cardRow = z.strictObject({ seq: z.int(), epoch: z.int(), card: z.instanceof(Uint8Array), stored: z.int() });
+const talkRow = z.strictObject({ card: z.instanceof(Uint8Array), stored: z.int() });
 const historyRow = z.strictObject({
   seq: z.int(),
   epoch: z.int(),
@@ -47,11 +50,12 @@ const historyRow = z.strictObject({
   by: z.enum(cardReplacements).nullable(),
 });
 
-function dayStart(now: number): number {
+/** When the UTC day of `now` began: what the counts of a day are from. */
+export function dayStart(now: number): number {
   return now - (now % DAY_MS);
 }
 
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return Buffer.from(a).equals(Buffer.from(b));
 }
 
@@ -171,9 +175,10 @@ export function storeHeadLine(client: Queryable, userId: string, taken: Taken, n
   return appendStatement(client, userId, taken, now);
 }
 
-/** Rule 206: a rotation head, first stored, marks the account's newest card replaced by `rotation`, in the head's transaction. */
+/** Rules 206 and 236: a rotation head, first stored, marks the account's newest card and its newest talk card replaced, in the head's transaction. */
 export async function markRotated(client: Queryable, userId: string, now: number): Promise<void> {
   await client.query("UPDATE api.peer_cards SET replaced = $2, by = 'rotation' WHERE user_id = $1 AND replaced IS NULL", [userId, now]);
+  await client.query("UPDATE api.talk_cards SET replaced = $2 WHERE user_id = $1 AND replaced IS NULL", [userId, now]);
 }
 
 const keyRow = z.strictObject({ spk: z.instanceof(Uint8Array).nullable(), card: z.instanceof(Uint8Array).nullable() });
@@ -463,12 +468,12 @@ async function linked(db: Queryable, pair: { readonly asking: Uint8Array; readon
 }
 
 /**
- * `get_person` (rule 204): the line and newest card of `account`, and no bundle head, for an account related to it: the account itself, an
- * account either of whose contact rows names the other, or the other account of a test pair (which only a deployment that isn't
- * `production` holds: the config refuses any other). Every case of step 2 costs the
- * same reads and answers the same. A block between the two and a restriction of either are never read. Who holds the account, whether it
- * was deleted, its line and its card are read in one snapshot: a line started over or a rotation stored meanwhile shows whole or not at
- * all, and an account purged meanwhile is either still served whole or `person_gone`, never a record with no one behind it.
+ * `get_person` (rules 204 and 237): the line, newest card and newest talk card of `account`, and no bundle head, for an account related to it:
+ * the account itself, an account either of whose contact rows names the other, or the other account of a test pair (which only a deployment
+ * that isn't `production` holds: the config refuses any other). Every case of step 2 costs the same reads and answers the same. A block
+ * between the two and a restriction of either are never read. Who holds the account, whether it was deleted, its line and its cards are read
+ * in one snapshot: a line started over or a rotation stored meanwhile shows whole or not at all, and an account purged meanwhile is either
+ * still served whole or `person_gone`, never a record with no one behind it.
  */
 export function getPerson(deps: PersonDeps): RouteHandler {
   const reads = new HourCounts();
@@ -497,9 +502,20 @@ export function getPerson(deps: PersonDeps): RouteHandler {
         return refusal("person_gone");
       }
       const { id: userId } = z.strictObject({ id: z.string() }).parse(held.rows[0]);
-      return ok({ account: encodeBase64url(account), ...(await personRecordOf(client, userId, from)) });
+      return ok({ account: encodeBase64url(account), ...(await personRecordOf(client, userId, from)), ...(await talkOf(client, userId)) });
     });
   };
+}
+
+// The account's newest talk card and when it was stored (rule 237), or neither: a rotation marked the replaced identity's in its own
+// transaction. Apart from the record below, which a look at an invite answers too, and which never holds one (rule 229).
+async function talkOf(client: Queryable, userId: string): Promise<Record<string, unknown>> {
+  const { rows } = await client.query("SELECT card, stored FROM api.talk_cards WHERE user_id = $1 AND replaced IS NULL", [userId]);
+  if (rows.length === 0) {
+    return {};
+  }
+  const { card, stored } = talkRow.parse(rows[0]);
+  return { talk: encodeBase64url(card), talk_at: stored };
 }
 
 // The account's record from statement `from` on (rule 204), read in the caller's snapshot. From 0 the line begins with statement 0, which
@@ -512,8 +528,7 @@ export async function personRecordOf(client: Queryable, userId: string, from: nu
   ]);
   const statements = after.rows.map((row: unknown) => encodeBase64url(statementRow.parse(row).statement));
   const first = from === 0 ? statements[0] : await firstOf(client, userId);
-  const card = await client.query("SELECT seq, epoch, card, stored FROM api.peer_cards WHERE user_id = $1 AND replaced IS NULL", [userId]);
-  const newest = card.rows.length === 0 ? undefined : cardRow.parse(card.rows[0]);
+  const newest = await newestCard(client, userId);
   const line =
     first === undefined ? {} : { first, line: statements.slice(0, PERSON_LIMITS.page), ...(statements.length > PERSON_LIMITS.page ? { more: true } : {}) };
   return { ...line, ...(newest === undefined ? {} : { card: encodeBase64url(newest.card), at: newest.stored }) };
@@ -525,29 +540,66 @@ async function firstOf(client: Queryable, userId: string): Promise<string | unde
   return rows.length === 0 ? undefined : encodeBase64url(statementRow.parse(rows[0]).statement);
 }
 
+// Rule 239's `first` and `tip`: the id of the line's statement 0 and the newest statement's number and id, or neither with no line. Each
+// is one row by an index, however long the line is.
+async function lineEnds(client: Queryable, userId: string): Promise<Record<string, unknown>> {
+  const { rows } = await client.query(
+    "SELECT s.id AS first, t.n, t.id FROM api.peer_lines s CROSS JOIN LATERAL " +
+      "(SELECT n, id FROM api.peer_lines WHERE user_id = s.user_id AND replaced IS NULL ORDER BY n DESC LIMIT 1) t " +
+      "WHERE s.user_id = $1 AND s.replaced IS NULL AND s.n = 0",
+    [userId],
+  );
+  if (rows.length === 0) {
+    return {};
+  }
+  const { first, n, id } = endsRow.parse(rows[0]);
+  return { first: encodeBase64url(first), tip: { n, id: encodeBase64url(id) } };
+}
+
+// The account's newest peer card, or undefined with none.
+async function newestCard(client: Queryable, userId: string): Promise<z.infer<typeof cardRow> | undefined> {
+  const { rows } = await client.query("SELECT seq, epoch, card, stored FROM api.peer_cards WHERE user_id = $1 AND replaced IS NULL", [userId]);
+  return rows.length === 0 ? undefined : cardRow.parse(rows[0]);
+}
+
 /**
- * `get_people_self` (rule 207): for the account a service request names alone, what that person's Sylo needs to run the route: its blocks,
- * whether it is restricted, whether its terms record is at or above the multiplayer terms version, its own newest card and its test pairs.
- * It names no other account, and answers no reason and no warning.
+ * `get_people_self` (rules 207 and 239): for the account a service request names alone, what that person's Sylo and the object that serves
+ * their chats need: its blocks, whether it is restricted, whether its terms record is at or above the multiplayer terms version, its own
+ * newest card, the accounts its contact rows name, its line's two ends and its test pairs. It answers no reason and no warning.
+ * All of it is read in one snapshot, so what it says of blocks, rows and the line was true at one time.
  */
 export function getPeopleSelf(deps: PersonDeps & { readonly required: string | undefined }): RouteHandler {
-  return async ({ user, now }) => {
-    if (user.account === null) {
+  return ({ user, now }) => {
+    const { id: userId, account } = user;
+    if (account === null) {
       throw new Error("a request that needs the user's account came with none");
     }
-    const blocked = await deps.pool.query("SELECT blocked FROM api.blocks WHERE user_id = $1 ORDER BY blocked LIMIT $2", [user.id, MAX_BLOCKS]);
-    const standing = await standingOf(deps.pool, user.id, now);
-    const card = await deps.pool.query("SELECT seq, epoch, card, stored FROM api.peer_cards WHERE user_id = $1 AND replaced IS NULL", [user.id]);
-    const newest = card.rows.length === 0 ? undefined : cardRow.parse(card.rows[0]);
-    const peers = testPeersOf(deps.testPairs, user.account);
-    return ok({
-      blocks: blocked.rows.map((row: unknown) => encodeBase64url(z.strictObject({ blocked: z.instanceof(Uint8Array) }).parse(row).blocked)),
-      restricted: standing.restriction !== undefined,
-      terms_ok: deps.required !== undefined && standing.terms !== undefined && standing.terms.version >= deps.required,
-      ...(newest === undefined ? {} : { card: encodeBase64url(newest.card) }),
-      ...(peers.length === 0 ? {} : { test_peers: peers.map((peer) => encodeBase64url(peer)) }),
+    return inSnapshot(deps.pool, async (client) => {
+      const blocked = await client.query("SELECT blocked AS account FROM api.blocks WHERE user_id = $1 ORDER BY blocked LIMIT $2", [userId, MAX_BLOCKS]);
+      const contacts = await client.query("SELECT contact AS account FROM api.contacts WHERE user_id = $1 ORDER BY contact LIMIT $2", [
+        userId,
+        CONTACT_LIMITS.rows,
+      ]);
+      const standing = await standingOf(client, userId, now);
+      const newest = await newestCard(client, userId);
+      const ends = await lineEnds(client, userId);
+      const peers = testPeersOf(deps.testPairs, account);
+      return ok({
+        blocks: blocked.rows.map(accountIn),
+        restricted: standing.restriction !== undefined,
+        terms_ok: deps.required !== undefined && standing.terms !== undefined && standing.terms.version >= deps.required,
+        ...(newest === undefined ? {} : { card: encodeBase64url(newest.card) }),
+        ...(peers.length === 0 ? {} : { test_peers: peers.map((peer) => encodeBase64url(peer)) }),
+        contacts: contacts.rows.map(accountIn),
+        ...ends,
+      });
     });
   };
+}
+
+// An account id a row holds as `account`, in b64u.
+function accountIn(row: unknown): string {
+  return encodeBase64url(z.strictObject({ account: z.instanceof(Uint8Array) }).parse(row).account);
 }
 
 /**
@@ -593,12 +645,12 @@ export function listCards(pool: pg.Pool): ReviewHandler {
 }
 
 /**
- * Deletes the replaced cards and the replaced lines kept 90 days from when they were replaced (rules 205 and 209), and answers how many
- * rows went. A card or a line that nothing replaced is kept while the account is.
+ * Deletes the replaced cards, lines and talk cards kept 90 days from when they were replaced (rules 205, 209 and 236), and answers how many
+ * rows went. One that nothing replaced is kept while the account is.
  */
 export async function sweepPersonRecords(db: Queryable, now: number): Promise<number> {
   const cutoff = now - PERSON_LIMITS.keptMs;
-  const [cards, lines] = await Promise.all([
+  const [cards, lines, talk] = await Promise.all([
     deleteInBatches(
       db,
       "DELETE FROM api.peer_cards WHERE ctid IN (SELECT ctid FROM api.peer_cards WHERE replaced IS NOT NULL AND replaced <= $1 LIMIT $2)",
@@ -609,6 +661,11 @@ export async function sweepPersonRecords(db: Queryable, now: number): Promise<nu
       "DELETE FROM api.peer_lines WHERE ctid IN (SELECT ctid FROM api.peer_lines WHERE replaced IS NOT NULL AND replaced <= $1 LIMIT $2)",
       cutoff,
     ),
+    deleteInBatches(
+      db,
+      "DELETE FROM api.talk_cards WHERE ctid IN (SELECT ctid FROM api.talk_cards WHERE replaced IS NOT NULL AND replaced <= $1 LIMIT $2)",
+      cutoff,
+    ),
   ]);
-  return cards + lines;
+  return cards + lines + talk;
 }

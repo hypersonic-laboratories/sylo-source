@@ -10,6 +10,7 @@ import {
   linksBrowsersOnFirstUse,
   needsBackend,
   needsSessionKeys,
+  offersChats,
   offersDevRoutes,
   offersDriveMine,
   offersGhost,
@@ -35,6 +36,7 @@ const PREDICATES = {
   linksBrowsersOnFirstUse,
   needsBackend,
   needsSessionKeys,
+  offersChats,
   offersDevRoutes,
   offersDriveMine,
   offersGhost,
@@ -88,6 +90,13 @@ describe("a standalone server's deployment", () => {
     expect(refusesPeerRoute({ SYLO_ENV: "home", HOME_ENVIRONMENT: "production" })).toBe(true);
     expect(refusesPeerRoute({ SYLO_ENV: "home", HOME_ENVIRONMENT: "staging" })).toBe(!offersPeerRoute("staging"));
     expect(refusesPeerRoute({ SYLO_ENV: "home" })).toBe(true);
+  });
+
+  it("offers no chat between two people, as production offers none: only staging and a local edge do", () => {
+    for (const deployment of ["production", "standalone", "home", undefined] as const) {
+      expect(offersChats(deployment), deployment).toBe(false);
+    }
+    expect([offersChats("staging"), offersChats("local")]).toEqual([true, true]);
   });
 
   it("has no jurisdiction, as workerd has none, and US_SYLOS moves none of its Sylos", () => {

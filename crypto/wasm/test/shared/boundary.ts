@@ -481,14 +481,30 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
       }
     });
 
-    test("the module checks an account's own talk card and has no call that makes, opens or reads talk keys (crypto objects rules 373 to 376)", async () => {
+    test("the module checks an account's own talk card and has no call that makes, opens or uses talk keys (crypto objects rules 373 to 382)", async () => {
       const w = watched(await fixtures.release(), { environment: "staging" });
       const { device, chain } = account(w.crypto);
       expect(chain.verifyOwnTalkCard(new Uint8Array(1))).toEqual({ ok: false, code: "malformed" });
       device.deviceEntry();
       const handle = w.calls.at(-1)?.[1].handle ?? null;
       expect(handle).not.toBeNull();
-      for (const operation of ["dev.make_talk", "device.make_talk", "dev.open_talk", "device.open_talk", "talk_card.verify"]) {
+      for (const operation of [
+        "dev.make_talk",
+        "device.make_talk",
+        "dev.open_talk",
+        "device.open_talk",
+        "device.rotated_talk",
+        "device.talk_stored",
+        "talk_card.verify",
+        "talk.open_key_set",
+        "talk.make_key_set",
+        "talk.seal_message",
+        "talk.open_message",
+        "talk.make_removal",
+        "talk.make_entries",
+        "talk.make_alert",
+        "chat.card_good",
+      ]) {
         expect(rawCall(w, operation, { handle }), operation).toEqual({ status: 2, value: `no operation \`${operation}\`` });
       }
     });

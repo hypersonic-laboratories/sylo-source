@@ -51,8 +51,13 @@ const fn is_format(c: char) -> bool {
 }
 
 /// A text of rule 64: no refused character, at least one that is neither `White_Space` nor a format character, in NFC.
-fn is_item_text(text: &str) -> bool {
-    !text.chars().any(is_refused) && text.chars().any(|c| !is_white_space(c) && !is_format(c)) && is_nfc(text)
+pub(crate) fn is_item_text(text: &str) -> bool {
+    is_plain_text(text) && text.chars().any(|c| !is_white_space(c) && !is_format(c))
+}
+
+/// A text of rule 64 but that it may be blank, as an alert's words may be (crypto objects spec, rule 382).
+pub(crate) fn is_plain_text(text: &str) -> bool {
+    !text.chars().any(is_refused) && is_nfc(text)
 }
 
 /// Rule 64's members of a body of `kind`.

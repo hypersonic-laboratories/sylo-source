@@ -677,7 +677,7 @@ async function settleStored(
     // Rule 201 counts its 2 minutes from this store, by the backend's own clock.
     await client.query("UPDATE api.users SET chain_rotated = $2 WHERE id = $1", [userId, now]);
     await moveRegistration(client, posted, stored.before);
-    // Rule 206: from this store on no card of the replaced identity is served.
+    // Rules 206 and 236: from this store on no card of the replaced identity is served, nor its talk card.
     await markRotated(client, userId, now);
     // From change `lockout-ends-invites` (rule 198): every invite neither used nor cancelled ends, since every device of the account could
     // read its secret, the removed ones too. `storeHead` holds their rows already, as only a head that carries `!rotate` can be a rotation head.

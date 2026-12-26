@@ -28,6 +28,7 @@ export const HOME_DIFFERENCES: Readonly<Record<string, Difference>> = {
     why: "A home reads the shared pool through the gateway's `news_pool` role: each read carries a time and a number, and your Sylo chooses on the person's computer.",
   },
   PHONE_CALL: { home: "replaced", why: "The relay runs a call's line and hands the record to the computer." },
+  CHAT: { home: "cloud-only", why: "A chat between two people is neither's own object, so no computer holds it. A home refuses the chats' routes." },
   BOX_BACKUPS: { home: "cloud-only", why: "A home has no box, so nothing backs one up. The relay's side reads it for a move." },
   COUNTS: {
     home: "cloud-only",

@@ -33,6 +33,7 @@ use crate::random::Random;
 use crate::root::Root;
 use crate::secret::Secret;
 use crate::sign::SigningKey;
+use crate::talk::Waiting;
 use crate::verify;
 
 /// The member of a head's `ext` that commits the recovery signing key (rule 330).
@@ -528,6 +529,8 @@ pub struct Plan<'a> {
     pub drop_scopes: &'a [&'a str],
     /// The old epochs the rotation drops (rule 62): none of `talk-box` (rule 371).
     pub drop_epochs: &'a [ScopeEpoch],
+    /// Whether the account has a talk card: the rotation then makes the next talk keys and their card with the new ARK (rule 383).
+    pub talk: bool,
 }
 
 /// A rotation head made but for its statements' last signature and the old identity's (rule 340, steps 4 to 6): the new ARK, the head's
@@ -545,6 +548,7 @@ pub struct Pending {
     wrap: Option<Vec<u8>>,
     words: Option<Zeroizing<String>>,
     line: Option<OnLine>,
+    talk: bool,
 }
 
 /// What a rotation of an account that has a line keeps for its handoff (rule 357): the line's tip, and the recovery signing key when
@@ -573,6 +577,8 @@ pub struct Rotated {
     pub card: Option<Vec<u8>>,
     /// The new ARK, which the device stores beside the old one before it posts anything.
     pub root: Root,
+    /// The account's next talk keys, when the plan asked for them (rule 383), which the device stores with the new ARK.
+    pub(crate) talk: Option<Waiting>,
     /// The kept device's new `id`.
     pub id: [u8; 16],
     /// The new ARK's wrap, when the head names one: posted with the head in one request.
@@ -815,7 +821,7 @@ fn begin_on(old: &Root, chain: &Chain, own: &Value, plan: &Plan<'_>, tip: Option
         Some(words) => Some(sign_object_of(ObjectType::Rotate, &statement_members(&digest, plan.now)?, SigningKey::Ed25519(&words.seed), random)?),
         None => None,
     };
-    Ok(Pending { root, id, members, ext, rotate, digest, at: plan.now, biometric, recovery, wrap, words: words.and_then(|words| words.words), line })
+    Ok(Pending { root, id, members, ext, rotate, digest, at: plan.now, biometric, recovery, wrap, words: words.and_then(|w| w.words), line, talk: plan.talk })
 }
 
 /// A rotation whose head is made (rule 340, step 6), held back while its handoff waits for the `biometric` key's second signature
@@ -909,8 +915,10 @@ impl Pending {
         let mut after = chain.clone();
         after.extend(&head)?;
         let Self { root, id, wrap, words, line, at, biometric, .. } = self;
+        // Chats hold up no rotation (rule 383): if their keys can't be made, the device makes them after it, as for an account's first.
+        let talk = if self.talk { Waiting::make(&root, &after, at, random).ok() } else { None };
         let Some(on) = line else {
-            return Ok(Held { rotated: Rotated { head, handoff: None, card: None, root, id, wrap, words }, awaiting: None });
+            return Ok(Held { rotated: Rotated { head, handoff: None, card: None, root, talk, id, wrap, words }, awaiting: None });
         };
         // The card of the `peers` rotation epoch, checked as every holder of the chain checks one before anyone gets its bytes.
         let card = match after.rotation_epoch(PEERS_SCOPE) {
@@ -925,11 +933,11 @@ impl Pending {
         match (on.words, biometric) {
             (Some(seed), _) => {
                 let made = act.sign(SigningKey::Ed25519(&seed), random)?;
-                Ok(Held { rotated: Rotated { head: made.head, handoff: Some(made.statement), card, root, id, wrap, words }, awaiting: None })
+                Ok(Held { rotated: Rotated { head: made.head, handoff: Some(made.statement), card, root, talk, id, wrap, words }, awaiting: None })
             }
             // The head stays inside the act until the `biometric` key has signed the handoff.
             (None, Some(signer)) => {
-                Ok(Held { rotated: Rotated { head: Vec::new(), handoff: None, card, root, id, wrap, words }, awaiting: Some((act, signer)) })
+                Ok(Held { rotated: Rotated { head: Vec::new(), handoff: None, card, root, talk, id, wrap, words }, awaiting: Some((act, signer)) })
             }
             (None, None) => Err(Code::Internal),
         }

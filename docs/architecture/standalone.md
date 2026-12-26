@@ -117,6 +117,7 @@ from the backend, and `ADMIN_ACCOUNTS` moves nothing. Metering, the categories a
 | `IMAGES` | replaced | The home's picture engine, from the configuration |
 | `NEWS_POOL` | absent | Refreshed only by the cron; see above |
 | `PHONE_CALL` | absent | Calls are not offered; the phone routes answer 404 without their secrets |
+| `CHAT` | absent | Chats between two people are closed here in code, as on production (the chats spec, rule 4) |
 | `BOX_BACKUPS` | absent | No box |
 | `COUNTS` | absent | It sends no count to anyone |
 | `HOME_LIMIT` | replaced | The edge counts the tunnel's route itself, in memory (`sourceLimits`, above) |

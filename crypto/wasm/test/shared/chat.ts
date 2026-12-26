@@ -1,0 +1,262 @@
+// A chat between two people through the package's API (crypto objects spec, rules 374 and 377 to 382), in whichever runtime imports this: what
+// the module checks with no key, over the spec's vectors, and what each call of a phone's talk handle is given and gives back.
+
+import { parseVectorFile, type VectorCase, VectorFields, type VectorValue } from "@sylo/vectors/vectors";
+import { describe, expect, test } from "vitest";
+import {
+  type ChatCard,
+  type ChatLine,
+  type ChatLog,
+  type ChatPerson,
+  type CompiledModule,
+  type KnownLine,
+  type Result,
+  SyloCrypto,
+  SyloCryptoError,
+} from "../../ts/index.ts";
+import type { TapeMap, TapeValue } from "../../ts/tape.ts";
+import { account, ok, phone, T0 } from "./talk.ts";
+
+/** A value of a vector as this package gives it: a plain object, with bytes as bytes. */
+function plain(value: VectorValue): TapeValue {
+  if (value instanceof VectorFields) {
+    return Object.fromEntries(value.names().map((name) => [name, plain(value.get(name))]));
+  }
+  if (value === null || typeof value !== "object" || value instanceof Uint8Array) {
+    return value;
+  }
+  return value.map(plain);
+}
+
+/** A case's inputs as a call of the package takes them: the vector's own names, which its form promises. */
+function inputs<T>(vector: VectorCase): T {
+  return plain(vector.inputs) as T;
+}
+
+function answer(vector: VectorCase): TapeMap {
+  if (!("expected" in vector)) {
+    throw new Error(`${vector.id} is refused`);
+  }
+  return plain(vector.expected) as TapeMap;
+}
+
+type Known = Omit<KnownLine, "statement"> & Partial<Pick<KnownLine, "statement">>;
+type VectorLine = { readonly ids: Uint8Array; readonly held?: number; readonly cards: readonly ChatCard[] };
+type VectorLog = Omit<ChatLog, "accounts"> & { readonly accounts: readonly (Omit<ChatPerson, "lines"> & { readonly lines: readonly VectorLine[] })[] };
+type Entries = Omit<Parameters<SyloCrypto["verifyChatEntries"]>[0], "from" | "first"> & { readonly from?: VectorLog; readonly first?: readonly Known[] };
+
+/** The lines a case's reader knows. A vector leaves out what a caller here says it lacks. */
+function known(first: readonly Known[] = []): KnownLine[] {
+  return first.map((line) => ({ ...line, statement: line.statement ?? null }));
+}
+
+function plainLog(vector: VectorCase): VectorLog {
+  return answer(vector) as unknown as VectorLog;
+}
+
+/** A vector's log as this package gives it: the cards of a line nobody vouched for have a name of their own. */
+function kept(log: VectorLog): ChatLog {
+  const line = ({ ids, held, cards }: VectorLine): ChatLine => (held === undefined ? { ids, held: null, unvouched: cards } : { ids, held, cards });
+  return { ...log, accounts: log.accounts.map((person) => ({ ...person, lines: person.lines.map(line) })) };
+}
+
+export function defineChatTests(runtime: string, load: () => Promise<CompiledModule>, vectors: string): void {
+  const cases = parseVectorFile(vectors, "crypto-objects-talk", 1).cases;
+  const named = (id: string): VectorCase => {
+    const found = cases.find((vector) => vector.id === id);
+    if (found === undefined) {
+      throw new Error(`the talk vectors have no ${id}`);
+    }
+    return found;
+  };
+  const module = async (): Promise<SyloCrypto> => SyloCrypto.instantiate(await load(), { environment: "production" });
+
+  describe(`a chat between two people in ${runtime}`, () => {
+    test("a chat has one name for its two people and one running hash after each message", async () => {
+      const crypto = await module();
+      for (const id of ["direct-chat", "direct-chat-swapped"]) {
+        const { a, b } = inputs<{ a: Uint8Array; b: Uint8Array }>(named(id));
+        expect(crypto.directChat(a, b), id).toEqual({ ok: true, ...answer(named(id)) });
+        expect(crypto.directChat(a, a)).toEqual({ ok: false, code: "wrong_account" });
+      }
+      for (const id of ["chat-run-1", "chat-run-2", "chat-run-other-chat"]) {
+        expect(crypto.chatRun(inputs(named(id))), id).toEqual({ ok: true, ...answer(named(id)) });
+      }
+    });
+
+    test("a log is checked from its first entry or on from an earlier check, and a refusal gives no log", async () => {
+      const crypto = await module();
+      const check = (id: string): Result<{ readonly log: ChatLog }> => {
+        const { from, first, ...rest } = inputs<Entries>(named(id));
+        return crypto.verifyChatEntries({ ...rest, from: from === undefined ? null : kept(from), first: known(first) });
+      };
+      const passing = [
+        "opened",
+        "no-first",
+        "own-after-brought",
+        "newer-brought",
+        "rotated",
+        "run",
+        "starts-over",
+        "starts-over-whole",
+        "starts-over-card-taken",
+      ];
+      for (const id of [...passing, "made-up", "made-up-later", "made-up-between", "held-at", "held-above-led", "pin-moves", "ended-forked"]) {
+        expect(check(`verify-card-entries-${id}`), id).toEqual({ ok: true, log: kept(plainLog(named(`verify-card-entries-${id}`))) });
+      }
+      // Of the made-up log only the true line has cards to read without looking.
+      const lines = ok(check("verify-card-entries-made-up")).log.accounts.flatMap((person) => person.lines);
+      expect(lines.map((line) => (line.held === null ? "cards" in line : line.held)).sort()).toEqual([0, false, false]);
+      for (const [id, code] of [
+        ["first-other", "contact_mismatch"],
+        ["other-chat", "wrong_chat"],
+        ["left-out", "entry_broken"],
+        ["rotated-old-card", "stale_card"],
+        ["signer-card", "unknown_key"],
+        ["signed-by-other", "bad_signature"],
+        ["held-above", "stale_line"],
+        ["held-led-elsewhere", "line_broken"],
+        ["fork", "contact_mismatch"],
+        ["fork-pin-moves", "contact_mismatch"],
+      ] as const) {
+        expect(check(`verify-card-entries-${id}`), id).toEqual({ ok: false, code });
+      }
+      // What a caller lacks it says: an earlier check or a statement it forgot would pass for one it never had.
+      const { chat, entries, first = [] } = inputs<Entries>(named("verify-card-entries-opened"));
+      const forgot = { chat, entries, first: [] } as unknown as Parameters<SyloCrypto["verifyChatEntries"]>[0];
+      expect(() => crypto.verifyChatEntries(forgot)).toThrow(SyloCryptoError);
+      expect(() => crypto.verifyChatEntries({ chat, entries, from: null, first: first as readonly KnownLine[] })).toThrow(SyloCryptoError);
+    });
+
+    test("a key set, a removal and a reported message are checked with their maker's card and no secret", async () => {
+      const crypto = await module();
+      for (const id of ["check-key-set-good", "check-key-set-box"]) {
+        expect(crypto.checkChatKeySet(inputs(named(id))), id).toEqual({ ok: true, set: answer(named(id)) });
+      }
+      for (const [id, code] of [
+        ["other-chat", "wrong_chat"],
+        ["other-epoch", "wrong_chat"],
+        ["other-signer", "unknown_key"],
+        ["signature-changed", "bad_signature"],
+      ] as const) {
+        expect(crypto.checkChatKeySet(inputs(named(`check-key-set-${id}`))), id).toEqual({ ok: false, code });
+      }
+
+      const [taken, stranger] = [named("verify-removal-own"), named("verify-removal-other-person")];
+      expect(crypto.verifyChatRemoval(inputs(taken))).toEqual({ ok: true, ...answer(taken) });
+      expect(crypto.verifyChatRemoval(inputs(stranger))).toEqual({ ok: false, code: "wrong_account" });
+
+      const report = inputs<{ message: Uint8Array; card: Uint8Array }>(named("check-chat-message-good"));
+      expect(crypto.checkChatMessage({ ...report, identity: null })).toEqual({
+        ok: true,
+        message: answer(named("check-chat-message-good")),
+        cardSigned: null,
+      });
+      for (const [id, cardSigned] of [
+        ["check-chat-message-identity", true],
+        ["check-chat-message-identity-other", false],
+      ] as const) {
+        expect(crypto.checkChatMessage(inputs(named(id))), id).toMatchObject({ ok: true, cardSigned });
+      }
+      expect(crypto.checkChatMessage({ ...inputs(named("check-chat-message-changed")), identity: null })).toEqual({ ok: false, code: "bad_signature" });
+      const forgot = report as Parameters<SyloCrypto["checkChatMessage"]>[0];
+      expect(() => crypto.checkChatMessage(forgot)).toThrow(SyloCryptoError);
+    });
+
+    test("a phone signs and seals with its talk keys under the newest card it names, and is given no secret", async () => {
+      const [id, prev, hash, envelope, card, other] = [16, 32, 32, 40, 24, 25].map((length, fill) => new Uint8Array(length).fill(fill + 1)) as [
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+        Uint8Array,
+      ];
+      const keys = { rotations: 0, n: 1, pk: prev, spk: prev, apk: prev };
+      const message = answer(named("check-chat-message-good"));
+      const answers = new Map<string, TapeMap>([
+        ["device.open_talk", { ...keys, handle: 900 }],
+        ["talk.open_key_set", {}],
+        ["talk.make_key_set", { set: envelope }],
+        ["talk.seal_message", { id, envelope, hash }],
+        ["talk.open_message", { message, signed: other, hash }],
+        ["talk.make_removal", { removal: envelope }],
+        ["talk.make_entries", { entries: [envelope, other] }],
+        ["talk.make_alert", { alert: envelope }],
+        ["chat.card_good", {}],
+        ["drop", {}],
+      ]);
+      const { crypto, asked } = phone(await load(), answers);
+      const { device, chain } = await account(crypto);
+      const { talk } = ok(device.openTalk({ chain, id: "aaaaaaaaaaaaaaaaaaaaaa", version: 1, seen: null, envelope }));
+      const { chat } = message as { chat: string };
+      const [log, seen, newest] = [
+        { n: 2, id: prev },
+        { seq: 4, run: hash },
+        { chain, newest: card },
+      ];
+      asked.length = 0;
+
+      expect(talk.openKeySet({ chat, epoch: 1, set: envelope, card: other })).toEqual({ ok: true });
+      expect(talk.makeKeySet({ ...newest, chat, epoch: 2, others: [other], log, at: T0 })).toEqual({ ok: true, set: envelope });
+      const words = { ...newest, chat, epoch: 2, count: 3, prev, words: "See you at 7?", seen, log, at: T0 };
+      expect(talk.sealMessage({ ...words, id: null })).toEqual({ ok: true, id, envelope, hash });
+      expect(talk.sealMessage({ ...words, id, reply: id }).ok).toBe(true);
+      const reading = { chat, epoch: 2, from: hash, id, envelope, card: other };
+      expect(talk.openMessage(reading)).toEqual({ ok: true, message, signed: other, hash });
+      expect(talk.makeRemoval({ ...newest, chat, id, at: T0 })).toEqual({ ok: true, removal: envelope });
+      const entry = { ...newest, chat, log, line: [envelope], cut: seen, at: T0 };
+      expect(talk.makeCardEntries({ ...entry, brings: null, other: hash })).toEqual({ ok: true, entries: [envelope, other] });
+      expect(talk.makeCardEntries({ ...entry, brings: other }).ok).toBe(true);
+      expect(talk.makeAlert({ ...newest, chat, id, words: "K", to: other, at: T0 })).toEqual({ ok: true, alert: envelope });
+
+      const chainHandle = expect.any(Number);
+      const signs = { handle: 900, chain: chainHandle, newest: card };
+      const sealed = { ...signs, chat, epoch: 2, count: 3, prev, words: "See you at 7?", seen, log, at: T0 };
+      const put = { ...signs, chat, log, line: [envelope], cut: seen, at: T0 };
+      expect(asked).toEqual([
+        ["talk.open_key_set", { handle: 900, chat, epoch: 1, set: envelope, card: other }],
+        ["talk.make_key_set", { ...signs, chat, epoch: 2, others: [other], log, at: T0 }],
+        ["talk.seal_message", { ...sealed, id: null, reply: null }],
+        ["talk.seal_message", { ...sealed, id, reply: id }],
+        ["talk.open_message", { handle: 900, ...reading }],
+        ["talk.make_removal", { ...signs, chat, id, at: T0 }],
+        ["talk.make_entries", { ...put, brings: null, other: hash }],
+        ["talk.make_entries", { ...put, brings: other, other: null }],
+        ["talk.make_alert", { ...signs, chat, id, words: "K", to: other, at: T0 }],
+      ]);
+
+      // What a call must be told is never left to a default: a message signed again under a new id would be there twice.
+      expect(() => talk.sealMessage(words as unknown as Parameters<typeof talk.sealMessage>[0])).toThrow(SyloCryptoError);
+      expect(() => talk.makeCardEntries(entry as unknown as Parameters<typeof talk.makeCardEntries>[0])).toThrow(SyloCryptoError);
+      const stranger = (await account(phone(await load(), answers).crypto)).chain;
+      expect(() => talk.makeRemoval({ chain: stranger, newest: card, chat, id, at: T0 })).toThrow(SyloCryptoError);
+
+      type Asks = TapeMap & {
+        log: VectorLog;
+        first?: Known[];
+        account: Uint8Array;
+        rotations: number;
+        n: number;
+        seq: number;
+        run: Uint8Array;
+        after: Uint8Array[];
+      };
+      for (const name of ["card-good-fork-unseen", "card-good-made-up-true"]) {
+        const given = inputs<Asks>(named(name));
+        const under = { account: given.account, rotations: Number(given.rotations), n: Number(given.n) };
+        const place = { seq: Number(given.seq), run: given.run };
+        const first = known(given.first);
+        asked.length = 0;
+        expect(crypto.chatCardGood({ log: kept(given.log), first, card: under, message: place, after: given.after }), name).toEqual({ ok: true });
+        // The log goes back to the core as it came, the lines nobody vouched for too.
+        expect(asked, name).toEqual([["chat.card_good", { ...given, first: first.map((line) => ({ ...line, line: [] })) }]]);
+      }
+
+      asked.length = 0;
+      talk.drop();
+      expect(asked).toEqual([["drop", { handle: 900, kind: "talk" }]]);
+      expect(() => talk.openMessage(reading)).toThrow(SyloCryptoError);
+    });
+  });
+}

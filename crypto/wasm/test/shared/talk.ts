@@ -4,14 +4,14 @@
 
 import { parseVectorFile, type VectorCase, type VectorFields } from "@sylo/vectors/vectors";
 import { describe, expect, test } from "vitest";
-import { type BundleChain, type CompiledModule, type KeyRole, type PlatformDevice, type Result, SyloCrypto, SyloCryptoError } from "../../ts/index.ts";
+import { type BundleChain, type CompiledModule, type KeyRole, type PlatformDevice, type Result, SyloCrypto, SyloCryptoError, Talk } from "../../ts/index.ts";
 import { readTape, type TapeMap, type TapeValue, withTape } from "../../ts/tape.ts";
 import { type RawExports, watched } from "./instance.ts";
 
-const T0 = 1_790_000_000_000;
+export const T0 = 1_790_000_000_000;
 const ROLES: readonly KeyRole[] = ["background", "biometric", "passcode"];
 
-function ok<T>(outcome: Result<T>): T {
+export function ok<T>(outcome: Result<T>): T {
   if (!outcome.ok) {
     throw new Error(`refused: ${outcome.code}`);
   }
@@ -35,7 +35,7 @@ async function publicKey(): Promise<Uint8Array> {
 }
 
 /** A phone's instance over the module, whose calls named in `answers` get that answer; `asked` keeps what each of those was given. */
-function phone(module: CompiledModule, answers: ReadonlyMap<string, TapeMap>): { crypto: SyloCrypto; asked: [string, TapeMap][] } {
+export function phone(module: CompiledModule, answers: ReadonlyMap<string, TapeMap>): { crypto: SyloCrypto; asked: [string, TapeMap][] } {
   const asked: [string, TapeMap][] = [];
   const raw: RawExports = watched(module, { environment: "staging" }).raw;
   const other = SyloCrypto.fromNative(
@@ -63,7 +63,7 @@ function phone(module: CompiledModule, answers: ReadonlyMap<string, TapeMap>): {
   return { crypto: other, asked };
 }
 
-async function account(crypto: SyloCrypto): Promise<{ device: PlatformDevice; chain: BundleChain }> {
+export async function account(crypto: SyloCrypto): Promise<{ device: PlatformDevice; chain: BundleChain }> {
   const keys = await Promise.all(ROLES.map(async (role) => ({ role, pk: await publicKey() })));
   const device = ok(crypto.createDevice({ keys })).device;
   const { head } = ok(device.genesis({ at: T0, epochs: [{ scope: "core", epoch: 1, from: T0 }] }));
@@ -120,14 +120,14 @@ export function defineTalkTests(runtime: string, load: () => Promise<CompiledMod
     test("a phone makes and opens talk keys by its own chain, and is given no secret", async () => {
       const sent = { id: "aaaaaaaaaaaaaaaaaaaaaa", envelope: new Uint8Array(8).fill(4), card: new Uint8Array(9).fill(5) };
       const answers = new Map<string, TapeMap>([
-        ["device.make_talk", { ...sent, ...keys }],
-        ["device.open_talk", keys],
+        ["device.make_talk", { ...sent, ...keys, handle: 900 }],
+        ["device.open_talk", { ...keys, handle: 901 }],
       ]);
       const { crypto, asked } = phone(await load(), answers);
       const { device, chain } = await account(crypto);
-      expect(device.makeTalk({ chain, n: 7, now: T0 + 1 })).toEqual({ ok: true, ...sent, keys });
+      expect(device.makeTalk({ chain, n: 7, now: T0 + 1 })).toEqual({ ok: true, ...sent, keys, talk: expect.any(Talk) });
       const record = { id: sent.id, version: 1, seen: null, envelope: sent.envelope };
-      expect(device.openTalk({ chain, ...record })).toEqual({ ok: true, keys });
+      expect(device.openTalk({ chain, ...record })).toEqual({ ok: true, keys, talk: expect.any(Talk) });
       const handles = { handle: expect.any(Number), chain: expect.any(Number) };
       expect(asked).toEqual([
         ["device.make_talk", { ...handles, n: 7, now: T0 + 1 }],
@@ -135,6 +135,33 @@ export function defineTalkTests(runtime: string, load: () => Promise<CompiledMod
       ]);
       const stranger = (await account(phone(await load(), answers).crypto)).chain;
       expect(() => device.makeTalk({ chain: stranger, n: 7, now: T0 + 1 })).toThrow(SyloCryptoError);
+    });
+
+    test("a phone asks for the talk keys a rotation left it by its chain, and says when they are stored", async () => {
+      const sent = { id: "aaaaaaaaaaaaaaaaaaaaaa", envelope: new Uint8Array(8).fill(4), card: new Uint8Array(9).fill(5) };
+      const answers = new Map<string, TapeMap>([
+        ["device.rotated_talk", { talk: { ...sent, ...keys, handle: 902 } }],
+        ["device.talk_stored", {}],
+        ["device.rotate_begin", { handle: 903, digest: keys.pk, body: null, message: null }],
+      ]);
+      const { crypto, asked } = phone(await load(), answers);
+      const { device, chain } = await account(crypto);
+      expect(device.rotatedTalk({ chain, now: T0 + 1 })).toEqual({ ok: true, made: { ...sent, keys, talk: expect.any(Talk) } });
+      device.talkStored();
+      answers.set("device.rotated_talk", { talk: null });
+      expect(device.rotatedTalk({ chain, now: T0 + 2 })).toEqual({ ok: true, made: null });
+      const [handle, given] = [expect.any(Number), expect.any(Number)];
+      expect(asked).toEqual([
+        ["device.rotated_talk", { handle, chain: given, now: T0 + 1 }],
+        ["device.talk_stored", { handle }],
+        ["device.rotated_talk", { handle, chain: given, now: T0 + 2 }],
+      ]);
+      // A rotation makes them only when it is told the account has a talk card.
+      asked.length = 0;
+      const plan = { chain, now: T0 + 3, authority: "words" } as const;
+      device.beginRotation(plan);
+      device.beginRotation({ ...plan, talk: true });
+      expect(asked.map(([, args]) => args.talk)).toEqual([false, true]);
     });
 
     test("a contact's card is checked with everything its reader has or lacks, each said", async () => {

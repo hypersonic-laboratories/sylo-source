@@ -41,6 +41,7 @@ import type {
   PeerSendFrame,
 } from "@sylo/protocol/client/frames";
 import type { PeersReason, RequestsServerFrame } from "@sylo/protocol/client/requests";
+import type { OwnChats } from "./chat/own-chats.ts";
 import {
   encodeRelayFrame,
   MAX_PEER_ACCOUNTS,
@@ -369,6 +370,8 @@ export interface PeersHost {
   came(item: CameFrame): void;
   /** A new item was taken, stored or not: `due` when the person is to be alerted of it (rule 46). Told before the put is answered, and acted on after (./peers-alert.ts). */
   alert(due: boolean): void;
+  /** The person's chats, where there are any (./chat/own-chats.ts): they hear each change of the lists, each whole take of them, and what the backend says of the account. */
+  readonly chats?: Pick<OwnChats, "changed" | "listsTaken" | "selfAsked">;
   /** A relay's (the home spec, rule 77): the tunnel to the home's runtime, which opens and seals what the relay can't. */
   readonly tunnel?: PeersTunnel;
   /** At home (the home spec, rules 77 and 78): the runtime's way to its relay, which answers the route and makes its calls. */
@@ -740,6 +743,7 @@ export class PeersDesk {
     this.#selfTriedAt = now;
     const crossed = new Set<string>();
     this.#crossed = crossed;
+    const toChats = this.#host.chats?.selfAsked();
     const answer = await backend.peopleSelf().catch((): BackendAnswer<SelfBody> => ({ ok: false, status: 0, code: "unreachable" }));
     if (!answer.ok) {
       this.#host.log("peers.self", { ok: false, code: answer.code });
@@ -769,6 +773,7 @@ export class PeersDesk {
     this.#host.log("peers.self", { ok: true, blocks: taken.blocks.length, pairs: read.testPeers.length, card: read.card !== undefined, guarded });
     this.#tellSelf();
     this.#host.changed();
+    toChats?.(taken);
   }
 
   /**
@@ -1096,7 +1101,13 @@ export class PeersDesk {
       this.#tellState(pinned);
     }
     this.#host.changed();
+    this.#host.chats?.changed({ list: frame.list, op: frame.op, account: encodeBase64url(account), forget: frame.op === "remove" && frame.forget === true });
     return { type: "contacts_result", requestId: frame.requestId, ok: true };
+  }
+
+  /** Whether the person muted this account: the one list of them, which their chats show too (the chats spec, rule 29). */
+  muted(account: Uint8Array): boolean {
+    return this.#listed("muted", account);
   }
 
   #setListed(list: "blocked" | "muted", op: "add" | "remove", account: Uint8Array): { readonly code: "list_full"; readonly detail?: string } | undefined {
@@ -2991,11 +3002,13 @@ export class PeersDesk {
     }
     this.rotated();
     const now = this.#host.now();
+    const missing: string[] = [];
     this.#host.storage.transactionSync(() => {
       this.#sql.exec("DELETE FROM peer_from_cloud WHERE (kind, account) IN (SELECT kind, account FROM peer_staged)");
       const contacts = "SELECT account FROM peer_contacts WHERE account NOT IN (SELECT account FROM peer_from_cloud WHERE kind = 'contact')";
       for (const row of this.#sql.exec(contacts).toArray()) {
         if (!named.has(encodeBase64url(bytes(row.account)))) {
+          missing.push(encodeBase64url(bytes(row.account)));
           this.#sql.exec("DELETE FROM peer_contacts WHERE account = ?", blob(bytes(row.account)));
           this.#sql.exec("DELETE FROM peer_records WHERE account = ?", blob(bytes(row.account)));
         }
@@ -3015,6 +3028,8 @@ export class PeersDesk {
       this.#sql.exec("DELETE FROM peer_staged");
     });
     this.#host.log("peers.list", { list: "snapshot", op: "add", ok: true });
+    const blocked = rows.filter((row) => row.kind === "blocked").map((row) => encodeBase64url(bytes(row.account)));
+    await this.#host.chats?.listsTaken({ missing, blocked });
     this.#reachHome(now);
     this.#handSoon();
   }

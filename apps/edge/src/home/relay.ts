@@ -243,6 +243,8 @@ export interface RelaySides {
     due(): number | undefined;
     alarm(): Promise<void>;
   };
+  /** The person's chats (../chat/own-chats.ts): when they next need the alarm, which the object runs beside this relay's own. */
+  readonly chats?: { due(): number | undefined };
   readonly now?: () => number;
 }
 
@@ -1790,6 +1792,10 @@ export class Relay {
     const peers = this.#sides.peers?.due();
     if (peers !== undefined) {
       due.push(peers);
+    }
+    const chats = this.#sides.chats?.due();
+    if (chats !== undefined) {
+      due.push(chats);
     }
     if (due.length === 0) {
       void this.#sides.ctx.storage.deleteAlarm();

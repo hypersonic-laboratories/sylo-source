@@ -126,7 +126,8 @@ export const detailCodes = [
   "proof_refused",
   "cancel_refused",
   "not_the_home",
-  // From 1.54 (rules 203 and 209): the crypto objects spec's code, or `no_line`, `not_writable`, `stale_card` or `too_many_keys` for a card.
+  // From 1.54 (rules 203 and 209): the crypto objects spec's code, or `no_line`, `not_writable`, `stale_card` or `too_many_keys` for a card; from
+  // change `chats` (rule 236) `card_taken`, `not_next` or `closed` for a talk card.
   "card_refused",
   "line_refused",
 ] as const;
@@ -342,11 +343,13 @@ export const CONTACT_LIMITS = {
  * The person record's limits (rules 203 to 207 and 209; the people spec, rules 34 to 36): the line statements one `get_person` answers, the
  * cards (under one identity) and the first statements an account stores in a UTC day, the `put_line` and the `get_person` requests an
  * account makes in an hour, how long a replaced card or line is kept, the most test pairs a deployment names, and from 1.74 the most
- * different peer signing keys the cards of one epoch the history holds may carry (rule 203). The same in lab.
+ * different peer signing keys the cards of one epoch the history holds may carry (rule 203). From change `chats`, the talk cards (under one
+ * identity) an account stores in a UTC day (rule 236). The same in lab.
  */
 export const PERSON_LIMITS = {
   page: 256,
   cardsPerDay: 20,
+  talkCardsPerDay: 20,
   keysPerEpoch: 4,
   firstStatementsPerDay: 20,
   lineAttemptsPerHour: 60,
@@ -493,6 +496,8 @@ export const postBundleHeadBodySchema = z.strictObject({
 export const putCardBodySchema = z.strictObject({ card: bytes(1, 4096) });
 /** `put_line` (rule 209): one first line statement (crypto objects rule 356); every later statement comes with the head it states. */
 export const putLineBodySchema = z.strictObject({ statement: bytes(1, 2048) });
+/** `put_talk_card` (rule 236): a talk card (crypto objects rule 375), which the backend checks against the stored chain. */
+export const putTalkCardBodySchema = z.strictObject({ card: bytes(1, 2048) });
 /** The highest core version a registration takes (rule 24): far past any the crypto core will say, and within a 32-bit column. */
 export const CORE_VERSION_MAX = 65_535;
 /** A device's registration (rule 24): its platform and, from 1.51, the version of its crypto core, which a device that predates it leaves out. */
@@ -1181,12 +1186,18 @@ export const responseSchemas = {
   }),
   put_card: z.looseObject({ epoch: integer(1, MAX_U32), at: time }),
   put_line: z.looseObject({ n: integer(0, MAX_U32), line: encoded(32) }),
+  put_talk_card: z.looseObject({ rotations: integer(0, MAX_U32), n: integer(1, MAX_U32), at: time }),
   get_people_self: z.looseObject({
     blocks: z.array(encoded(32)).max(MAX_BLOCKS),
     restricted: z.boolean(),
     terms_ok: z.boolean(),
     card: encoded().exactOptional(),
     test_peers: z.array(encoded(32)).min(1).exactOptional(),
+    // From change `chats` (rule 239): the accounts the account's contact rows name, which a backend from before it doesn't answer; and of its
+    // line, the id of statement 0 and the newest statement's number and id, both absent with no line.
+    contacts: z.array(encoded(32)).max(CONTACT_LIMITS.rows).exactOptional(),
+    first: encoded(32).exactOptional(),
+    tip: z.looseObject({ n: integer(0, MAX_U32), id: encoded(32) }).exactOptional(),
   }),
   get_person: z.looseObject({
     account: encoded(32),
@@ -1195,6 +1206,9 @@ export const responseSchemas = {
     more: z.literal(true).exactOptional(),
     card: encoded().exactOptional(),
     at: time.exactOptional(),
+    // From change `chats` (rule 237): the newest talk card under the identity the account has now, and when it was stored; both or neither.
+    talk: encoded().exactOptional(),
+    talk_at: time.exactOptional(),
   }),
   list_cards: z.looseObject({
     cards: z
@@ -1683,11 +1697,18 @@ export const routes: readonly Route[] = [
     bodyLimit: 4096,
     body: putLineBodySchema,
   }),
-  route("get_people_self", "GET", "/v1/people/self", "What a person's own Sylo needs to run the route: its blocks, standing, card and test pairs", {
+  // From change `chats` (rule 236).
+  route("put_talk_card", "PUT", "/v1/people/talk-card", "Store the account's talk card, checked against its stored chain, one for each number", {
+    ...appOnly,
+    proof: true,
+    bodyLimit: 4096,
+    body: putTalkCardBodySchema,
+  }),
+  route("get_people_self", "GET", "/v1/people/self", "What a person's own Sylo needs to run the route: its blocks, standing, card, contacts and test pairs", {
     callers: SERVICE,
     intent: "refused",
   }),
-  route("get_person", "GET", "/v1/people/{account}", "An account's line and newest card, for an account related to it", {
+  route("get_person", "GET", "/v1/people/{account}", "An account's line, newest card and newest talk card, for an account related to it", {
     callers: BOTH,
     intent: "refused",
     query: { n: decimal(0, MAX_U32) },

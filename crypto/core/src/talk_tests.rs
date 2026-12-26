@@ -19,6 +19,7 @@ use crate::keys::Activation;
 use crate::object::{self, EpochEntry, ObjectType};
 use crate::peers::{Handoffs, Pinned, Served, verify_person};
 use crate::peers_tests::{ENTROPY, Lined, pinned_at, plan, verified};
+use crate::platform::PlatformDevice;
 use crate::random::Random;
 use crate::root::Root;
 use crate::rotate::{Authority, HeadKind, Plan, Words};
@@ -28,7 +29,7 @@ use crate::test_support::{Counter, T0};
 use crate::vault_items;
 
 /// When the tests' accounts have their vault and their first `talk-box` epoch.
-const READY: u64 = T0 + 1000;
+pub(crate) const READY: u64 = T0 + 1000;
 
 /// The entry of `epoch` of `talk-box` whose key `root` gives, current from `from`.
 fn entry(root: &Root, epoch: u32, from: u64) -> EpochEntry {
@@ -48,7 +49,7 @@ fn listing(account: &Lined, added: EpochEntry, at: u64, random: &mut dyn Random)
 }
 
 /// An account with a line, committed words, a vault and its first `talk-box` epoch.
-fn talker(random: &mut dyn Random) -> Lined {
+pub(crate) fn talker(random: &mut dyn Random) -> Lined {
     let mut account = Lined::new(random);
     account.commit_words(random);
     let vault = account.phone.device.root().vault_head(&account.chain(), T0 + 3, T0 + 3, random).unwrap();
@@ -59,10 +60,18 @@ fn talker(random: &mut dyn Random) -> Lined {
 }
 
 /// The account rotated by its words, the handoff on its line and the phone holding the new ARK.
-fn rotate(account: &mut Lined, now: u64, random: &mut dyn Random) {
+pub(crate) fn rotate(account: &mut Lined, now: u64, random: &mut dyn Random) {
+    rotate_by(account, &plan(now, Authority::Words, Words::Typed { entropy: &ENTROPY, wrap: None }), random);
+}
+
+/// [`rotate`], where the account has a talk card.
+fn rotate_talk(account: &mut Lined, now: u64, random: &mut dyn Random) {
+    rotate_by(account, &Plan { talk: true, ..plan(now, Authority::Words, Words::Typed { entropy: &ENTROPY, wrap: None }) }, random);
+}
+
+fn rotate_by(account: &mut Lined, by_words: &Plan<'_>, random: &mut dyn Random) {
     let chain = account.chain();
-    let by_words = plan(now, Authority::Words, Words::Typed { entropy: &ENTROPY, wrap: None });
-    let pending = account.phone.device.begin_rotation_on_line(&chain, &by_words, &account.line, random).unwrap();
+    let pending = account.phone.device.begin_rotation_on_line(&chain, by_words, &account.line, random).unwrap();
     let rotated = account.phone.device.finish_rotation(pending, &chain, None, random).unwrap();
     account.heads.push(rotated.head);
     account.line.push(rotated.handoff.unwrap());
@@ -309,6 +318,89 @@ fn a_rotation_turns_and_links_the_name_and_a_record_from_before_it_still_opens()
     let (chain, root) = (account.chain(), account.phone.device.root());
     for (record, number) in [(&before, Number { rotations: 0, n: 3 }), (&after, Number { rotations: 1, n: 1 })] {
         assert_eq!(talk::open(root, &chain, &served(record)).unwrap().number(), number, "through one link and through two");
+    }
+}
+
+#[test]
+fn a_rotation_keeps_the_next_keys_with_the_new_ark_until_their_record_and_card_are_stored() {
+    let random = &mut Counter(8850);
+    let mut account = talker(random);
+    let before = account.chain();
+    assert!(account.phone.device.rotated_talk(&before, READY, random).unwrap().is_none(), "nothing waits on a device that rotated nothing");
+    let removed = PlatformDevice::read_kept(&account.phone.device.kept().unwrap(), None).unwrap();
+    rotate_talk(&mut account, READY, random);
+    let (chain, device) = (account.chain(), &account.phone.device);
+    // Nothing of them is sent before the head is stored, and the card is one the new head's chain takes.
+    assert_eq!(device.rotated_talk(&before, READY + 1, random).err(), Some(Code::KeyMismatch));
+    let made = device.rotated_talk(&chain, READY + 1, random).unwrap().unwrap();
+    let card = talk::verify_own_card(&chain, &made.card).unwrap();
+    assert_eq!((card.number, card.public), (Number { rotations: 1, n: 1 }, made.keys.public().unwrap()));
+    assert_eq!(talk::open(device.root(), &chain, &served(&made)).unwrap().public().unwrap(), card.public);
+
+    assert_eq!(talk::open(removed.root(), &chain, &served(&made)).err(), Some(Code::WrongRecipient), "the replaced ARK opens nothing made after it");
+
+    // The device stops here and starts again from what it kept: the same card, and the same record.
+    let mut again = PlatformDevice::read_kept(&device.kept().unwrap(), None).unwrap();
+    let retried = again.rotated_talk(&chain, READY + 2, random).unwrap().unwrap();
+    assert_eq!((&retried.card, &retried.item), (&made.card, &made.item));
+    assert_eq!(talk::open(device.root(), &chain, &served(&retried)).unwrap().public().unwrap(), card.public);
+
+    // Once they are stored it keeps what a device always kept, in the form an earlier core reads.
+    again.talk_stored();
+    assert!(again.rotated_talk(&chain, READY + 3, random).unwrap().is_none());
+    let kept = again.kept().unwrap();
+    let kept = cbor::decode(&kept, kept.len()).unwrap();
+    let names: Vec<&str> = kept.as_map().unwrap().iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["v", "id", "ark", "keys", "type"]);
+
+    // The next rotation has keys of its own, and the count goes on.
+    rotate_talk(&mut account, READY + 4, random);
+    let made = account.phone.device.rotated_talk(&account.chain(), READY + 5, random).unwrap().unwrap();
+    assert_eq!(made.keys.number(), Number { rotations: 2, n: 1 });
+}
+
+#[test]
+fn a_rotated_accounts_keys_wait_for_its_first_epoch_of_the_name() {
+    let random = &mut Counter(8860);
+    let mut account = Lined::new(random);
+    account.commit_words(random);
+    let vault = account.phone.device.root().vault_head(&account.chain(), T0 + 3, T0 + 3, random).unwrap();
+    account.heads.push(vault);
+    rotate_talk(&mut account, READY, random);
+    let refused = account.phone.device.rotated_talk(&account.chain(), READY + 1, random).err();
+    assert_eq!(refused, Some(Code::NoCurrentEpoch), "the rotation went through, and the name comes next");
+    let first = listing(&account, entry(account.phone.device.root(), 1, READY + 2), READY + 2, random);
+    account.heads.push(first);
+    assert!(account.phone.device.rotated_talk(&account.chain(), READY + 3, random).unwrap().is_some());
+}
+
+#[test]
+fn a_kept_device_with_talk_keys_of_another_form_is_no_kept_device() {
+    let random = &mut Counter(8870);
+    let mut account = talker(random);
+    rotate_talk(&mut account, READY, random);
+    let kept = account.phone.device.kept().unwrap();
+    let kept = cbor::decode(&kept, kept.len()).unwrap();
+    let kept = kept.as_map().unwrap();
+    let waiting = kept.get("talk").and_then(Value::as_map).unwrap();
+    let read = |talk: Value| {
+        let bytes = cbor::encode(&Value::Map(kept.without(&["talk"]).with("talk", talk).unwrap())).unwrap();
+        PlatformDevice::read_kept(&bytes, None).map(|_| ())
+    };
+    assert_eq!(read(Value::Map(waiting.clone())), Ok(()));
+    let with = |name: &str, value: Value| Value::Map(waiting.without(&[name]).with(name, value).unwrap());
+    for wrong in [
+        Value::Bool(true),
+        Value::Map(waiting.without(&["card"])),
+        with("more", Value::Int(1)),
+        with("talk", Value::bytes(&[7; 32])),
+        with("alert", Value::bytes(&[7; 32])),
+        with("alert", Value::bytes(&[7; 31])),
+        with("card", Value::bytes(b"no card")),
+        with("card", Value::text("no card")),
+        with("item", Value::text("short")),
+    ] {
+        assert_eq!(read(wrong), Err(Code::InvalidObject));
     }
 }
 

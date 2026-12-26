@@ -103,10 +103,24 @@ describe("the namespaces whose objects are made in a jurisdiction", () => {
     );
   });
 
+  it("are named by the edge for a chat's object only where CHAT is declared and where a place's chats are chosen, and chatStub asks syloJurisdiction", () => {
+    expect(naming("apps/edge/src", "CHAT")).toEqual([
+      "chat/chat-stub.ts: readonly CHAT?: DurableObjectNamespace<Chat>;",
+      "services/choose.ts: return offersChats(readDeployment(env.SYLO_ENV)) ? env.CHAT : undefined;",
+    ]);
+    expect(read("apps/edge/src/chat/chat-stub.ts")).toContain(
+      [
+        "  const jurisdiction = syloJurisdiction(readDeployment(deployment));",
+        "  const chats = jurisdiction === undefined ? namespace : namespace.jurisdiction(jurisdiction);",
+        "  return chats.get(chats.idFromName(chat));",
+      ].join("\n"),
+    );
+  });
+
   // A class bound under a second name would be a second way to its objects. A call's own object is the one made in no jurisdiction, on
   // purpose (apps/edge/src/phone/call-stub.ts): it holds nothing that opens the person's data.
-  it("are production's only bindings of those classes: the edge's SYLO and the calls' own object, and the key-release Worker's PERSON", () => {
-    expect(productionBindings("apps/edge/wrangler.jsonc")).toEqual(["SYLO: Sylo", "PHONE_CALL: PhoneCall"]);
+  it("are production's only bindings of those classes: the edge's SYLO, the calls' own object and the chats', and the key-release Worker's PERSON", () => {
+    expect(productionBindings("apps/edge/wrangler.jsonc")).toEqual(["SYLO: Sylo", "PHONE_CALL: PhoneCall", "CHAT: Chat"]);
     expect(productionBindings("apps/keyrelease/wrangler.jsonc")).toEqual(["PERSON: PersonObject"]);
   });
 

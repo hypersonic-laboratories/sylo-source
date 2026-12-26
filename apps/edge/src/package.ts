@@ -28,6 +28,7 @@ import { packageFileId } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { type KeptBlob, keptBlobs, keptBlobsOf } from "./at-home/blobs.ts";
 import { HOME_DISK_KEY } from "./at-home/disk.ts";
+import { OWN_CHAT_KEY_PREFIX, OWN_CHAT_TABLES } from "./chat/own-store.ts";
 import { SCHEMA_STAMP_KEY } from "./migrate-once.ts";
 import {
   ByteReader,
@@ -109,7 +110,8 @@ const MAX_PARTS = 1024;
  * Sylos put here, the ids taken from each sender, the senders' counts, the ids it opened or saw withdrawn and the `hello`s that came; and what waits to be sent (src/peers-outbox.ts, rules 66
  * and 68), made again from the records of `people_items`, which a package does carry. Whoever made a package could write any list or
  * count, so none is carried and none is taken: the importer's own stay, the blocks come back from the backend at the next activation, and a device signs each pin
- * again. Neither exported nor replaced on import.
+ * again. Neither exported nor replaced on import. And the person's list of chats with what each is still to be told (src/chat/own-store.ts, the chats spec's rules 8,
+ * 15 and 29): it stays with the object the chats call, wherever the Sylo lives.
  */
 const OWN_TABLES: readonly string[] = Object.freeze([
   "chain_heads",
@@ -146,6 +148,7 @@ const OWN_TABLES: readonly string[] = Object.freeze([
   "peer_waits",
   "peer_withdrawn",
   "peer_forgotten",
+  ...OWN_CHAT_TABLES,
 ]);
 /** The table an import holds what a package's parts opened to in, until it replaces the storage from it (`importPackage`). */
 export const IMPORT_TABLE = "package_import";
@@ -168,7 +171,7 @@ export const HOME_MOVE_KEY = "home.move";
  * day, the not-opened count, the standing, card and test pairs as last read, and the rotations its pins were signed under. An imported package must never
  * set a limit's count or admit a sender.
  */
-const OWN_KEY_PREFIXES: readonly string[] = Object.freeze(["move.", "chain.", "rotations.", PEER_KEY_PREFIX]);
+const OWN_KEY_PREFIXES: readonly string[] = Object.freeze(["move.", "chain.", "rotations.", PEER_KEY_PREFIX, OWN_CHAT_KEY_PREFIX]);
 /** A move back's leave record at home (the home spec, rule 65), the object's own as the move in's record is. */
 export const HOME_LEAVE_KEY = "home.leave";
 /** The move back's record in the cloud (./home/back.ts), kept over the import it makes. */

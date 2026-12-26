@@ -15,20 +15,38 @@ function fixtureTables(): Set<string> {
   return new Set([...rows.matchAll(/^ {4}([a-z]\w*): \{/gm)].map(([, table]) => table as string));
 }
 
-/** The object's own tables, which no package carries: `OWN_TABLES` in package.ts. */
-function ownTables(): Set<string> {
-  const listed = readFileSync(join(EDGE_SRC, "package.ts"), "utf8").match(/const OWN_TABLES: readonly string\[\] = Object\.freeze\(\[([^\]]*)\]\)/)?.[1];
-  if (listed === undefined) {
-    throw new Error("package.ts lists no OWN_TABLES");
-  }
-  return new Set([...listed.matchAll(/"([^"]+)"/g)].map(([, table]) => table as string));
+/** The names a frozen list of strings writes out, `const <name>: readonly string[] = Object.freeze([...])`, in a source file. */
+function frozenList(source: string, name: string): string | undefined {
+  return source.match(new RegExp(`const ${name}: readonly string\\[\\] = Object\\.freeze\\(\\[([^\\]]*)\\]\\)`))?.[1];
 }
 
 /**
- * Files whose tables are not in a person's Sylo's storage: the news pool's and a phone call's own objects, and a dev user's plaintext store,
+ * The object's own tables, which no package carries: `OWN_TABLES` in package.ts. A list spread into it (`...OWN_CHAT_TABLES`) is read where
+ * package.ts imports it from, so each of its names counts as written there, and one that can't be found fails rather than counting none.
+ */
+function ownTables(): Set<string> {
+  const source = readFileSync(join(EDGE_SRC, "package.ts"), "utf8");
+  const listed = frozenList(source, "OWN_TABLES");
+  if (listed === undefined) {
+    throw new Error("package.ts lists no OWN_TABLES");
+  }
+  const tables = [...listed.matchAll(/"([^"]+)"/g)].map(([, table]) => table as string);
+  for (const [, spread] of listed.matchAll(/\.\.\.([A-Z_]+)/g)) {
+    const from = source.match(new RegExp(`import \\{[^}]*\\b${spread}\\b[^}]*\\} from "(\\./[^"]+)"`))?.[1];
+    const inner = from === undefined ? undefined : frozenList(readFileSync(join(EDGE_SRC, from), "utf8"), spread as string);
+    if (inner === undefined) {
+      throw new Error(`package.ts spreads ${spread} into OWN_TABLES, but no file it imports lists it`);
+    }
+    tables.push(...[...inner.matchAll(/"([^"]+)"/g)].map(([, table]) => table as string));
+  }
+  return new Set(tables);
+}
+
+/**
+ * Files whose tables are not in a person's Sylo's storage: the news pool's, a phone call's and a chat's own objects, and a dev user's plaintext store,
  * which has no keys and never moves.
  */
-const NOT_THE_SYLOS = new Set(["news-pool.ts", "phone/call-object.ts", "plain-store.ts"]);
+const NOT_THE_SYLOS = new Set(["chat/chat-store.ts", "news-pool.ts", "phone/call-object.ts", "plain-store.ts"]);
 
 function sourceFiles(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
@@ -56,6 +74,7 @@ describe("the package's fixture", () => {
     const fixture = fixtureTables();
     const own = ownTables();
     expect(own.has("chain_heads")).toBe(true);
+    expect(own.has("own_chats")).toBe(true);
     const missing = [...made].filter(([table]) => !fixture.has(table) && !own.has(table)).map(([table, file]) => `${table} (${file})`);
     expect(missing, "give each a row in fixtureRows, apps/edge/src/package-fixtures/rows.ts").toEqual([]);
   });

@@ -343,6 +343,7 @@ The live Hub (`Services.hub`) is no Cloudflare resource, so it has no row: the c
 | `IMAGES` | replaced | A library in a sandbox of the runtime's own, with no keys and no network, makes a picture again on the person's computer |
 | `NEWS_POOL` | replaced | A home reads the shared pool through the gateway's `news_pool` role: each read carries a time and a number, and your Sylo chooses on the person's computer. |
 | `PHONE_CALL` | replaced | The relay runs a call's line and hands the record to the computer |
+| `CHAT` | cloud-only | A chat between two people is neither's own object, so no computer holds it. A home refuses the chats' routes |
 | `BOX_BACKUPS` | cloud-only | A home has no box, so nothing backs one up. The relay's side reads it for a move |
 | `COUNTS` | cloud-only | The anonymous product counts go to the cloud's own Analytics Engine dataset; a self-hosted Sylo sends no count to anyone |
 | `HOME_LIMIT` | cloud-only | Limits who may open a tunnel, at the relay |

@@ -359,6 +359,7 @@ describe("the route table", () => {
       "put_contact_photos",
       "put_card",
       "put_line",
+      "put_talk_card",
       "post_slack_link_confirm",
       "delete_slack_link",
     ];
@@ -414,6 +415,7 @@ describe("the route table", () => {
     expect(callersOf("get_person")).toEqual(["service", "app"]);
     expect(callersOf("put_card")).toEqual(["app"]);
     expect(callersOf("put_line")).toEqual(["app"]);
+    expect(callersOf("put_talk_card")).toEqual(["app"]);
     const account = encodeBase64url(new Uint8Array(32).fill(4));
     const get = (target: string, credentials: "signature" | "bearer" | "host" | "review") => decodeRequest({ credentials, method: "GET", target });
     expect(get("/v1/people/self", "signature")).toMatchObject({ ok: true, route: { name: "get_people_self" }, params: {} });

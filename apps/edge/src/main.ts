@@ -5,6 +5,10 @@ import type { SlackDelivered, SlackEnvelope } from "@sylo/slack/contract";
 import { BoxHomeRoute } from "./box/home-route.ts";
 import { readHost, readWhere, WHERE_DEV_PATH } from "./box/mac-route.ts";
 import { boxDevAction, isBoxDevRoute } from "./box/sylo-box.ts";
+import { Chat } from "./chat/chat-object.ts";
+import { ownChatRoute } from "./chat/own-routes.ts";
+import { isOwnChatRoute } from "./chat/own-wire.ts";
+import { chatRoute, isChatRoute } from "./chat/routes.ts";
 import {
   CHROME_HOST_SUBPROTOCOL,
   COUNTRY_HEADER,
@@ -91,7 +95,7 @@ import type { SyloEnv } from "./sylo-env.ts";
 
 // The Workers runtime finds Durable Object classes among the main module's exports, and the entrypoint the box's route reaches
 // (src/box/home-route.ts), which your Sylo hands the box's container as `ctx.exports.BoxHomeRoute`.
-export { BoxHomeRoute, NewsPool, PhoneCall, Sylo };
+export { BoxHomeRoute, Chat, NewsPool, PhoneCall, Sylo };
 
 /**
  * The bindings routing reads, both Worker secrets set outside the repo. `SESSION_TOKEN_KEYS` holds the backend's public keys for session
@@ -513,11 +517,12 @@ async function callStop(request: Request, env: EdgeEnv, pathname: string, accoun
 
 /**
  * Whether a source is past the tunnel's limit, which its upgrades and a call's stop share: by Cloudflare's binding wherever one is bound, as in the
- * cloud; with none, by this place's own count where it keeps one (a standalone server's, `Services.sourceLimits`).
+ * cloud; with none, by this place's own count where it keeps one (a standalone server's, `Services.sourceLimits`). With `counted` the source's
+ * requests are counted apart: the chats', which never use up the tunnel's.
  */
-async function pastHomeLimit(request: Request, env: EdgeEnv): Promise<boolean> {
+async function pastHomeLimit(request: Request, env: EdgeEnv, counted = ""): Promise<boolean> {
   if (env.HOME_LIMIT !== undefined) {
-    return !(await env.HOME_LIMIT.limit({ key: await sourceKey(request) })).success;
+    return !(await env.HOME_LIMIT.limit({ key: `${counted}${await sourceKey(request)}` })).success;
   }
   return whenOffered(sourceLimitsFor(env))?.admit("home", request, Date.now()) === false;
 }
@@ -867,10 +872,23 @@ const DEV_ROUTES: Readonly<Record<string, (request: Request, env: EdgeEnv) => Pr
   "/dev/core-memory": coreMemoryForDev,
 });
 
-/** The routes that take no account: the health check, the site icons, and a server's proof where the place has a server's identity. */
+/**
+ * The routes that take no session: the health check, the site icons, a server's proof where the place has a server's identity, a chat's, which go by the
+ * pass a device shows (the chats spec, rule 5), and those of a person's own list of chats, which go by a request proof (rule 6 there).
+ */
 function openRoute(request: Request, env: EdgeEnv, pathname: string): Response | Promise<Response> | undefined {
   if (request.method === "GET" && pathname === "/health") {
     return health(env);
+  }
+  if (isChatRoute(pathname)) {
+    return chatRoute(request, env);
+  }
+  if (isOwnChatRoute(pathname)) {
+    return ownChatRoute(request, env, {
+      own: (account) => syloStub(env, `${account}.main`),
+      pastLimit: (asked) => pastHomeLimit(asked, env, "chats:"),
+      retryMs: Number(HOME_RETRY_AFTER_SECONDS) * 1000,
+    });
   }
   // Only a place with a server's identity has the route (crypto objects spec, rule 370); anywhere else the path is answered as any unknown one.
   const identity = pathname === SERVER_PROOF_PATH ? whenOffered(serverIdentityFor(env)) : undefined;

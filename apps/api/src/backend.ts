@@ -54,6 +54,7 @@ import { getScopeWraps, putScopeWrap } from "./v1/scope-wraps.ts";
 import { slackHandlers, sweepSlackStates } from "./v1/slack-install.ts";
 import { slackLinkDeviceHandlers, slackLinkEdgeHandlers, sweepSlackLinkStates } from "./v1/slack-link.ts";
 import { deleteAiConsent, getStanding, putAiConsent, putTerms, sweepWarnings } from "./v1/standing.ts";
+import { putTalkCard } from "./v1/talk-cards.ts";
 import { getUnlockLog, postRelease, postUnlockLog } from "./v1/unlock-log.ts";
 import { getUsage, putStorageRoom, storageBoundOf } from "./v1/usage.ts";
 
@@ -226,6 +227,7 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     list_contact_photos: listContactPhotos(pool),
     put_card: putCard(store),
     put_line: putLine({ ...store, ...(deps.lineAttemptsPerHour === undefined ? {} : { lineAttemptsPerHour: deps.lineAttemptsPerHour }) }),
+    put_talk_card: putTalkCard({ pool, chains, deployment: config.deployment }),
     get_person: getPerson({ ...people, ...(deps.personReadsPerHour === undefined ? {} : { readsPerHour: deps.personReadsPerHour }) }),
     get_people_self: getPeopleSelf(people),
     ...pairings.app,
@@ -315,8 +317,8 @@ export const ENDED_SWEEP_EVERY = 60;
 /**
  * Forgets, once a minute, the nonces and sign-in codes nothing can use any more and the pairings past their time, and once an hour the
  * intents and sessions that ended more than a day ago, the deposits whose intent has ended, the reports kept 90 days (a person report's from its
- * newest entry), the warnings kept 90 days, the review records kept a year, the invites kept 90 days, the replaced cards and lines kept 90 days, the pairing ids taken a
- * day ago, the logins that ended 30 days ago, the join notices' asks a day old, the Stripe events and Apple's notifications kept 30 days and the
+ * newest entry), the warnings kept 90 days, the review records kept a year, the invites kept 90 days, the replaced cards, lines and talk cards
+ * kept 90 days, the pairing ids taken a day ago, the logins that ended 30 days ago, the join notices' asks a day old, the Stripe events and Apple's notifications kept 30 days and the
  * billing counts of the hours before the previous one, and with it the edition's `hourly` jobs, in their order. Each minute it also runs the purge's
  * pass, when given one (rule 121), and the `minutely` jobs (the queued notices' emails, rules 211 and 212). Returns the stop.
  */
@@ -402,8 +404,8 @@ export function sweepBillingCounts(db: Pick<pg.Pool, "query">, at: number): Prom
 }
 
 /**
- * The people records past their time (rules 115, 182, 186, 205 and 209): person reports 90 days from their newest entry, warnings at 90 days,
- * review records at a year, invites 90 days from when they were made, and a replaced card or line 90 days from when it was replaced.
+ * The people records past their time (rules 115, 182, 186, 205, 209 and 236): person reports 90 days from their newest entry, warnings at 90 days,
+ * review records at a year, invites 90 days from when they were made, and a replaced card, line or talk card 90 days from when it was replaced.
  */
 export async function sweepPeople(pool: Pick<pg.Pool, "query">, at: number): Promise<number> {
   const swept = await Promise.all([

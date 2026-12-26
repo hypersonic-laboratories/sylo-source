@@ -7,6 +7,7 @@ mod backup;
 mod calls;
 mod card;
 mod chain;
+mod chat;
 mod device;
 mod fill;
 mod home;
@@ -58,6 +59,8 @@ use sylo_crypto_core::root::{HeldLogins, Root};
 #[cfg(not(target_arch = "wasm32"))]
 use sylo_crypto_core::rotate::{Held as HeldRotation, Pending};
 use sylo_crypto_core::service::ServiceKey;
+#[cfg(not(target_arch = "wasm32"))]
+use sylo_crypto_core::talk_handle::Talk;
 use sylo_crypto_core::trace::TraceKey;
 use sylo_crypto_core::vault::Blind;
 use sylo_crypto_core::version::CORE_VERSION;
@@ -188,6 +191,9 @@ pub(crate) enum Object {
     /// A head that changes the trusted set, held back until its line statement is signed (rule 357).
     #[cfg(not(target_arch = "wasm32"))]
     LineAct(Box<Act>),
+    /// A talk record's keys and the chat secrets opened with them (crypto objects spec, rule 374).
+    #[cfg(not(target_arch = "wasm32"))]
+    Talk(Box<Talk>),
     #[cfg(feature = "card-pay")]
     CardCode(Box<card::CardCode>),
 }
@@ -432,13 +438,15 @@ impl State {
             "rotation" => (matches!(object, Object::Rotation(_) | Object::HeldRotation(_)), "not a rotation"),
             #[cfg(not(target_arch = "wasm32"))]
             "line_act" => (matches!(object, Object::LineAct(_)), "not a head held for its line statement"),
+            #[cfg(not(target_arch = "wasm32"))]
+            "talk" => (matches!(object, Object::Talk(_)), "not talk keys"),
             #[cfg(feature = "card-pay")]
             "card_code" => (matches!(object, Object::CardCode(_)), "not a card's code"),
             _ => {
                 return Err(misuse(
                     "kind is service_key, chain, activation, dev, device, vault_request, keyrelease, pairing, fill_key, view, trace_key, recording_part, \
                      backup_sealer, restore_key, backup_opener, home_channel, package_opening, file_list, rest_key, web_device, held, server_challenge, \
-                     server_connection, proven, server_key, rotation, line_act or card_code",
+                     server_connection, proven, server_key, rotation, line_act, talk or card_code",
                 ));
             }
         };
@@ -524,7 +532,7 @@ impl State {
             | Object::Proven(_)
             | Object::ServerKey(_) => Err(misuse("not a dev or platform device")),
             #[cfg(not(target_arch = "wasm32"))]
-            Object::Rotation(_) | Object::HeldRotation(_) | Object::LineAct(_) => Err(misuse("not a dev or platform device")),
+            Object::Rotation(_) | Object::HeldRotation(_) | Object::LineAct(_) | Object::Talk(_) => Err(misuse("not a dev or platform device")),
             #[cfg(feature = "card-pay")]
             Object::CardCode(_) => Err(misuse("not a dev or platform device")),
         }
@@ -728,6 +736,23 @@ impl State {
             return Err(misuse("not a head held for its line statement"));
         }
         if let Some(Object::LineAct(act)) = self.handles.remove(&handle) { Ok(act) } else { Err(misuse(NO_HANDLE)) }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn talk(&self, handle: u32) -> Result<&Talk, Fault> {
+        if let Object::Talk(talk) = self.get(handle)? { Ok(talk) } else { Err(misuse("not talk keys")) }
+    }
+
+    /// Runs `operate` on talk keys with the rest of the state at hand (the account's chain), as [`State::with_pairing_and`] does.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn with_talk<T>(&mut self, handle: u32, operate: impl FnOnce(&mut Talk, &State) -> Result<T, Fault>) -> Result<T, Fault> {
+        let taken = if matches!(self.handles.get(&handle), Some(Object::Talk(_))) { self.handles.remove(&handle) } else { None };
+        let Some(Object::Talk(mut taken)) = taken else {
+            return Err(misuse("not talk keys"));
+        };
+        let result = operate(&mut taken, self);
+        self.handles.insert(handle, Object::Talk(taken));
+        result
     }
 
     /// Takes a vault request out of the map, so it opens at most one vault: a handle of another kind is refused and stays.
@@ -1014,6 +1039,28 @@ fn finish(outcome: Result<Tape, Fault>) -> (Status, Vec<u8>) {
     }
 }
 
+/// What only a person's full device makes for other people: a line's statements and the heads held for them, a card, talk keys, and what it
+/// signs, seals and opens in a chat. Native instances only.
+#[cfg(not(target_arch = "wasm32"))]
+fn between_people(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
+    match operation.split_once('.').unwrap_or((operation, "")) {
+        // a line statement, and a head held back for one (crypto objects rule 357)
+        ("line", _) | ("device", "sign_head_on_line" | "sign_change_head_on_line") => peers::device::dispatch(operation, args, state, random),
+        (family @ ("dev" | "device"), "peer_card") => peers::device::card(family, args, state, random),
+        (family @ ("dev" | "device"), action @ ("make_talk" | "open_talk")) => talk::device::dispatch(family, action, args, state, random),
+        // the talk keys a rotation made, until they are stored (crypto objects rule 383)
+        ("device", "rotated_talk") => talk::device::rotated(args, state, random),
+        ("device", "talk_stored") => {
+            state.platform_mut(args.handle("handle")?)?.talk_stored();
+            Ok(results([]))
+        }
+        // the calls that put a chat's secret behind a talk handle, and the others (crypto objects rules 374 and 378 to 382)
+        ("talk", action @ ("open_key_set" | "make_key_set")) => chat::device::key_set(action, args, state, random),
+        ("talk", action) => chat::device::dispatch(action, args, state, random),
+        _ => Err(unknown(operation)),
+    }
+}
+
 fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random, transport: Option<&mut dyn Transport>) -> Result<Tape, Fault> {
     let (family, _) = operation.split_once('.').unwrap_or((operation, ""));
     match family {
@@ -1053,24 +1100,24 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         }
         // a card, a line, a contact's record and a signed item checked with no key (crypto objects rules 347, 349, 350, 358 and 359)
         "peer_card" | "peer_line" | "contact_pin" | "person" | "peer_item" => peers::dispatch(operation, args, state),
+        // a talk card on its account's own chain, and a contact's on a native instance (crypto objects rule 376)
+        "talk_card" => talk::dispatch(operation, args, state),
+        // a chat's name, running hash and log, and the checks of what its people sign (crypto objects rules 377 to 381)
+        "chat" => chat::dispatch(operation, args),
         // A line statement's members and its signature (crypto objects spec, rule 357): native instances, and the test build, where a dev
         // account signs its first statement with its identity key for the tools that stand in for a phone; never the release module.
         #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "line" if matches!(operation, "line.first_members" | "line.sign") => peers::statement::dispatch(operation, args, state, random),
-        // What else only a full device makes of a line (rule 357), a head held back for its statement: native instances only.
         #[cfg(not(target_arch = "wasm32"))]
-        "line" => peers::device::dispatch(operation, args, state, random),
+        "line" | "talk" => between_people(operation, args, state, random),
         #[cfg(not(target_arch = "wasm32"))]
-        "device" if matches!(operation, "device.sign_head_on_line" | "device.sign_change_head_on_line") => {
-            peers::device::dispatch(operation, args, state, random)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        "dev" | "device" if matches!(operation.split_once('.'), Some((_, "peer_card"))) => peers::device::card(family, args, state, random),
-        // a talk card on its account's own chain, and a contact's on a native instance (crypto objects rule 376)
-        "talk_card" => talk::dispatch(operation, args, state),
-        #[cfg(not(target_arch = "wasm32"))]
-        "dev" | "device" if matches!(operation.split_once('.'), Some((_, "make_talk" | "open_talk"))) => {
-            talk::device::dispatch(family, operation.split_once('.').map_or("", |(_, action)| action), args, state, random)
+        "dev" | "device"
+            if matches!(
+                operation.split_once('.'),
+                Some((_, "sign_head_on_line" | "sign_change_head_on_line" | "peer_card" | "make_talk" | "open_talk" | "rotated_talk" | "talk_stored"))
+            ) =>
+        {
+            between_people(operation, args, state, random)
         }
         "bundle" | "chain" | "request_proof" | "intent" | "activation_request" | "cancel" | "connection" | "approval" | "receipt" | "consent"
         | "transcendence" | "preapproval" | "host_proof" | "home_ticket" | "tunnel_proof" | "channel_proof" | "home_move" | "home_receipt"
@@ -1203,7 +1250,7 @@ mod tests {
         let (_, after) = run(&mut state, &mut random, "version", vec![]);
         assert_eq!(member(&after, "core"), member(&before, "core"), "the same before and after: it is the build's, not the instance's");
         // A deliberate pin: the change that raises CORE_VERSION (a core that learns what an older one refuses) changes this line with it.
-        assert_eq!(CORE_VERSION, 4);
+        assert_eq!(CORE_VERSION, 5);
     }
 
     #[test]
@@ -2322,13 +2369,14 @@ mod tests {
         assert!(!matches!(&message, Tape::Text(text) if text.contains("no home")), "{message:?}");
     }
     /// The dispatcher's sources, read as text: `ops.rs` and each module it declares, by name.
-    const SOURCES: [(&str, &str); 29] = [
+    const SOURCES: [(&str, &str); 30] = [
         ("activation", include_str!("ops/activation.rs")),
         ("app_seal", include_str!("ops/app_seal.rs")),
         ("backup", include_str!("ops/backup.rs")),
         ("calls", include_str!("ops/calls.rs")),
         ("card", include_str!("ops/card.rs")),
         ("chain", include_str!("ops/chain.rs")),
+        ("chat", include_str!("ops/chat.rs")),
         ("device", include_str!("ops/device.rs")),
         ("fill", include_str!("ops/fill.rs")),
         ("home", include_str!("ops/home.rs")),

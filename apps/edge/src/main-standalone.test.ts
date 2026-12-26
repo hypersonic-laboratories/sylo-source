@@ -18,6 +18,7 @@ const NOT_BOUND = [
   "COUNTS",
   "NEWS_POOL",
   "PHONE_CALL",
+  "CHAT",
   "BOX_BACKUPS",
   "PLACE_LIMIT",
   "HOME_LIMIT",

@@ -427,6 +427,111 @@ export interface TalkCard extends TalkKeys {
   readonly account: Uint8Array;
 }
 
+/** Talk keys a device made (crypto objects spec, rules 373 to 375): the vault record that keeps them, `id` at version 1 under the kind `talk`,
+ * stored before their `card` is sent; their public halves; and the handle that holds them. */
+export interface TalkMade {
+  readonly id: string;
+  readonly envelope: Uint8Array;
+  readonly card: Uint8Array;
+  readonly keys: TalkKeys;
+  readonly talk: Talk;
+}
+
+/** What names one talk card (crypto objects spec, rule 372): its account and its number. */
+export interface TalkCardName {
+  readonly account: Uint8Array;
+  readonly rotations: number;
+  readonly n: number;
+}
+
+/** An entry of a chat's log (crypto objects spec, rule 381): its number and its id, 0 and 32 zero bytes for none. */
+export interface ChatLogPlace {
+  readonly n: number;
+  readonly id: Uint8Array;
+}
+
+/** A message's place in its chat: its number and the running hash after it (crypto objects spec, rule 377), 0 and 32 zero bytes for none. */
+export interface ChatRunPlace {
+  readonly seq: number;
+  readonly run: Uint8Array;
+}
+
+/** A statement of an account's line (crypto objects spec, rule 356): its number and its id. */
+export interface LinePlace {
+  readonly n: number;
+  readonly id: Uint8Array;
+}
+
+/** A line of an account's as the caller knows it from outside a chat's log (crypto objects spec, rule 381): from its contact pin, or for its own
+ * account from its own chain, never from a server's word alone. `id` is its first id, and `statement` the newest statement of it the caller holds,
+ * null on purpose for none. `line` has the statements, whole, that lead there from where the log's line ends, when it ends before that one. */
+export interface KnownLine {
+  readonly account: Uint8Array;
+  readonly id: Uint8Array;
+  readonly statement: LinePlace | null;
+  readonly line?: readonly Uint8Array[];
+}
+
+/** A talk card a chat's log took in: its bytes, who put it there, where what its person's card before it signed ends, and the statement of its line
+ * it stands at. */
+export interface ChatCard {
+  readonly card: Uint8Array;
+  readonly step: "own" | "brought";
+  readonly cut: ChatRunPlace;
+  readonly statement: LinePlace;
+}
+
+/** A line of an account's in a chat's log: the ids of its statements from number 0, 32 bytes each, one after another; `held`, the highest number at
+ * which a caller knew the same statement; and its cards, oldest first. A card at a statement past `held` isn't borne out yet. With `held` null nobody
+ * vouched for the line, and its cards have another name: they are there for the check that goes on from this log. Nothing is sealed to one, and no
+ * word signed under one is shown. */
+export type ChatLine =
+  | { readonly ids: Uint8Array; readonly held: number; readonly cards: readonly ChatCard[] }
+  | { readonly ids: Uint8Array; readonly held: null; readonly unvouched: readonly ChatCard[] };
+
+/** What a chat's log says of one account: the last statement its entries carry, whole; its lines, the one it has now last, whose last card is its
+ * newest; and the first id its own entries give for the other person's line, there only when a caller vouched for this one's. */
+export interface ChatPerson {
+  readonly account: Uint8Array;
+  readonly last: Uint8Array;
+  readonly lines: readonly ChatLine[];
+  readonly other?: Uint8Array;
+}
+
+/** A chat's checked log up to its entry `n`, whose id is `id`: what `verifyChatEntries` gives, and takes back to check what comes next. */
+export interface ChatLog extends ChatLogPlace {
+  readonly chat: string;
+  readonly accounts: readonly ChatPerson[];
+}
+
+/** What a chat's key set says (crypto objects spec, rule 378): its epoch, whose card signed it, whom it is for, each with the box only they
+ * open, and the newest log entry it takes in. */
+export interface ChatKeySet {
+  readonly chat: string;
+  readonly epoch: number;
+  readonly by: TalkCardName;
+  readonly check: Uint8Array;
+  readonly to: readonly (TalkCardName & { readonly box: Uint8Array })[];
+  readonly log: ChatLogPlace;
+  readonly at: number;
+}
+
+/** What a chat's message says (crypto objects spec, rule 379). `card` is the number of its sender's card whose key signed it. */
+export interface ChatMessage {
+  readonly chat: string;
+  readonly epoch: number;
+  readonly from: Uint8Array;
+  readonly card: { readonly rotations: number; readonly n: number };
+  readonly id: Uint8Array;
+  readonly count: number;
+  readonly prev: Uint8Array;
+  readonly words: string;
+  readonly reply?: Uint8Array;
+  readonly seen: ChatRunPlace;
+  readonly log: ChatLogPlace;
+  readonly at: number;
+}
+
 /** A bundle chain to check: the heads from the genesis, and the verifier's pin, or null when it has none: always given, so every caller says
  * whether it holds one (rule 66). The instance's environment says whether the verifier is a production one; a `production` member throws. */
 export interface ChainInput {
@@ -813,7 +918,12 @@ export type ObjectType =
   | "contact-pin"
   | "peer-line"
   | "server-proof"
-  | "talk-card";
+  | "talk-card"
+  | "chat-keys"
+  | "chat-message"
+  | "chat-removal"
+  | "chat-card"
+  | "chat-alert";
 
 /** A verified lock statement (crypto objects spec, rule 306): its id, the device and role that signed it and its window. */
 export interface VerifiedLockStatement {
@@ -2924,6 +3034,103 @@ export class SyloCrypto {
     return result(this.#call("talk_card.verify", args), talkCard);
   }
 
+  /** The name of the direct chat of two accounts (crypto objects spec, rule 377), the same whichever is given first. `wrong_account` for one
+   * account twice. */
+  directChat(a: Uint8Array, b: Uint8Array): Result<{ readonly chat: string }> {
+    return result(this.#call("chat.direct", { a, b }), (results) => ({ chat: text(results.chat) }));
+  }
+
+  /** The running hash of a chat after its message `seq` (crypto objects spec, rule 377): `before` is the one after the message before it, 32
+   * zero bytes for the first, and `hash` the SHA-256 of the message's envelope. */
+  chatRun(input: { readonly chat: string; readonly before: Uint8Array; readonly seq: number; readonly hash: Uint8Array }): Result<{
+    readonly run: Uint8Array;
+  }> {
+    const args = { chat: input.chat, before: input.before, seq: input.seq, hash: input.hash };
+    return result(this.#call("chat.run", args), (results) => ({ run: bytes(results.run) }));
+  }
+
+  /** Checks entries of a chat's log (crypto objects spec, rule 381): all of them from the first, or the ones after `from`, the log an earlier
+   * check gave, or null for none. `first` has every line the caller knows of the two accounts, each account's in the order they were its own, the
+   * one it has now last; none where it knows none, on purpose. A run of entries whose line goes on is given whole. The entry's own codes;
+   * `wrong_chat`; `entry_broken` for a number, a `prev`, a run or an order of statements that doesn't follow; the line's codes; `bad_signature`
+   * for a card its account's identity didn't sign; `stale_card` for one that isn't newer than the account's last here; `unknown_key` for a signer
+   * whose card isn't their newest here, and `bad_signature`. Then, for an account the caller knows a line of: `contact_mismatch` where the log's
+   * isn't the last one known, or has another statement at a number the caller knows, and `stale_line` where it ends before the statement held and
+   * `line` doesn't lead there. It gives the log so far; a refusal leaves the caller with the one it had.
+   *
+   * When the caller's pin or its own line moves, it calls this again with the log it kept, no entries and what it knows now: `contact_mismatch`
+   * then says that the log left the true line, and `chatCardGood` for which messages. It says so too of a log that hasn't got the account's new line
+   * yet, so that line is left out of `first` until the log has it (the chats spec, rule 23). While the log has entries of one account alone, that it
+   * is one of the chat's two is the caller's to check. */
+  verifyChatEntries(input: {
+    readonly chat: string;
+    readonly entries: readonly Uint8Array[];
+    readonly from: ChatLog | null;
+    readonly first: readonly KnownLine[];
+  }): Result<{ readonly log: ChatLog }> {
+    const from = required(input, "from", "the log an earlier check gave, or null for a check from the first entry");
+    const args = {
+      chat: input.chat,
+      entries: [...input.entries],
+      from: from === null ? null : chatLogArguments(from),
+      first: input.first.map(knownLineArguments),
+    };
+    return result(this.#call("chat.verify_entries", args), (results) => ({ log: chatLog(results.log) }));
+  }
+
+  /** Whether a message was signed while the card it names was its sender's (crypto objects spec, rule 381). `message` is its place in the chat, and
+   * `after` has the SHA-256 of each envelope from the message after it to the furthest cut of the cards that came later, those of lines nobody
+   * vouched for left out; where none came later none are read. `first` has every line the caller knows today, a new one that the log hasn't got yet
+   * among them. `unknown_key` for a card that isn't in the log; `stale_line` as in `verifyChatEntries`; and `card_void` for a message past any of
+   * those cuts, for one that a cut's running hash doesn't hold, or under a card the caller can't bear out: one of a line nobody vouched for, one past
+   * where the log left the line the caller knows, or, on a line that ended, past its `held`. A native instance alone. */
+  chatCardGood(input: {
+    readonly log: ChatLog;
+    readonly first: readonly KnownLine[];
+    readonly card: TalkCardName;
+    readonly message: ChatRunPlace;
+    readonly after: readonly Uint8Array[];
+  }): Result<Empty> {
+    const { account, rotations, n } = input.card;
+    const [log, first] = [chatLogArguments(input.log), input.first.map(knownLineArguments)];
+    const args = { log, first, account, rotations, n, ...runPlaceArguments(input.message), after: [...input.after] };
+    return result(this.#call("chat.card_good", args), () => ({}));
+  }
+
+  /** Checks a chat's key set as whoever keeps it does, with no key (crypto objects spec, rule 378): the set's codes; `wrong_chat` for another
+   * chat or epoch; the codes of `card`, the talk card of its maker from the chat's log; `unknown_key` for a set that names another; and
+   * `bad_signature`. What its boxes hold only the people they are for can check. */
+  checkChatKeySet(input: { readonly chat: string; readonly epoch: number; readonly set: Uint8Array; readonly card: Uint8Array }): Result<{
+    readonly set: ChatKeySet;
+  }> {
+    const args = { chat: input.chat, epoch: input.epoch, set: input.set, card: input.card };
+    return result(this.#call("chat.check_key_set", args), (results) => ({ set: chatKeySet(results.set) }));
+  }
+
+  /** Checks a chat's signed message with no key, for a report (crypto objects spec, rule 379): the codes of `card`, the talk card it names, then
+   * its own; `wrong_account` for a card that isn't its sender's; `unknown_key` for one of another number; and `bad_signature`. Anyone can make
+   * up a card: given `identity`, an identity key of the sender's line, `cardSigned` says whether that key signed it, and it is null without. */
+  checkChatMessage(input: { readonly message: Uint8Array; readonly card: Uint8Array; readonly identity: Uint8Array | null }): Result<{
+    readonly message: ChatMessage;
+    readonly cardSigned: boolean | null;
+  }> {
+    const identity = required(input, "identity", "an identity key of the sender's line, or null when the caller has none");
+    return result(this.#call("chat.check_message", { message: input.message, card: input.card, identity }), (results) => ({
+      message: chatMessage(results.message),
+      cardSigned: orNull(results.signed, (signed) => signed === true),
+    }));
+  }
+
+  /** Checks a removal of one of `sender`'s messages in `chat` (crypto objects spec, rule 380), and gives the message's id: the removal's codes;
+   * `wrong_chat`; `wrong_account` for another sender; the codes of `card`, the sender's talk card; `unknown_key` and `bad_signature`. The chat's
+   * object gives the sender's newest card in its log. */
+  verifyChatRemoval(input: { readonly removal: Uint8Array; readonly chat: string; readonly sender: Uint8Array; readonly card: Uint8Array }): Result<{
+    readonly id: Uint8Array;
+  }> {
+    const args = { removal: input.removal, chat: input.chat, sender: input.sender, card: input.card };
+    return result(this.#call("chat.verify_removal", args), (results) => ({ id: bytes(results.id) }));
+  }
+
   /** Checks a signed peer item against one card with no key (crypto objects spec, rule 359): `item` is the signed item as its receiver
    * opened it or its sender made it, and `card` a card the caller verified itself when it stored it. Nothing of the card's own signature
    * or its place on a line is checked here, and none of what a receiver checks at opening (rule 353): no floor, no grace, no `exp`. A
@@ -4038,6 +4245,7 @@ type Kind =
   | "server_key"
   | "rotation"
   | "line_act"
+  | "talk"
   | "card_code";
 
 function platformKeys(keys: readonly PlatformKey[]): TapeMap[] {
@@ -4125,6 +4333,92 @@ function talkKeys(results: TapeMap): TalkKeys {
 
 function talkCard(results: TapeMap): TalkCard {
   return { account: bytes(results.account), ...talkKeys(results) };
+}
+
+function talkCardName(results: TapeMap): TalkCardName {
+  return { account: bytes(results.account), rotations: number(results.rotations), n: number(results.n) };
+}
+
+function logPlace(value: TapeValue | undefined): ChatLogPlace {
+  const place = map(value);
+  return { n: number(place.n), id: bytes(place.id) };
+}
+
+function runPlace(value: TapeValue | undefined): ChatRunPlace {
+  const place = map(value);
+  return { seq: number(place.seq), run: bytes(place.run) };
+}
+
+function chatLine(value: TapeValue): ChatLine {
+  const { ids, held, cards } = map(value);
+  const taken = list(cards).map((card): ChatCard => {
+    const { card: signed, step, cut, statement } = map(card);
+    return { card: bytes(signed), step: text(step) === "own" ? "own" : "brought", cut: runPlace(cut), statement: logPlace(statement) };
+  });
+  return held === undefined ? { ids: bytes(ids), held: null, unvouched: taken } : { ids: bytes(ids), held: number(held), cards: taken };
+}
+
+function chatLog(value: TapeValue | undefined): ChatLog {
+  const log = map(value);
+  const accounts = list(log.accounts).map((person): ChatPerson => {
+    const { account, last, lines, other } = map(person);
+    const said = { account: bytes(account), last: bytes(last), lines: list(lines).map(chatLine) };
+    return other === undefined ? said : { ...said, other: bytes(other) };
+  });
+  return { chat: text(log.chat), ...logPlace(value), accounts };
+}
+
+/** A chat's log as the core's operations take it. */
+function chatLogArguments(log: ChatLog): TapeMap {
+  const accounts = log.accounts.map(({ account, last, lines, other }): TapeMap => {
+    const kept = lines.map((line): TapeMap => {
+      const taken = (line.held === null ? line.unvouched : line.cards).map(({ card, step, cut, statement }): TapeMap => {
+        return { card, step, cut: runPlaceArguments(cut), statement: logPlaceArguments(statement) };
+      });
+      return { ids: line.ids, held: line.held ?? undefined, cards: taken };
+    });
+    return { account, last, lines: kept, other };
+  });
+  return { chat: log.chat, ...logPlaceArguments(log), accounts };
+}
+
+function knownLineArguments(known: KnownLine): TapeMap {
+  const statement = required(known, "statement", "the newest statement of the line you hold, or null for none");
+  return { account: known.account, id: known.id, statement: statement === null ? null : logPlaceArguments(statement), line: [...(known.line ?? [])] };
+}
+
+function logPlaceArguments(place: ChatLogPlace | LinePlace): TapeMap {
+  return { n: place.n, id: place.id };
+}
+
+function runPlaceArguments(place: ChatRunPlace): TapeMap {
+  return { seq: place.seq, run: place.run };
+}
+
+function chatKeySet(value: TapeValue | undefined): ChatKeySet {
+  const set = map(value);
+  const to = list(set.to).map((one) => ({ ...talkCardName(map(one)), box: bytes(map(one).box) }));
+  const [chat, epoch, by, check] = [text(set.chat), number(set.epoch), talkCardName(map(set.by)), bytes(set.check)];
+  return { chat, epoch, by, check, to, log: logPlace(set.log), at: number(set.at) };
+}
+
+function chatMessage(value: TapeValue | undefined): ChatMessage {
+  const said = map(value);
+  const card = map(said.card);
+  const message = {
+    chat: text(said.chat),
+    epoch: number(said.epoch),
+    from: bytes(said.from),
+    card: { rotations: number(card.rotations), n: number(card.n) },
+    id: bytes(said.id),
+    count: number(said.count),
+    prev: bytes(said.prev),
+    words: text(said.words),
+    seen: runPlace(said.seen),
+    log: logPlace(said.log),
+    at: number(said.at),
+  };
+  return said.reply === undefined ? message : { ...message, reply: bytes(said.reply) };
 }
 
 /** A contact card (people spec, rule 55): what one person shows a contact. `to` is 32 zero bytes and `rev` 0 for an invite card. `name`
@@ -6982,24 +7276,29 @@ export class PlatformDevice extends Held {
   /** New talk keys of this account (rules 372 to 375), made in one act: two secrets drawn in the core, the vault record that keeps them, which
    * no browser can read (its box is sealed to the current `talk-box` epoch), and the card the identity key signs for them. `n` counts from 1
    * after each rotation, and `now` is the device's clock. The record, `id` at version 1 under the kind `talk`, is stored before the card is
-   * sent. Neither secret is given. `no_current_epoch` on a chain that lists no `talk-box` epoch yet, and `key_mismatch` for one this
+   * sent. Neither secret is given: `talk` holds them in the instance. `no_current_epoch` on a chain that lists no `talk-box` epoch yet, and `key_mismatch` for one this
    * account's secrets don't give the key of. A native instance alone. */
-  makeTalk(input: { readonly chain: BundleChain; readonly n: number; readonly now: number }): Result<{
-    readonly id: string;
-    readonly envelope: Uint8Array;
-    readonly card: Uint8Array;
-    readonly keys: TalkKeys;
-  }> {
+  makeTalk(input: { readonly chain: BundleChain; readonly n: number; readonly now: number }): Result<TalkMade> {
     const args = { chain: chainOf(this, input.chain), n: input.n, now: input.now };
-    return result(callOn(this, "device.make_talk", args), (results) => ({
-      id: text(results.id),
-      envelope: bytes(results.envelope),
-      card: bytes(results.card),
-      keys: talkKeys(results),
-    }));
+    return result(callOn(this, "device.make_talk", args), (results) => talkMade(this, results));
   }
 
-  /** The public keys of a talk record the backend served (rule 373), derived from the secrets it holds, which stay in the core. `seen` is the
+  /** The talk keys the rotation that made this device left to be stored (rule 383), or null when none wait: asked once the backend holds the
+   * rotation's head and `chain` has it (`key_mismatch` before), and again at each start until `talkStored`. It gives the same card and the same
+   * record's id each time, the record sealed anew at version 1: a version 1 the backend has already is this record, stored before the device
+   * stopped. `no_current_epoch` on a chain that lists no `talk-box` epoch, which the device adds first. A native instance alone. */
+  rotatedTalk(input: { readonly chain: BundleChain; readonly now: number }): Result<{ readonly made: TalkMade | null }> {
+    const args = { chain: chainOf(this, input.chain), now: input.now };
+    return result(callOn(this, "device.rotated_talk", args), (results) => ({ made: orNull(results.talk, (made) => talkMade(this, map(made))) }));
+  }
+
+  /** Says that `rotatedTalk`'s record and card are stored: this device keeps those keys no more, and `sealVault` then gives what the device
+   * stores in place of the one that holds them. A native instance alone. */
+  talkStored(): void {
+    mustOn(this, "device.talk_stored", {});
+  }
+
+  /** Opens a talk record the backend served (rule 373): the public keys of the secrets it holds, which stay in the core behind `talk`. `seen` is the
    * highest version of the record the device met, or null. `openVaultItem`'s refusals, then the box's own. A record proves nothing by being
    * there: a device uses one only when its account's card names the same number and the same three keys (rule 374). A native instance alone. */
   openTalk(input: {
@@ -7008,10 +7307,13 @@ export class PlatformDevice extends Held {
     readonly version: number;
     readonly seen: number | null;
     readonly envelope: Uint8Array;
-  }): Result<{ readonly keys: TalkKeys }> {
+  }): Result<{ readonly keys: TalkKeys; readonly talk: Talk }> {
     const seen = required(input, "seen", "the highest version of the record the device met, or null");
     const args = { chain: chainOf(this, input.chain), id: input.id, version: input.version, seen, envelope: input.envelope };
-    return result(callOn(this, "device.open_talk", args), (results) => ({ keys: talkKeys(results) }));
+    return result(callOn(this, "device.open_talk", args), (results) => ({
+      keys: talkKeys(results),
+      talk: new Talk(linkOf(this), number(results.handle)),
+    }));
   }
 
   /** The head a device-change statement asks for after the chain's last (rules 111 and 114), carrying it, signed with the identity key and
@@ -7082,6 +7384,8 @@ export class PlatformDevice extends Held {
    * chain before anything is made: the rotation then makes its handoff, signed by the same trusted signer, and the card of the `peers`
    * rotation epoch, with the head. `line_mismatch` for a line that doesn't state the chain's last head. After a `head_conflict`, or when
    * the line moved, the device begins again on the new chain and line.
+   * `talk` says the account has a talk card (rule 383): the rotation then makes its next talk keys and their card with the new ARK, and the
+   * device it leaves keeps them, `sealVault` included, for `rotatedTalk`. They hold up nothing.
    * A phone's or a computer's native instance alone: the WebAssembly module leaves the call out, and `finishRotation` with it. */
   beginRotation(input: {
     readonly chain: BundleChain;
@@ -7093,6 +7397,7 @@ export class PlatformDevice extends Held {
     readonly dropScopes?: readonly string[];
     readonly dropEpochs?: readonly ScopeEpoch[];
     readonly line?: readonly Uint8Array[];
+    readonly talk?: boolean;
   }): Result<{ readonly rotation: Rotation; readonly digest: Uint8Array; readonly statement: Prepared | null }> {
     const args = {
       chain: chainOf(this, input.chain),
@@ -7104,6 +7409,7 @@ export class PlatformDevice extends Held {
       dropScopes: [...(input.dropScopes ?? [])],
       dropEpochs: (input.dropEpochs ?? []).map((entry) => ({ scope: entry.scope, epoch: entry.epoch })),
       line: input.line === undefined ? null : [...input.line],
+      talk: input.talk === true,
     };
     return result(callOn(this, "device.rotate_begin", args), (results) => ({
       rotation: new Rotation(linkOf(this), number(results.handle)),
@@ -7680,6 +7986,171 @@ export class Rotation extends Held {
   constructor(link: Link, handle: number) {
     super(link, handle, "rotation");
     Object.seal(this);
+  }
+}
+
+function talkMade(device: PlatformDevice, results: TapeMap): TalkMade {
+  return {
+    id: text(results.id),
+    envelope: bytes(results.envelope),
+    card: bytes(results.card),
+    keys: talkKeys(results),
+    talk: new Talk(linkOf(device), number(results.handle)),
+  };
+}
+
+/** What shows that talk keys are their account's newest (crypto objects spec, rule 374), which every call that signs or seals takes: the
+ * account's own chain, and the newest talk card the device has of it. */
+export interface NewestTalkCard {
+  readonly chain: BundleChain;
+  readonly newest: Uint8Array;
+}
+
+/** The members of a call that signs or seals with `talk`'s keys. */
+function newestCard(talk: Talk, input: NewestTalkCard): TapeMap {
+  return { chain: chainOf(talk, input.chain), newest: input.newest };
+}
+
+/** The secrets of one talk record, held in the instance with every chat secret made or opened with them (crypto objects spec, rule 374). No call
+ * gives one. It opens what was sealed to its card, old or new. It signs and seals only while its card is the account's newest: each such call
+ * refuses with `verifyOwnTalkCard`'s codes for the card given, and `unknown_key` when these aren't its keys. Dropping it wipes the secrets; a
+ * key set is then opened again. A native instance alone. */
+export class Talk extends Held {
+  constructor(link: Link, handle: number) {
+    super(link, handle, "talk");
+    Object.seal(this);
+  }
+
+  /** Opens a chat's key set and keeps its secret, in the place of one it had for that epoch (rule 378): `checkChatKeySet`'s codes, `card` being
+   * its maker's; `wrong_recipient` for a set that isn't for this card; the codes of its box; and `key_mismatch` for a secret that isn't the
+   * one the set names. The caller opens a set only once the chat holds it. */
+  openKeySet(input: { readonly chat: string; readonly epoch: number; readonly set: Uint8Array; readonly card: Uint8Array }): Result<Empty> {
+    const args = { chat: input.chat, epoch: input.epoch, set: input.set, card: input.card };
+    return result(callOn(this, "talk.open_key_set", args), () => ({}));
+  }
+
+  /** The key set of a chat's next epoch (rule 378), with a new secret drawn in the core, for this account's newest card and `others`, the newest
+   * card of each other person, which the caller checked in the chat's log. It keeps the secret. When the chat takes another device's set for
+   * that epoch instead, the caller opens that one here before it seals anything. `log` is the newest entry it has. */
+  makeKeySet(
+    input: NewestTalkCard & {
+      readonly chat: string;
+      readonly epoch: number;
+      readonly others: readonly Uint8Array[];
+      readonly log: ChatLogPlace;
+      readonly at: number;
+    },
+  ): Result<{ readonly set: Uint8Array }> {
+    const log = logPlaceArguments(input.log);
+    const args = { ...newestCard(this, input), chat: input.chat, epoch: input.epoch, others: [...input.others], log, at: input.at };
+    return result(callOn(this, "talk.make_key_set", args), (results) => ({ set: bytes(results.set) }));
+  }
+
+  /** Signs and seals a message (rule 379). `words` are as `itemText` makes them. `id` is null for a new message, whose id the core draws, and the
+   * message's own when it is signed again. `count` is the sender's own count, `prev` the `hash` of the sender's message before it, and `seen` and
+   * `log` the newest message and entry the device has. It gives the envelope, its SHA-256 as `hash`, and the id. `wrong_recipient` when no
+   * key set of the epoch was made or opened here; `invalid_object` for words the rule refuses. */
+  sealMessage(
+    input: NewestTalkCard & {
+      readonly chat: string;
+      readonly epoch: number;
+      readonly id: Uint8Array | null;
+      readonly count: number;
+      readonly prev: Uint8Array;
+      readonly words: string;
+      readonly reply?: Uint8Array;
+      readonly seen: ChatRunPlace;
+      readonly log: ChatLogPlace;
+      readonly at: number;
+    },
+  ): Result<{ readonly id: Uint8Array; readonly envelope: Uint8Array; readonly hash: Uint8Array }> {
+    const args = {
+      ...newestCard(this, input),
+      chat: input.chat,
+      epoch: input.epoch,
+      id: required(input, "id", "the message's id when it is signed again, or null for a new message"),
+      count: input.count,
+      prev: input.prev,
+      words: input.words,
+      reply: own(input, "reply") ?? null,
+      seen: runPlaceArguments(input.seen),
+      log: logPlaceArguments(input.log),
+      at: input.at,
+    };
+    return result(sealOn(this, "talk.seal_message", args), (results) => ({
+      id: bytes(results.id),
+      envelope: bytes(results.envelope),
+      hash: bytes(results.hash),
+    }));
+  }
+
+  /** Opens a message the chat holds as `from`'s with this `id` (rule 379). `card` is the talk card it was signed under, from the chat's log, and
+   * `chatCardGood` says whether it still was its sender's. `wrong_recipient` when no key set of the epoch was made or opened here; the
+   * envelope's codes; `invalid_object`; `wrong_chat` for one that says it belongs elsewhere; `unknown_key`; and `bad_signature`. `signed` is the
+   * signed message a report carries. */
+  openMessage(input: {
+    readonly chat: string;
+    readonly epoch: number;
+    readonly from: Uint8Array;
+    readonly id: Uint8Array;
+    readonly envelope: Uint8Array;
+    readonly card: Uint8Array;
+  }): Result<{ readonly message: ChatMessage; readonly signed: Uint8Array; readonly hash: Uint8Array }> {
+    const { chat, epoch, from, id, envelope, card } = input;
+    return result(callOn(this, "talk.open_message", { chat, epoch, from, id, envelope, card }), (results) => ({
+      message: chatMessage(results.message),
+      signed: bytes(results.signed),
+      hash: bytes(results.hash),
+    }));
+  }
+
+  /** Takes back one of this person's own messages (rule 380). */
+  makeRemoval(input: NewestTalkCard & { readonly chat: string; readonly id: Uint8Array; readonly at: number }): Result<{ readonly removal: Uint8Array }> {
+    const args = { ...newestCard(this, input), chat: input.chat, id: input.id, at: input.at };
+    return result(callOn(this, "talk.make_removal", args), (results) => ({ removal: bytes(results.removal) }));
+  }
+
+  /** The entries that put a card in a chat's log (rule 381), to send together and in order: more than one when the line doesn't fit in one.
+   * `brings` is null for this account's own newest card, or the other person's, which the caller checked with `verifyTalkCard`. `line` has the
+   * statements of whoever the entry is about after the last one their entries carry, `log` the newest entry, and `cut` where what their card
+   * before signed ends. `other`, with this account's own alone, is the first id of the other person's line as this device checked it. */
+  makeCardEntries(
+    input: NewestTalkCard & {
+      readonly chat: string;
+      readonly log: ChatLogPlace;
+      readonly brings: Uint8Array | null;
+      readonly line: readonly Uint8Array[];
+      readonly cut: ChatRunPlace;
+      readonly other?: Uint8Array;
+      readonly at: number;
+    },
+  ): Result<{ readonly entries: readonly Uint8Array[] }> {
+    const args = {
+      ...newestCard(this, input),
+      chat: input.chat,
+      log: logPlaceArguments(input.log),
+      brings: required(input, "brings", "the other person's talk card, or null for this account's own"),
+      line: [...input.line],
+      cut: runPlaceArguments(input.cut),
+      other: own(input, "other") ?? null,
+      at: input.at,
+    };
+    return result(callOn(this, "talk.make_entries", args), (results) => ({ entries: list(results.entries).map(bytes) }));
+  }
+
+  /** The alert one receiver's phone may show for a message (rule 382): the message's `id` and `words`, of which it takes the first, sealed to
+   * `to`, the receiver's newest talk card, and always 2304 bytes. */
+  makeAlert(
+    input: NewestTalkCard & {
+      readonly chat: string;
+      readonly id: Uint8Array;
+      readonly words: string;
+      readonly to: Uint8Array;
+      readonly at: number;
+    },
+  ): Result<{ readonly alert: Uint8Array }> {
+    const args = { ...newestCard(this, input), chat: input.chat, id: input.id, words: input.words, to: input.to, at: input.at };
+    return result(callOn(this, "talk.make_alert", args), (results) => ({ alert: bytes(results.alert) }));
   }
 }
 

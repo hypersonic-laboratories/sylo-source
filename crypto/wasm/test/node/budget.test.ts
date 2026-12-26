@@ -187,8 +187,17 @@ const KIB = 1024;
 // from 588871 to 590403 gzipped by this test (576.6 KiB, 1.5 KiB more). Making the keys, opening a record and checking a contact's card stay
 // out: a native instance alone does them. The raw line is raised by 5 KiB and the gzip line by 2 KiB, to keep the margin a CI build has
 // landed over a local one.
-const RELEASE_RAW = 1613 * KIB;
-const RELEASE_GZIP = 579 * KIB;
+// A chat's name, running hash and log, and the checks of its key sets, removals and reported messages (crypto objects rules 377 to 381), which
+// the chat's Durable Object and the backend make, take the same local build from 1648609 bytes raw to 1685316 (1645.8 KiB, 35.8 KiB more) and
+// from 590403 to 604481 gzipped by this test (590.3 KiB, 13.7 KiB more). Every call that signs, seals or opens in a chat, the alert, and whether
+// a card was still good stay out: a native instance alone does them. The talk keys a rotation leaves in a phone's kept record (rule 383), which
+// the module reads and writes as every core does, take it to 1689004 raw (1649.4 KiB, 3.6 KiB more) and 606159 gzipped (592.0 KiB, 1.6 KiB
+// more). The raw line is raised by 40 KiB and the gzip line by 15 KiB, to keep the margin a CI build has landed over a local one.
+// Holding a chat's log against the lines its reader knows (crypto objects spec, rule 381: a beginning nobody vouched for, a line that a device made
+// that was locked out, and the ids a later pin is compared with) takes it to 1692891 raw (1653.2 KiB, 3.8 KiB more) and 607905 gzipped (593.7 KiB,
+// 1.7 KiB more). The raw line is raised by 4 KiB and the gzip line by 2 KiB, to keep the margin a CI build has landed over a local one.
+const RELEASE_RAW = 1657 * KIB;
+const RELEASE_GZIP = 596 * KIB;
 // Every instance starts with its stack (128 KiB, tools/ci/rust.sh) and the module's data, the public suffix list's 150 KB of rules among it;
 // one per person's object, so this counts per person. The module's data, the Hub reader's included, crossed a 64 KiB page: 384 to 448 KiB.
 const INSTANCE_START = 448 * KIB;

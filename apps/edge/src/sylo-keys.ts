@@ -725,6 +725,12 @@ export class SyloKeys implements Sealer {
     return this.#chain !== undefined;
   }
 
+  /** The name of the chat between this account and another's (the chats spec, rule 1); undefined where there is none, as with the account itself. */
+  directChat(other: Uint8Array): string | undefined {
+    const named = this.#crypto.directChat(this.account, other);
+    return named.ok ? named.chat : undefined;
+  }
+
   /** Whether the instance holds none of the chain and the backend's last answer for it was that it holds no such account (client protocol, rule 262). */
   get accountUnknown(): boolean {
     return this.#chain === undefined && this.#accountUnknown;

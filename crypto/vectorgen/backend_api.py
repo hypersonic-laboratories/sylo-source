@@ -992,6 +992,7 @@ ROUTES = [
     # `get_person`, whose path would take `self` as an account.
     Route("put_card", "PUT", "/v1/people/card", (APP,), "app-only", 8192, {}, lambda body: exactly(body, {"card": bytes_member(1, 4096)}), True),
     Route("put_line", "PUT", "/v1/people/line", (APP,), "app-only", 4096, {}, lambda body: exactly(body, {"statement": bytes_member(1, 2048)}), True),
+    Route("put_talk_card", "PUT", "/v1/people/talk-card", (APP,), "app-only", 4096, {}, lambda body: exactly(body, {"card": bytes_member(1, 2048)}), True),
     Route("get_people_self", "GET", "/v1/people/self", (SERVICE,), "refused", 0, {}, None),
     Route("get_person", "GET", "/v1/people/{account}", BOTH, "refused", 0, {"n": query_int(0, MAX_U32)}, None),
     Route("get_evidence", "GET", "/v1/ops/reports/{report}/evidence", (REVIEW,), "refused", 0, {"reviewer": reviewer_query}, None, required=("reviewer",)),
@@ -3337,6 +3338,26 @@ def person_record_cases(cases: Cases) -> None:
         proof=proof, body=json_text(statement), pad=4097 - len(json_text(statement)))
     add("decode-caller-edge-puts-line", "A statement from the edge: only apps send one (rule 10.5)", "caller_not_allowed", credentials=service,
         method="PUT", target="/v1/people/line", body=json_text(statement))
+
+    # `put_talk_card` (rule 236, change `chats`).
+    talk = {"card": b64u(label("talk card", 283))}
+    add("decode-put-talk-card", "PUT /v1/people/talk-card with a card and a proof, from an app caller (rule 236)", credentials=app, method="PUT",
+        target="/v1/people/talk-card", proof=proof, body=json_text(talk))
+    add("decode-put-talk-card-no-proof", "A talk card with no request proof (rules 85 and 86)", "proof_required", credentials=app, method="PUT",
+        target="/v1/people/talk-card", body=json_text(talk))
+    add("decode-put-talk-card-2048", "A talk card of 2048 bytes, the most one is (rule 236)", credentials=app, method="PUT",
+        target="/v1/people/talk-card", proof=proof, body='{"card":"$zeros"}', zeros=2048)
+    add("decode-put-talk-card-2049", "A talk card of 2049 bytes (rule 236)", "invalid_request", "card breaks its rules", credentials=app, method="PUT",
+        target="/v1/people/talk-card", proof=proof, body='{"card":"$zeros"}', zeros=2049)
+    add("decode-put-talk-card-empty", "A talk card of no bytes (rule 236)", "invalid_request", "card breaks its rules", credentials=app, method="PUT",
+        target="/v1/people/talk-card", proof=proof, body=json_text({"card": ""}))
+    add("decode-put-talk-card-over-limit", "A talk card body of 4097 bytes (rule 10.3)", "too_large", credentials=app, method="PUT",
+        target="/v1/people/talk-card", proof=proof, body=json_text(talk), pad=4097 - len(json_text(talk)))
+    add("decode-put-talk-card-n", "A talk card body that names a number beside the card: the card says its own (rules 5 and 236)", "invalid_request",
+        "not exactly the listed members", credentials=app, method="PUT", target="/v1/people/talk-card", proof=proof, body=json_text({**talk, "n": 1}))
+    for name, credentials in [("edge", service), ("keyrelease", keyrelease), ("review", review)]:
+        add(f"decode-caller-{name}-puts-talk-card", f"A talk card from a {CALLERS[credentials]} caller: only apps send one (rule 10.5)", "caller_not_allowed",
+            credentials=credentials, method="PUT", target="/v1/people/talk-card", body=json_text(talk))
 
     # `get_person` (rule 204).
     add("decode-get-person", "GET /v1/people/{account} from an app caller, with no pinned number (rule 204)", credentials=app, method="GET",

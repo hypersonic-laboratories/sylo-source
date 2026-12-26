@@ -100,6 +100,11 @@ export class SyloBackend {
     });
   }
 
+  /** Asks for the notification of a message in a chat (rule 238), with the alert its sender sealed for this person: this object can't open it, and no word goes beside it. */
+  notifyChat(alert: string): Promise<BackendAnswer<Parsed<typeof responseSchemas.post_notify>>> {
+    return this.#call("POST", "/v1/notify", responseSchemas.post_notify, { body: encoder.encode(JSON.stringify({ kind: "chat", alert })) });
+  }
+
   /** Sends a changeset under `intent`, its body exactly as the outbox kept it. */
   changeset(intent: LiveIntent, body: Uint8Array): Promise<BackendAnswer<Parsed<typeof responseSchemas.post_changeset>>> {
     return this.#call("POST", "/v1/changesets", responseSchemas.post_changeset, { body, intent });

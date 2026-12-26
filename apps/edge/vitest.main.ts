@@ -12,6 +12,8 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { PhoneCallEvent } from "@sylo/call/contract";
 import keyrelease from "../keyrelease/src/main.ts";
+import { Chat } from "./src/chat/chat-object.ts";
+import type { TestOwnObject } from "./src/chat/test-own-object.ts";
 import { PhoneCall } from "./src/phone/call-object.ts";
 import { fakePhoneEnv } from "./src/phone/fake-telnyx.ts";
 import { Sylo } from "./src/sylo.ts";
@@ -19,7 +21,8 @@ import type { SyloEnv } from "./src/sylo-env.ts";
 
 // biome-ignore lint/performance/noBarrelFile: the runtime finds the Durable Object classes and the entrypoint among the main module's exports.
 export { PersonObject } from "../keyrelease/src/main.ts";
-export { BoxHomeRoute, default, NewsPool, PhoneCall, Sylo } from "./src/main.ts";
+export { TestOwnObject } from "./src/chat/test-own-object.ts";
+export { BoxHomeRoute, Chat, default, NewsPool, PhoneCall, Sylo } from "./src/main.ts";
 
 /**
  * A per-person object with diagnostic traces configured, for the tests of its wiring (src/debug-wiring.test.ts): the global test bindings have no
@@ -76,6 +79,25 @@ export class ModesSylo extends Sylo {
 export class TestCall extends PhoneCall {
   constructor(ctx: DurableObjectState, env: SyloEnv) {
     super(ctx, { ...env, ...(globalThis as { phoneCallEnv?: Partial<SyloEnv> }).phoneCallEnv });
+  }
+}
+
+/**
+ * A chat's object whose two people are the tests' stand-ins (src/chat/test-own-object.ts), or their real objects with `real`, with a deployment and a size, all
+ * set by a test in `globalThis.chatWorld`: the size is read each time it is asked, the others as it starts. Bound as `CHAT` in the tests.
+ */
+export class TestChat extends Chat {
+  constructor(ctx: DurableObjectState, env: SyloEnv) {
+    const { CHAT_PEOPLE, SYLO_MODES } = env as SyloEnv & {
+      readonly CHAT_PEOPLE: DurableObjectNamespace<TestOwnObject>;
+      readonly SYLO_MODES: DurableObjectNamespace<Sylo>;
+    };
+    const { deployment = "local", real = false } = (globalThis as { chatWorld?: { readonly deployment?: string; readonly real?: boolean } }).chatWorld ?? {};
+    super(ctx, { ...env, SYLO: real ? SYLO_MODES : (CHAT_PEOPLE as unknown as SyloEnv["SYLO"]), SYLO_ENV: deployment });
+  }
+
+  protected override storedBytes(): number {
+    return (globalThis as { chatWorld?: { readonly storedBytes?: number } }).chatWorld?.storedBytes ?? super.storedBytes();
   }
 }
 

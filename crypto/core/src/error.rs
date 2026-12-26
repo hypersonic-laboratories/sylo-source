@@ -244,6 +244,13 @@ pub enum Code {
     /// The talk card the reader itself holds of a contact doesn't decode, or isn't that contact's, while the line and the card served passed
     /// (rule 376).
     HeldBroken,
+    /// An object of another chat, epoch, sender or message than the one asked for, or one whose people don't make its chat's name (rules 378
+    /// to 382).
+    WrongChat,
+    /// A card entry that doesn't follow the one before it, or carries a card again for neither of the two reasons to (rule 381).
+    EntryBroken,
+    /// A message past the last one its card signed, or one that isn't among those the card's cut is of (rule 381).
+    CardVoid,
     /// A contact pin signed before a rotation of the reader's own account, or behind the one the reader holds (rule 349).
     StalePin,
     /// No statement 0 served, a line that doesn't go on from number 1, or one that doesn't reach the pinned statement (rule 350); no
@@ -412,6 +419,9 @@ impl Code {
             Self::StaleCard => "stale_card",
             Self::CardConflict => "card_conflict",
             Self::HeldBroken => "held_broken",
+            Self::WrongChat => "wrong_chat",
+            Self::EntryBroken => "entry_broken",
+            Self::CardVoid => "card_void",
             Self::StalePin => "stale_pin",
             Self::StaleLine => "stale_line",
             Self::LineBroken => "line_broken",
@@ -437,7 +447,7 @@ impl Code {
     }
 
     /// Every code, in the order of the enum: the specs' tables, then [`Code::Internal`].
-    pub const ALL: [Self; 129] = [
+    pub const ALL: [Self; 132] = [
         Self::TooLarge,
         Self::Malformed,
         Self::NonCanonical,
@@ -546,6 +556,9 @@ impl Code {
         Self::StaleCard,
         Self::CardConflict,
         Self::HeldBroken,
+        Self::WrongChat,
+        Self::EntryBroken,
+        Self::CardVoid,
         Self::StalePin,
         Self::StaleLine,
         Self::LineBroken,

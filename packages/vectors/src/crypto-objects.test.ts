@@ -441,7 +441,7 @@ describe(`crypto-objects-server ${serverFile.version.major}.${serverFile.version
   });
 });
 
-// The vectors of change `talk` (rules 371 to 376) are their own file too: its six operations, and the seven shared ones its cases also use.
+// The vectors of change `talk` (rules 371 to 383) are their own file too: its twenty-one operations, and the eight shared ones its cases also use.
 const TALK_OPERATIONS = [
   "derive_talk_keys",
   "seal_talk",
@@ -449,16 +449,32 @@ const TALK_OPERATIONS = [
   "make_talk_card",
   "verify_own_talk_card",
   "verify_talk_card",
+  "direct_chat",
+  "chat_run",
+  "make_key_set",
+  "open_key_set",
+  "check_key_set",
+  "seal_chat_message",
+  "open_chat_message",
+  "check_chat_message",
+  "make_removal",
+  "verify_removal",
+  "make_card_entry",
+  "verify_card_entries",
+  "card_good",
+  "make_alert",
+  "open_alert",
   "verify_bundle",
   "chain_state",
   "decode_object",
   "open_transfer",
+  "open_kept_device",
   "open_vault",
   "open_vault_labels",
   "open",
 ];
 // The codes the change adds, whose cases are in its own vector file.
-const TALK_ERRORS = ["card_conflict", "held_broken"];
+const TALK_ERRORS = ["card_conflict", "held_broken", "wrong_chat", "entry_broken", "card_void"];
 const talkFile = parseVectorFile(readFileSync(new URL(vectorFilePath("crypto-objects-talk", 1), repoRoot), "utf8"), "crypto-objects-talk", 1);
 
 describe(`crypto-objects-talk ${talkFile.version.major}.${talkFile.version.minor} vector file`, () => {

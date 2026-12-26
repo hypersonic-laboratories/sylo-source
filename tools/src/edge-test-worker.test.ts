@@ -56,7 +56,7 @@ describe("the edge's test Worker", () => {
   it("is the edge's own Worker: its entry, its objects and only its config's vars, whatever the edge's folder holds", () => {
     const { main, miniflare } = testWorker(fileURLToPath(new URL("wrangler.jsonc", EDGE)), TEST_BINDINGS);
     expect(main).toBe(fileURLToPath(new URL("src/main.ts", EDGE)));
-    expect(Object.keys(miniflare.durableObjects ?? {})).toEqual(["SYLO", "PHONE_CALL", "NEWS_POOL"]);
+    expect(Object.keys(miniflare.durableObjects ?? {})).toEqual(["SYLO", "PHONE_CALL", "CHAT", "NEWS_POOL"]);
     expect(Object.keys(miniflare.bindings ?? {}).sort()).toEqual([
       "BACKEND_URL",
       "BACKGROUND_FALLBACK_MODEL_ID",

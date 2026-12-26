@@ -1,0 +1,98 @@
+{
+  "$schema": "../vectors.schema.json",
+  "spec": "chats",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "pass-sends",
+      "description": "A contact, in good standing, with the terms accepted and the Sylo in the cloud: the pass sends",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": true, "restricted": false, "terms": true, "home": false, "listed": true },
+      "expected": { "can": "send" }
+    },
+    {
+      "id": "pass-sends-first",
+      "description": "The same for a chat the list doesn't hold yet",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": true, "restricted": false, "terms": true, "home": false, "listed": false },
+      "expected": { "can": "send" }
+    },
+    {
+      "id": "pass-no-contact",
+      "description": "No contact row names the other account, and the list holds the chat: the pass reads",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": false, "restricted": false, "terms": true, "home": false, "listed": true },
+      "expected": { "can": "read" }
+    },
+    {
+      "id": "pass-no-contact-unlisted",
+      "description": "No contact row names the other account, and the list doesn't hold the chat: none is due",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": false, "restricted": false, "terms": true, "home": false, "listed": false },
+      "error": "no_contact"
+    },
+    {
+      "id": "pass-restricted",
+      "description": "The person is restricted, and the list holds the chat: the pass reads",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": true, "restricted": true, "terms": true, "home": false, "listed": true },
+      "expected": { "can": "read" }
+    },
+    {
+      "id": "pass-restricted-unlisted",
+      "description": "The person is restricted, and the list doesn't hold the chat: none is due",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": true, "restricted": true, "terms": true, "home": false, "listed": false },
+      "error": "no_contact"
+    },
+    {
+      "id": "pass-no-terms",
+      "description": "The person hasn't accepted the terms, and the list holds the chat: the pass reads",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": true, "restricted": false, "terms": false, "home": false, "listed": true },
+      "expected": { "can": "read" }
+    },
+    {
+      "id": "pass-no-terms-unlisted",
+      "description": "The person hasn't accepted the terms, and the list doesn't hold the chat: none is due",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": true, "restricted": false, "terms": false, "home": false, "listed": false },
+      "error": "no_contact"
+    },
+    {
+      "id": "pass-home",
+      "description": "The person's Sylo lives on their computer, and the list holds the chat: the pass reads",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": true, "restricted": false, "terms": true, "home": true, "listed": true },
+      "expected": { "can": "read" }
+    },
+    {
+      "id": "pass-home-unlisted",
+      "description": "The person's Sylo lives on their computer, and the list doesn't hold the chat: none is due",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": true, "restricted": false, "terms": true, "home": true, "listed": false },
+      "error": "no_contact"
+    },
+    {
+      "id": "pass-nothing-stands",
+      "description": "Every fact is against it, and the list holds the chat: the person still reads what they have",
+      "operation": "pass_kind",
+      "inputs": { "full": true, "contact": false, "restricted": true, "terms": false, "home": true, "listed": true },
+      "expected": { "can": "read" }
+    },
+    {
+      "id": "pass-web-device",
+      "description": "A web device gets none, whatever else stands",
+      "operation": "pass_kind",
+      "inputs": { "full": false, "contact": true, "restricted": false, "terms": true, "home": false, "listed": true },
+      "error": "full_device_required"
+    },
+    {
+      "id": "pass-web-device-first",
+      "description": "The device is looked at before the contact: rule 6's step 4 before its step 7",
+      "operation": "pass_kind",
+      "inputs": { "full": false, "contact": false, "restricted": false, "terms": true, "home": false, "listed": false },
+      "error": "full_device_required"
+    }
+  ]
+}

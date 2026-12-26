@@ -7,6 +7,7 @@
 
 extern crate alloc;
 
+pub mod alert;
 pub mod allow;
 pub mod app_seal;
 pub mod b64u;
@@ -16,6 +17,9 @@ pub mod call;
 pub mod card;
 pub mod cbor;
 pub mod chain;
+pub mod chat;
+pub mod chat_log;
+pub mod chat_message;
 pub mod check;
 pub mod code;
 pub mod contact;
@@ -72,6 +76,7 @@ pub mod sign;
 pub mod sso;
 pub mod suffix;
 pub mod talk;
+pub mod talk_handle;
 pub mod trace;
 mod unassigned;
 pub mod unlock_log;
@@ -100,6 +105,8 @@ mod call_tests;
 mod card_tests;
 #[cfg(test)]
 mod chain_tests;
+#[cfg(test)]
+mod chat_tests;
 #[cfg(test)]
 mod code_tests;
 #[cfg(test)]
@@ -156,6 +163,8 @@ mod server_tests;
 mod sso_tests;
 #[cfg(test)]
 mod suffix_tests;
+#[cfg(test)]
+mod talk_handle_tests;
 #[cfg(test)]
 mod talk_tests;
 #[cfg(test)]

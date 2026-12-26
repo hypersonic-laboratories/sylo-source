@@ -330,6 +330,7 @@ export class ChainCache {
       trust: () => chain.trust(),
       lineState: () => chain.lineState(),
       verifyOwnCard: (card) => chain.verifyOwnCard(card),
+      verifyOwnTalkCard: (card) => chain.verifyOwnTalkCard(card),
       verifyOwnLine: (check) => chain.verifyOwnLine(check),
       home: () => chain.home(),
       homeKey: () => chain.homeKey(),

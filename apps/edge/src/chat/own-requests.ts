@@ -1,0 +1,123 @@
+// A device's requests to its person's own object about their chats (docs/specs/chats/v1.md, rules 6 and 37), each by a request proof and nothing else. The proof is
+// checked here, against the chain this object pinned, whatever the Worker let through.
+import { encodeBase64url } from "@sylo/protocol/base64url";
+import { type ChatRowSet, chatPassAskSchema, chatSetAskSchema, MAX_CHATS_BODY } from "@sylo/protocol/chat";
+import { isWebSocketUpgrade } from "../connect.ts";
+import { chatAnswer } from "./chat-wire.ts";
+import type { Asker, OwnChats, OwnChatsHost } from "./own-chats.ts";
+import { type OwnChatRouteName, ownChatRefusal, ownChatRouteOf, shownProof } from "./own-wire.ts";
+
+/** How far a proof's time may be from this object's (the backend API spec, rule 86). */
+const PROOF_SKEW_MS = 60_000;
+
+/** A body's value, or nothing for one that isn't JSON. */
+function jsonOf(body: Uint8Array): unknown {
+  try {
+    // biome-ignore lint/style/useNamingConvention: the decoder's own option names
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(body));
+  } catch {
+    // (no body of ours is `undefined`, so its check refuses it)
+    return undefined;
+  }
+}
+
+/** The device a request's proof names, once the proof passed; or the refusal. */
+async function proved(request: Request, target: string, body: Uint8Array, chats: OwnChats, host: OwnChatsHost): Promise<Asker | Response> {
+  const { keys } = host;
+  const proof = shownProof(request);
+  if (proof === undefined) {
+    return ownChatRefusal("unauthenticated");
+  }
+  // The body's own hash, which the request digest covers; not Sylo protocol crypto.
+  const bodyDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+  if (!(await keys.loadChain(host.heads()))) {
+    return ownChatRefusal(keys.accountUnknown ? "unauthenticated" : "unavailable");
+  }
+  const check = () => keys.verifyRequestProof({ proof, method: request.method, target, bodyDigest });
+  let passed = check();
+  if (!passed.ok && passed.code === "unknown_bundle_head" && (await keys.loadChain(host.heads(), true))) {
+    passed = check();
+  }
+  if (!passed.ok) {
+    return ownChatRefusal("unauthenticated", passed.code);
+  }
+  const rotations = keys.rotations();
+  if (Math.abs(passed.at - host.now()) > PROOF_SKEW_MS) {
+    return ownChatRefusal("unauthenticated", "stale_request");
+  }
+  // The proof may name an earlier head: a device the newest one doesn't list is nobody's.
+  if (!keys.listedDevices().some((listed) => encodeBase64url(listed) === encodeBase64url(passed.device))) {
+    return ownChatRefusal("unauthenticated", "unknown_key");
+  }
+  if (chats.proofUsed(passed.nonce)) {
+    return ownChatRefusal("unauthenticated", "replayed_request");
+  }
+  return keys.fullDevice(passed.device) ? { device: encodeBase64url(passed.device), rotations } : ownChatRefusal("full_device_required");
+}
+
+async function passFor(asker: Asker, body: unknown, chats: OwnChats): Promise<Response> {
+  const waitMs = chats.passAsked();
+  if (waitMs !== undefined) {
+    return ownChatRefusal("rate_limited", undefined, waitMs);
+  }
+  const asked = chatPassAskSchema.safeParse(body);
+  if (!asked.success) {
+    return ownChatRefusal("invalid_request");
+  }
+  const given = await chats.pass(asker, encodeBase64url(asked.data.with));
+  if (!("code" in given)) {
+    return chatAnswer(200, given);
+  }
+  // Why there is none says something of the person too, as whether two are linked: a proof from before a lock-out is told nothing of it (rule 8).
+  return ownChatRefusal(chats.turnedSince(asker) ? "unauthenticated" : given.code);
+}
+
+async function setBy(body: unknown, chats: OwnChats): Promise<Response> {
+  const asked = chatSetAskSchema.safeParse(body);
+  if (!asked.success) {
+    return ownChatRefusal("invalid_request");
+  }
+  const row = await chats.set(asked.data);
+  return typeof row === "string" ? ownChatRefusal(row) : chatAnswer(200, { row } satisfies ChatRowSet);
+}
+
+function listFor(query: URLSearchParams, chats: OwnChats): Response {
+  const known = [...query.keys()].every((key) => key === "after") && query.getAll("after").length <= 1;
+  const page = known ? chats.list(query.get("after") ?? undefined) : undefined;
+  return page === undefined ? ownChatRefusal("invalid_request") : chatAnswer(200, page);
+}
+
+/** Answers a request to `/chats/{account}/…`, whose account this object is. */
+export async function ownChatsFetch(request: Request, chats: OwnChats, host: OwnChatsHost): Promise<Response> {
+  const url = new URL(request.url);
+  const named = ownChatRouteOf(request.method, url.pathname);
+  if (named === undefined || named.account !== encodeBase64url(host.keys.account)) {
+    return ownChatRefusal("not_found");
+  }
+  const body = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : new Uint8Array();
+  if (body.length > MAX_CHATS_BODY) {
+    return ownChatRefusal("too_large");
+  }
+  const asker = await proved(request, `${url.pathname}${url.search}`, body, chats, host);
+  if (asker instanceof Response) {
+    return asker;
+  }
+  return chats.turnedSince(asker) ? ownChatRefusal("unauthenticated") : await answered(named.route, { request, url, asker, body }, chats);
+}
+
+async function answered(
+  route: OwnChatRouteName,
+  { request, url, asker, body }: { readonly request: Request; readonly url: URL; readonly asker: Asker; readonly body: Uint8Array },
+  chats: OwnChats,
+): Promise<Response> {
+  switch (route) {
+    case "pass":
+      return await passFor(asker, jsonOf(body), chats);
+    case "set":
+      return await setBy(jsonOf(body), chats);
+    case "list":
+      return listFor(url.searchParams, chats);
+    case "live":
+      return isWebSocketUpgrade(request) && url.search === "" ? chats.live(asker.device) : ownChatRefusal("invalid_request");
+  }
+}

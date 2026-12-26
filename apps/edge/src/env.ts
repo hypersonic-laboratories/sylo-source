@@ -136,6 +136,14 @@ export function offersPeerRoute(deployment: Deployment | undefined): boolean {
 }
 
 /**
+ * Where two people can have a chat (the chats spec, rule 4): locally and on staging. Production refuses every request of that spec, in code and not by a setting,
+ * and so does a standalone server, a home and any deployment that isn't known.
+ */
+export function offersChats(deployment: Deployment | undefined): boolean {
+  return deployment === "local" || deployment === "staging";
+}
+
+/**
  * Whether a Sylo refuses the route between two people's Sylos (the people spec, rule 36): production and any deployment that isn't known, in code. A Sylo on
  * the person's computer goes by its account's own environment (`HOME_ENVIRONMENT`), whose relay, which is edge code, refuses it the same way (the home spec,
  * rule 78).

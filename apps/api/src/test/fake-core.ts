@@ -194,6 +194,24 @@ export function fakeCard(card: FakeCard): Uint8Array {
   return new TextEncoder().encode(JSON.stringify({ fake: "card", ...rest, padding: "x".repeat(pad) }));
 }
 
+/** A fake talk card: what the fake core checks of one against a fake chain (crypto objects rule 376). */
+export interface FakeTalkCard {
+  /** The account it names, base64url. */
+  readonly account: string;
+  readonly n: number;
+  /** The rotation heads the card says its chain holds; 0 unless given. */
+  readonly rotations?: number;
+  /** The rotation heads the chain held when its identity signed it: as `rotations` unless given. Of fewer than the chain holds is `old_identity`. */
+  readonly signed?: number;
+  /** A code verifying it refuses with. */
+  readonly refuse?: string;
+  readonly salt?: string;
+}
+
+export function fakeTalkCard(card: FakeTalkCard): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify({ fake: "talk-card", ...card }));
+}
+
 /** A fake line statement: what the fake core checks of one against a fake chain and the line held (crypto objects rules 356 and 358). */
 export interface FakeStatement {
   /** The account it names, base64url. */
@@ -267,6 +285,31 @@ function fakeVerifiedCard(chain: readonly Uint8Array[], account: Uint8Array, car
   }
   const floor = fakeTrust(chain).rotation?.floors.find((each) => each.scope === "peers")?.epoch ?? 0;
   return epoch < floor ? { ok: false, code: "rotated_epoch" } : { ok: true, epoch };
+}
+
+// Rule 376 as the fake reads a fake talk card, in the rule's order: the account, the identity that signed it, the count of rotations.
+function fakeVerifiedTalkCard(
+  chain: readonly Uint8Array[],
+  account: Uint8Array,
+  card: Uint8Array,
+): CoreResult<{ readonly rotations: number; readonly n: number }> {
+  const raw = parse(card, "talk-card");
+  if (raw === undefined) {
+    return { ok: false, code: "malformed" };
+  }
+  if (raw.account !== encodeBase64url(account)) {
+    return { ok: false, code: "wrong_account" };
+  }
+  if (typeof raw.refuse === "string") {
+    return { ok: false, code: raw.refuse };
+  }
+  const held = fakeLineState(chain).rotations;
+  const rotations = typeof raw.rotations === "number" ? raw.rotations : 0;
+  const signed = typeof raw.signed === "number" ? raw.signed : rotations;
+  if (signed !== held) {
+    return { ok: false, code: signed < held ? "old_identity" : "bad_signature" };
+  }
+  return rotations === held ? { ok: true, rotations, n: Number(raw.n) } : { ok: false, code: "stale_card" };
 }
 
 interface ReadStatement {
@@ -956,6 +999,10 @@ export class FakeCore implements Core {
         verifyOwnCard: (card) => {
           live();
           return fakeVerifiedCard(chain, last.account, card);
+        },
+        verifyOwnTalkCard: (card) => {
+          live();
+          return fakeVerifiedTalkCard(chain, last.account, card);
         },
         verifyOwnLine: (check) => {
           live();

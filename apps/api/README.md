@@ -453,7 +453,7 @@ outside it loads it, so the open edition builds, runs and tests without it, and 
 names the edition (`edition`). Logs are one JSON line per event on stdout, content-free: a `request` line for each request to the spec's routes holds its
 route, caller, user id, status, code and duration (and a pairing's kind and state), never a header, a body, a token or an account id. A sweep each
 minute forgets nonces and sign-in codes nothing can use any more, and the pairings past their time; on its first minute and every hour after,
-it also forgets intents and sessions that ended more than a day ago, deposits whose intent ended, reports kept 90 days, peer cards and lines replaced 90 days ago (rules 205 and 209), pairing ids taken a day
+it also forgets intents and sessions that ended more than a day ago, deposits whose intent ended, reports kept 90 days, peer cards, lines and talk cards replaced 90 days ago (rules 205, 209 and 236), pairing ids taken a day
 ago, logins that ended 30 days ago and the billing limits' counts (`api.billing_counts`) of the hours before the previous one, in batches of 5000
 rows, and logs only how many went (`sweep.ended`).
 

@@ -81,6 +81,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
     "api.invites",
     "api.peer_cards",
     "api.peer_lines",
+    "api.talk_cards",
     "api.pairing_ids",
     "api.logins",
     "api.join_notices",
@@ -119,7 +120,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
   expect(swept()).toHaveLength(3 * (ENDED_SWEEP_EVERY - 1));
   expect(new Set(swept())).toEqual(new Set(["api.nonces", "api.email_codes", "api.pairings"]));
   vi.advanceTimersByTime(SWEEP_MS);
-  expect(swept().slice(-18)).toEqual([
+  expect(swept().slice(-19)).toEqual([
     "api.intents",
     "api.sessions",
     "api.deposits",
@@ -130,6 +131,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
     "api.invites",
     "api.peer_cards",
     "api.peer_lines",
+    "api.talk_cards",
     "api.pairing_ids",
     "api.logins",
     "api.join_notices",

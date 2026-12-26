@@ -32,7 +32,7 @@ describe("the containers in the edge's config", () => {
   const { text, config } = edgeConfig();
   const environments = config.env ?? {};
 
-  it("are the Sylo class's alone, under the durable_object policy, in staging (both of its environments) and production, beside the calls' own objects", () => {
+  it("are the Sylo class's alone, under the durable_object policy, in staging (both of its environments) and production, beside the calls' and the chats' own objects", () => {
     for (const name of ["staging", "staging-keyrelease", "production"]) {
       expect(environments[name]?.containers, name).toEqual(CONTAINERS);
       // the shared story pool is bound in staging only: production keeps the classic Feed until the pool is proven there
@@ -40,6 +40,7 @@ describe("the containers in the edge's config", () => {
         bindings: [
           { name: "SYLO", class_name: "Sylo" },
           { name: "PHONE_CALL", class_name: "PhoneCall" },
+          { name: "CHAT", class_name: "Chat" },
           ...(name === "production" ? [] : [{ name: "NEWS_POOL", class_name: "NewsPool" }]),
         ],
       });
@@ -54,13 +55,14 @@ describe("the containers in the edge's config", () => {
     }
   });
 
-  it("gives the box to the Sylo class in place, each phone call and the shared story pool classes of their own, deletes the computer's old class, and has no `exports`, a move that can't be undone", () => {
+  it("gives the box to the Sylo class in place, each phone call, each chat and the shared story pool classes of their own, deletes the computer's old class, and has no `exports`, a move that can't be undone", () => {
     expect(config.migrations).toEqual([
       { tag: "v1", new_sqlite_classes: ["Sylo"] },
       { tag: "v2", new_sqlite_classes: ["CodeSandbox"] },
       { tag: "v3", new_sqlite_classes: ["PhoneCall"] },
       { tag: "v4", new_sqlite_classes: ["NewsPool"] },
       { tag: "v5", deleted_classes: ["CodeSandbox"] },
+      { tag: "v6", new_sqlite_classes: ["Chat"] },
     ]);
     expect(config).not.toHaveProperty("exports");
     for (const environment of Object.values(environments)) {

@@ -121,6 +121,11 @@ export default defineConfig({
             PHONE_CALL: { className: "TestCall", useSQLite: true },
             // biome-ignore lint/style/useNamingConvention: Miniflare's own option name.
             PHONE_EVENTS: { className: "PhoneEventSink", useSQLite: true },
+            // A chat's object, and the stand-ins for its two people's own objects (vitest.main.ts, src/chat/test-own-object.ts).
+            // biome-ignore lint/style/useNamingConvention: Miniflare's own option name.
+            CHAT: { className: "TestChat", useSQLite: true },
+            // biome-ignore lint/style/useNamingConvention: Miniflare's own option name.
+            CHAT_PEOPLE: { className: "TestOwnObject", useSQLite: true },
             // biome-ignore lint/style/useNamingConvention: Miniflare's own option name.
             SYLO_CALLS: { className: "CallsSylo", useSQLite: true },
           },

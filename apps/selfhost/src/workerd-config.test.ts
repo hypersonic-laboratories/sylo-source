@@ -20,7 +20,7 @@ describe("the edge's workerd configuration", () => {
     expect(config).toContain(`(className = "Sylo", uniqueKey = "${SYLO_CLASS.key}", enableSql = true)`);
     expect(config).toContain('(name = "SYLO", durableObjectNamespace = "Sylo")');
     expect(config).toContain('durableObjectStorage = (localDisk = "objects")');
-    expect(config).not.toMatch(/NewsPool|PhoneCall|NEWS_POOL|PHONE_CALL|KEYRELEASE|COUNTS|IMAGES"|BOX_BACKUPS/);
+    expect(config).not.toMatch(/NewsPool|PhoneCall|"Chat"|NEWS_POOL|PHONE_CALL|"CHAT"|KEYRELEASE|COUNTS|IMAGES"|BOX_BACKUPS/);
   });
 
   it("binds the image's release as the edge's SYLO_RELEASE, which its proofs name, and refuses one a proof's release couldn't hold", () => {

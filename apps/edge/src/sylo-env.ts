@@ -4,6 +4,7 @@ import type { AccountSpendEnv } from "./account-spend.ts";
 import type { HomeEnv } from "./at-home/backend.ts";
 import type { HomeRouteEnv } from "./box/home-route.ts";
 import type { SyloBoxEnv } from "./box/sylo-box.ts";
+import type { ChatEnv } from "./chat/chat-stub.ts";
 import type { ComposioEnv } from "./connectors/composio/client.ts";
 import type { ConnectSettingsEnv } from "./connectors/settings.ts";
 import type { ErrorsEnv, ReportsEnv } from "./errors.ts";
@@ -54,6 +55,7 @@ export interface SyloEnv
     PhoneEnv,
     SlackEnv,
     PhoneCallEnv,
+    ChatEnv,
     SfuEnv,
     HomeEnv,
     HqEnv,

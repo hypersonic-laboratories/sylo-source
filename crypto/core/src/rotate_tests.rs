@@ -105,7 +105,7 @@ fn verified(heads: &[Vec<u8>]) -> Chain {
 }
 
 fn plan(now: u64, authority: Authority, words: Words<'_>) -> Plan<'_> {
-    Plan { now, authority, words, drop_scopes: &[], drop_epochs: &[] }
+    Plan { now, authority, words, drop_scopes: &[], drop_epochs: &[], talk: false }
 }
 
 fn record() -> Map {
@@ -304,7 +304,7 @@ fn a_rotation_drops_what_the_device_says_and_what_was_never_writable() {
     let chain = verified(&heads);
 
     let dropped = [ScopeEpoch { scope: String::from("conversation"), epoch: 1 }];
-    let choice = Plan { now, authority: Authority::Biometric, words: Words::None, drop_scopes: &["files"], drop_epochs: &dropped };
+    let choice = Plan { now, authority: Authority::Biometric, words: Words::None, drop_scopes: &["files"], drop_epochs: &dropped, talk: false };
     let rotated = phone.rotate(&chain, &choice, random).unwrap();
     let after = verified(&[heads[0].clone(), rotated.head]);
     let listed: Vec<(&str, u32, u64)> = after.last().scopes.iter().map(|entry| (entry.scope.as_str(), entry.epoch, entry.from)).collect();
@@ -470,7 +470,7 @@ fn a_rotation_refuses_what_it_cannot_sign_before_anyone_is_asked() {
     let crowded = verified(&[genesis]);
     assert_eq!(full.device.begin_rotation(&crowded, &plan(T0 + 2000, Authority::Biometric, Words::None), random).err(), Some(Code::InvalidObject));
     let dropped = [ScopeEpoch { scope: String::from("core"), epoch: 1 }];
-    let roomy = Plan { now: T0 + 2000, authority: Authority::Biometric, words: Words::None, drop_scopes: &[], drop_epochs: &dropped };
+    let roomy = Plan { now: T0 + 2000, authority: Authority::Biometric, words: Words::None, drop_scopes: &[], drop_epochs: &dropped, talk: false };
     assert!(full.rotate(&crowded, &roomy, random).is_ok(), "with one old epoch dropped the head lists 1024 entries");
 
     // A statement handed to a rotation the words alone sign is the caller's mistake: nothing is signed with the old identity.

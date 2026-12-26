@@ -1,6 +1,8 @@
 // The one place that asks where this Sylo runs in order to pick its services.
 import type { CompiledModule } from "@sylo/crypto";
-import { readDeployment, type SigningEnv } from "../env.ts";
+import type { Chat } from "../chat/chat-object.ts";
+import type { ChatEnv } from "../chat/chat-stub.ts";
+import { offersChats, readDeployment, type SigningEnv } from "../env.ts";
 import type { ReportsEnv } from "../errors.ts";
 import type { HomeGatewayEnv } from "../model/home-gateway.ts";
 import type { LocalEnv } from "../model/local.ts";
@@ -64,6 +66,11 @@ export function sourceLimitsFor(env: { readonly SYLO_ENV?: string | undefined })
     default:
       return notHere("cloud");
   }
+}
+
+/** The objects of chats between two people, where this place offers chats (`offersChats`) and binds them; nothing anywhere else (the chats spec, rule 4). */
+export function chatsFor(env: ChatEnv & { readonly SYLO_ENV?: string | undefined }): DurableObjectNamespace<Chat> | undefined {
+  return offersChats(readDeployment(env.SYLO_ENV)) ? env.CHAT : undefined;
 }
 
 /** Why this place's own configuration stops the deploy, beside what `main.ts` asks of every deployment: only a standalone server's says anything. */

@@ -94,6 +94,11 @@ pub fn new_id(random: &mut dyn Random) -> Result<String> {
     Ok(b64u::encode(&bytes))
 }
 
+/// Whether `value` is an id [`new_id`] gives.
+pub(crate) fn is_id(value: Option<&Value>) -> bool {
+    value.and_then(Value::as_text).and_then(b64u::decode_exact::<16>).is_some()
+}
+
 /// An opened item's contents: its members but the ones the place fills in, as [`item`] takes them back.
 pub fn contents(item: &Map) -> Map {
     item.without(&PLACED)

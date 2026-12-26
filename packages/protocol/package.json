@@ -176,6 +176,11 @@
       "types": "./dist/base64url.d.ts",
       "default": "./dist/base64url.js"
     },
+    "./chat": {
+      "@sylo/source": "./src/chat.ts",
+      "types": "./dist/chat.d.ts",
+      "default": "./dist/chat.js"
+    },
     "./client/artifacts": {
       "@sylo/source": "./src/client/artifacts.ts",
       "types": "./dist/client/artifacts.d.ts",

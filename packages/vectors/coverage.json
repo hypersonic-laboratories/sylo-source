@@ -975,6 +975,16 @@
         "decode-put-line-two",
         "decode-put-line-over-limit",
         "decode-caller-edge-puts-line",
+        "decode-put-talk-card",
+        "decode-put-talk-card-no-proof",
+        "decode-put-talk-card-2048",
+        "decode-put-talk-card-2049",
+        "decode-put-talk-card-empty",
+        "decode-put-talk-card-over-limit",
+        "decode-put-talk-card-n",
+        "decode-caller-edge-puts-talk-card",
+        "decode-caller-keyrelease-puts-talk-card",
+        "decode-caller-review-puts-talk-card",
         "decode-get-person",
         "decode-get-person-edge",
         "decode-get-person-n-0",
@@ -1596,6 +1606,12 @@
       "where": "apps/edge/src/peer-store.test.ts",
       "spec": "people",
       "operations": ["peer_store"]
+    },
+    {
+      "runner": "own object of chats (apps/edge)",
+      "where": "apps/edge/src/chat/own-rules.test.ts",
+      "spec": "chats",
+      "operations": ["pass_kind"]
     }
   ],
   "pending": []
