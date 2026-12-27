@@ -1414,7 +1414,9 @@ describe.skipIf(testBuild() === undefined)("a contact, admitted for hello alone 
     const [ben, x] = [await PeerPerson.make(), await PeerPerson.make()];
     const pin = ben.pinFor(x, x.card());
     const card = ben.card();
-    const start = Date.now() + HOUR;
+    // Noon of the next day, ahead of the wall clock as an hour ahead is, at the same time of day on every run: the runs count days from midnight, so a
+    // start an hour before one (a run at 23:00 UTC) made its first day an hour long and one more item opened.
+    const start = (Math.floor(Date.now() / DAY) + 1) * DAY + 12 * HOUR;
     type How = "contact" | "removed" | "never" | "blocked" | "unlinked";
     /**
      * How Ben's device stands to X: pinned, pinned and removed, never pinned, pinned and blocked, or blocked as a device blocks a contact (rule 58), which

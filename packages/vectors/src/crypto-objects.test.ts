@@ -498,3 +498,47 @@ describe(`crypto-objects-talk ${talkFile.version.major}.${talkFile.version.minor
     expect(TALK_ERRORS.filter((code) => elsewhere.includes(code))).toEqual([]);
   });
 });
+
+// The vectors of change `groups` (rules 384 to 388) are their own file too: its seven operations, and the ten shared ones its cases also use.
+const GROUPS_OPERATIONS = [
+  "make_member_entry",
+  "verify_group_log",
+  "seal_group_name",
+  "open_group_name",
+  "seal_member_name",
+  "open_member_name",
+  "join_key",
+  "make_key_set",
+  "open_key_set",
+  "check_key_set",
+  "seal_chat_message",
+  "open_chat_message",
+  "open_alert",
+  "seal_alert_keys",
+  "open_alert_keys",
+  "decode_object",
+  "verify_card_entries",
+];
+// The codes the change adds, whose cases are in its own vector file.
+const GROUPS_ERRORS = ["not_allowed", "group_full", "wrong_name"];
+const groupsFile = parseVectorFile(readFileSync(new URL(vectorFilePath("crypto-objects-groups", 1), repoRoot), "utf8"), "crypto-objects-groups", 1);
+
+describe(`crypto-objects-groups ${groupsFile.version.major}.${groupsFile.version.minor} vector file`, () => {
+  test("names only its operations and the spec's error codes, and covers each operation with a case that succeeds", () => {
+    const named = new Set(groupsFile.cases.map((vector) => vector.operation));
+    const succeeding = new Set(groupsFile.cases.flatMap((vector) => ("error" in vector ? [] : [vector.operation])));
+    const codes = new Set(groupsFile.cases.flatMap((vector) => ("error" in vector ? [vector.error] : [])));
+    const known = [...ERRORS, ...ROTATE_ERRORS, ...PEERS_ERRORS, ...TALK_ERRORS, ...GROUPS_ERRORS];
+    expect([...named].filter((operation) => !GROUPS_OPERATIONS.includes(operation))).toEqual([]);
+    expect(GROUPS_OPERATIONS.filter((operation) => !succeeding.has(operation))).toEqual([]);
+    expect([...codes].filter((code) => !known.includes(code))).toEqual([]);
+  });
+
+  test("covers the codes the change adds, and no other file's case names one", () => {
+    const codes = new Set(groupsFile.cases.flatMap((vector) => ("error" in vector ? [vector.error] : [])));
+    expect(GROUPS_ERRORS.filter((code) => !codes.has(code))).toEqual([]);
+    const files = [file, lockFile, rotateFile, peersFile, madeFile, serverFile, talkFile];
+    const elsewhere = files.flatMap((other) => other.cases).flatMap((vector) => ("error" in vector ? [vector.error] : []));
+    expect(GROUPS_ERRORS.filter((code) => elsewhere.includes(code))).toEqual([]);
+  });
+});

@@ -2,7 +2,8 @@
 // rule 6, a message with its bell, its row and its alert, a device locked out, a Sylo that moves home and back, and an account that is deleted. What one own object
 // decides in every order of things is in ./own-chats.test.ts.
 import { runInDurableObject } from "cloudflare:test";
-import { type OwnChatRefusal, ownChatRefusals } from "@sylo/protocol/chat";
+import { decodeBase64url } from "@sylo/protocol/base64url";
+import { CHATS_GROUP_KIND, CHATS_KINDS_QUERY, type OwnChatRefusal, ownChatRefusals } from "@sylo/protocol/chat";
 import { PING_WIRE } from "@sylo/protocol/client/frames";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openTunnel, type Runtime } from "../home/test-home.ts";
@@ -11,6 +12,7 @@ import { SyloKeys } from "../sylo-keys.ts";
 import { PeerPerson } from "../test-peers.ts";
 import { asked, modes, nextRequest, online } from "../test-two-people.ts";
 import { type Answer, atNoon, b64u, eventually, expectTaken, later, random } from "./test-chat.ts";
+import { GroupChat, type GroupPass } from "./test-group.ts";
 import { type Friend, type Friends, friends, linked, talking } from "./test-own-world.ts";
 
 const FLOW_MS = 60_000;
@@ -394,5 +396,50 @@ describe("an object that ends while a chat is still to be told", { timeout: FLOW
     expect((await chat.get(theirs, "messages")).status).toBe(200);
     await alarm(a, 1000);
     expect((await chat.get(theirs, "messages")).body.error).toBe("no_pass");
+  });
+});
+
+/** A pass for a group as `friend`'s first device gets it from their own object, or the refusal's code. */
+async function groupPass(friend: Friend, chat: string, make = false): Promise<GroupPass> {
+  const answer = await friend.ask("POST", "pass", { chat, ...(make ? { make: true } : {}) });
+  if (answer.status !== 200) {
+    throw new Error(`no pass: ${JSON.stringify(answer.body)}`);
+  }
+  const bytes = decodeBase64url(answer.body.pass) ?? new Uint8Array();
+  return { bytes, hash: new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), device: b64u(friend.person.device.info().id) };
+}
+
+/** A group's row in `friend`'s list, as a device that knows groups reads it. */
+async function groupRow(friend: Friend, chat: string): Promise<Record<string, unknown> | undefined> {
+  const answer = await friend.ask("GET", `list?${CHATS_KINDS_QUERY}=${CHATS_GROUP_KIND}`);
+  return (answer.body.chats as Record<string, unknown>[]).find((row) => row.chat === chat);
+}
+
+describe("a group, with its people's real objects (rules 38 to 53)", { timeout: FLOW_MS }, () => {
+  it("is made under a make pass, takes its people by invite and join, rings each by their own setting, and is no older build's", async () => {
+    const all = await friends();
+    const { a, b } = all;
+    const group = GroupChat.of([a.phone, b.phone]);
+    const made = await groupPass(a, group.chat, true);
+    group.expectOk(await group.begin(made, a.phone), "the make");
+    await eventually(async () => expect(await groupRow(a, group.chat)).toMatchObject({ kind: "group", state: "member", alerts: "all" }));
+    group.expectOk(await group.invite(made, a.phone, b.phone), "the invite");
+    await eventually(async () => expect(await groupRow(b, group.chat)).toMatchObject({ state: "invited", by: a.id }));
+    group.expectOk(await group.join(await groupPass(b, group.chat), b.phone), "the join");
+    await eventually(async () => expect(await groupRow(b, group.chat)).toMatchObject({ state: "member" }));
+    expect((await groupRow(b, group.chat))?.by).toBeUndefined();
+    const joined = await groupPass(b, group.chat);
+    expectTaken(await group.say(made, a.phone, { renew: true, mentions: [b.phone] }));
+    await eventually(async () => expect(await groupRow(b, group.chat)).toMatchObject({ newest: { mine: false }, unread: 1 }));
+    await eventually(() => expect(alertsOf(all, b)).toHaveLength(1));
+    expect((await b.ask("POST", "set", { chat: group.chat, alerts: "mentions" })).body).toMatchObject({ row: { alerts: "mentions" } });
+    later(6000);
+    expectTaken(await group.say(made, a.phone));
+    await eventually(async () => expect(await groupRow(b, group.chat)).toMatchObject({ unread: 2 }));
+    expect(alertsOf(all, b)).toHaveLength(1);
+    expectTaken(await group.say(joined, b.phone));
+    await eventually(async () => expect(await groupRow(b, group.chat)).toMatchObject({ newest: { mine: true }, unread: 0 }));
+    // An older build, which asks with no `kinds`, never meets the group.
+    expect((await b.rows()).map(({ chat }) => chat)).toEqual([]);
   });
 });

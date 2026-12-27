@@ -9116,6 +9116,58 @@
       }
     },
     {
+      "id": "decode-post-review-close",
+      "description": "A reviewer's close of a report's group, naming the group they saw (rule 242)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "POST",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/review",
+        "body": "{\"action\":\"close\",\"reason\":\"harassment\",\"reviewer\":\"reviewer@example.com\",\"chat\":\"g.BQUFBQUFBQUFBQUFBQUFBQ\"}"
+      },
+      "expected": {
+        "route": "post_review",
+        "params": { "report": "_nx0dTbXNJ7FLPEc3sfXDQ" },
+        "body": { "action": "close", "reason": "harassment", "reviewer": "reviewer@example.com", "chat": "g.BQUFBQUFBQUFBQUFBQUFBQ" }
+      }
+    },
+    {
+      "id": "decode-post-review-close-no-chat",
+      "description": "A close that names no group (rule 242)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "POST",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/review",
+        "body": "{\"action\":\"close\",\"reason\":\"harassment\",\"reviewer\":\"r@x\"}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-post-review-close-direct-chat",
+      "description": "A close that names a direct chat (rule 242)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "POST",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/review",
+        "body": "{\"action\":\"close\",\"reason\":\"harassment\",\"reviewer\":\"r@x\",\"chat\":\"d.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-post-review-warn-chat",
+      "description": "A warning that names a group: only close names one (rule 242)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "POST",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/review",
+        "body": "{\"action\":\"warn\",\"reason\":\"harassment\",\"reviewer\":\"r@x\",\"chat\":\"g.BQUFBQUFBQUFBQUFBQUFBQ\"}"
+      },
+      "error": "invalid_request"
+    },
+    {
       "id": "decode-post-review-note",
       "description": "A review with the reviewer's own words of 1000 code points, and a reviewer of 3 (rule 182)",
       "operation": "decode_request",

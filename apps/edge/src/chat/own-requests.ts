@@ -1,7 +1,7 @@
-// A device's requests to its person's own object about their chats (docs/specs/chats/v1.md, rules 6 and 37), each by a request proof and nothing else. The proof is
-// checked here, against the chain this object pinned, whatever the Worker let through.
+// A device's requests to its person's own object about their chats (docs/specs/chats/v1.md, rules 6, 37 and 53), each by a request proof and nothing else. The proof
+// is checked here, against the chain this object pinned, whatever the Worker let through.
 import { encodeBase64url } from "@sylo/protocol/base64url";
-import { type ChatRowSet, chatPassAskSchema, chatSetAskSchema, MAX_CHATS_BODY } from "@sylo/protocol/chat";
+import { CHATS_GROUP_KIND, CHATS_KINDS_QUERY, type ChatAnyRowSet, chatPassAskSchema, chatSetAskSchema, MAX_CHATS_BODY } from "@sylo/protocol/chat";
 import { isWebSocketUpgrade } from "../connect.ts";
 import { chatAnswer } from "./chat-wire.ts";
 import type { Asker, OwnChats, OwnChatsHost } from "./own-chats.ts";
@@ -64,7 +64,8 @@ async function passFor(asker: Asker, body: unknown, chats: OwnChats): Promise<Re
   if (!asked.success) {
     return ownChatRefusal("invalid_request");
   }
-  const given = await chats.pass(asker, encodeBase64url(asked.data.with));
+  const { data } = asked;
+  const given = "with" in data ? await chats.pass(asker, encodeBase64url(data.with)) : await chats.groupPass(asker, data.chat, data.make === true);
   if (!("code" in given)) {
     return chatAnswer(200, given);
   }
@@ -78,13 +79,25 @@ async function setBy(body: unknown, chats: OwnChats): Promise<Response> {
     return ownChatRefusal("invalid_request");
   }
   const row = await chats.set(asked.data);
-  return typeof row === "string" ? ownChatRefusal(row) : chatAnswer(200, { row } satisfies ChatRowSet);
+  return typeof row === "string" ? ownChatRefusal(row) : chatAnswer(200, { row } satisfies ChatAnyRowSet);
+}
+
+/** Whether a query names nothing but these, each once at most, and `kinds` only as `group`: undefined for one that does otherwise. */
+function queryOf(query: URLSearchParams, names: readonly string[]): { readonly groups: boolean } | undefined {
+  const known = [...query.keys()].every((key) => names.includes(key)) && names.every((name) => query.getAll(name).length <= 1);
+  const kinds = query.get(CHATS_KINDS_QUERY);
+  return known && (kinds === null || kinds === CHATS_GROUP_KIND) ? { groups: kinds !== null } : undefined;
 }
 
 function listFor(query: URLSearchParams, chats: OwnChats): Response {
-  const known = [...query.keys()].every((key) => key === "after") && query.getAll("after").length <= 1;
-  const page = known ? chats.list(query.get("after") ?? undefined) : undefined;
+  const known = queryOf(query, ["after", CHATS_KINDS_QUERY]);
+  const page = known === undefined ? undefined : chats.list(query.get("after") ?? undefined, known.groups);
   return page === undefined ? ownChatRefusal("invalid_request") : chatAnswer(200, page);
+}
+
+function liveFor(request: Request, query: URLSearchParams, asker: Asker, chats: OwnChats): Response {
+  const known = queryOf(query, [CHATS_KINDS_QUERY]);
+  return isWebSocketUpgrade(request) && known !== undefined ? chats.live(asker.device, known.groups) : ownChatRefusal("invalid_request");
 }
 
 /** Answers a request to `/chats/{account}/…`, whose account this object is. */
@@ -118,6 +131,6 @@ async function answered(
     case "list":
       return listFor(url.searchParams, chats);
     case "live":
-      return isWebSocketUpgrade(request) && url.search === "" ? chats.live(asker.device) : ownChatRefusal("invalid_request");
+      return liveFor(request, url.searchParams, asker, chats);
   }
 }

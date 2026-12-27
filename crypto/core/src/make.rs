@@ -32,8 +32,10 @@ pub fn signer_kid(key: SigningKey<'_>) -> Result<[u8; HASH_LEN]> {
 
 /// The body of an object of type `kind`: `members` with `v` and `type` set, and `by` too when `by` is given.
 fn body(kind: ObjectType, members: &Map, by: Option<&[u8; HASH_LEN]>) -> Result<Map> {
-    // A chat's key set and a card entry say with a `by` of their own whose card signs them (rules 378 and 381), which their caller gives.
-    let filled: &[&str] = if matches!(kind, ObjectType::ChatKeys | ObjectType::ChatCard) { &["v", "type"] } else { &["v", "type", "by"] };
+    // A chat's key set, a card entry and a member entry say with a `by` of their own whose card signs them (rules 378, 381 and 384), which their
+    // caller gives.
+    let filled: &[&str] =
+        if matches!(kind, ObjectType::ChatKeys | ObjectType::ChatCard | ObjectType::ChatMember) { &["v", "type"] } else { &["v", "type", "by"] };
     let mut body = members.without(filled);
     body.insert("v", Value::Int(1))?;
     body.insert("type", Value::text(kind.name()))?;

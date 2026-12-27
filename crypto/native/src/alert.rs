@@ -35,18 +35,24 @@ pub fn request(sealed: &[u8]) -> Result<(Opener, [u8; PUBLIC_LEN]), Code> {
     Ok((Opener { blind, sealed: sealed.to_vec() }, point))
 }
 
-/// What a phone draws and keeps of an alert, as JSON: `name`, `words`, `from` and `id` in base64url, `chat` and `at`.
+/// What a phone draws and keeps of an alert, as JSON: `name`, `words`, `from` and `id` in base64url, `chat` and `at`, exactly these for a direct
+/// chat's alert, as the extension's Swift has always read them. A group's (crypto objects spec, rule 388) also has `own`, whether `name` is one
+/// the member gave themselves, which the phone marks as their own word, and `group`, the group's name; its `name` is null for a member whose own
+/// name the phone hasn't got. An extension from before groups refuses those, and shows the fixed words.
 fn written(shown: &Shown) -> Result<Zeroizing<Vec<u8>>, Code> {
     let said = &shown.said;
     let text = |text: &str| Json::Text(text.into());
-    let members = [
-        ("name", text(&shown.name)),
+    let mut members = vec![("name", shown.name.as_deref().map_or(Json::Null, text))];
+    if let Some(group) = &shown.group {
+        members.extend([("own", Json::Bool(shown.own)), ("group", text(group))]);
+    }
+    members.extend([
         ("words", text(&said.words)),
         ("from", Json::Text(b64u::encode(&said.from))),
         ("chat", text(&said.chat)),
         ("id", Json::Text(b64u::encode(&said.id))),
         ("at", Json::Int(i64::try_from(said.at).map_err(|_| Code::Internal)?)),
-    ];
+    ]);
     Ok(Zeroizing::new(json::write(&Json::Object(members.into_iter().map(|(name, value)| (name.into(), value)).collect()))))
 }
 

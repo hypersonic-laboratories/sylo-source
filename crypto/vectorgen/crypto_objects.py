@@ -23714,12 +23714,13 @@ def check_log_place(value: Value, what: str) -> None:
 
 def check_key_set(body: dict[str, Value]) -> None:
     """Rule 378."""
-    members(body, {"v", "type", "chat", "epoch", "by", "check", "to", "log", "at"}, {"ext"}, "a key set")
+    members(body, {"v", "type", "chat", "epoch", "by", "check", "to", "log", "at"}, {"out", "missed", "name", "ext"}, "a key set")
     invalid(is_chat_name(body["chat"]), "a key set's chat is a chat's name")
     invalid(is_int(body["epoch"], 1, U32_MAX), "a key set's epoch is from 1 to 2^32 - 1")
     check_holder(body["by"], set(), "a key set's by")
     invalid(is_bytes(body["check"], 32), "a key set's check is 32 bytes")
     invalid(isinstance(body["to"], list) and len(body["to"]) > 0, "a key set's to is an array of its receivers")
+    invalid(not is_group_name(body["chat"]) or len(body["to"]) <= 20, "a group's set is to at most 20")
     for entry in body["to"]:
         invalid(is_bytes(check_holder(entry, {"box"}, "a receiver")["box"], 1, 1024), "a receiver's box is 1 to 1024 bytes")
     accounts = [entry["account"] for entry in body["to"]]
@@ -23728,7 +23729,40 @@ def check_key_set(body: dict[str, Value]) -> None:
         invalid(len(accounts) == 2 and direct_chat_name(*accounts) == body["chat"], "a direct chat's set is to its two accounts")
     check_log_place(body["log"], "a key set's log")
     invalid(is_time(body["at"]), "a key set's at is a time")
+    if is_group_name(body["chat"]):
+        check_group_set(body, accounts)
+    else:
+        invalid(not {"out", "missed", "name"} & body.keys(), "out, missed and name are a group's set's alone")
     check_ext(body)
+
+
+def is_group_name(value: Value) -> bool:
+    return isinstance(value, str) and value.startswith("g.") and is_chat_name(value)
+
+
+SET_MISSED_MOST = 128
+GROUP_SET_LIMIT = 196608
+
+
+def check_group_set(body: dict[str, Value], to: list[bytes]) -> None:
+    """Rule 386: out and missed, optional, and name. Whom they name is the log's to say."""
+    for name in ("out", "missed"):
+        invalid(name not in body or (isinstance(body[name], list) and 1 <= len(body[name]) <= SET_MISSED_MOST), f"a set's {name} holds 1 to 128")
+    out = []
+    for left in body.get("out", []):
+        exact(left, {"account", "n", "id"}, "one left out")
+        invalid(is_bytes(left["account"], 32) and is_int(left["n"], 0, U32_MAX) and is_bytes(left["id"], 32), "one left out is an account, a number and an id")
+        out.append(left["account"])
+    strictly_increasing(out, "a set's out")
+    invalid(not set(out) & set(to), "someone left out has no box in to")
+    missed = []
+    for one in body.get("missed", []):
+        exact(one, {"account", "epoch", "box"}, "a secret missed")
+        invalid(is_bytes(one["account"], 32) and is_int(one["epoch"], 1, U32_MAX) and is_bytes(one["box"], 1, 1024), "a secret missed is an account, an epoch and a box")
+        invalid(one["epoch"] < body["epoch"] and one["account"] in to, "a secret missed is an earlier epoch's, for someone in to")
+        missed.append((one["account"], one["epoch"]))
+    strictly_increasing(missed, "a set's missed")
+    invalid(isinstance(body.get("name"), bytes) and len(body["name"]) > 0, "a group's set has its name")
 
 
 SIGNED["chat-keys"] = (16384, check_key_set)
@@ -23781,14 +23815,42 @@ def make_key_set(inputs: dict[str, Value]) -> dict[str, Value]:
         to.append({**{name: card[name] for name in ("account", *TALK_NUMBER)}, "box": box})
     body = {"v": 1, "type": "chat-keys", "chat": chat, "epoch": epoch, "by": inputs["by"], "check": key_check(chat, epoch, inputs["secret"]), "to": to,
             "log": inputs["log"], "at": inputs["at"]}
+    if ("names" in inputs) != chat.startswith("g."):
+        raise Refused("invalid_object", "a group's set has its names, and a direct chat's none of a group's members")
+    if "names" in inputs:
+        out = sorted(inputs.get("out", []), key=lambda left: left["account"])
+        missed = []
+        for one in sorted(inputs.get("missed", []), key=lambda one: (one["account"], one["epoch"])):
+            card = next((card for card in cards if card["account"] == one["account"]), None)
+            if card is None:
+                raise Refused("invalid_object", "a secret missed for someone the set isn't sealed to")
+            box = seal(KEM_X25519, card["pk"], key_box_context(chat, one["epoch"], card), one["secret"], drawn(), drawn(), None)
+            missed.append({"account": one["account"], "epoch": one["epoch"], "box": box})
+        invalid(all(any(card["account"] == person["account"] for card in cards) for person in inputs["names"]["people"]), "names only of those the set is sealed to")
+        names = seal_group_name({"chat": chat, "epoch": epoch, "secret": inputs["secret"], **inputs["names"], "random": drawn(64)})["sealed"]
+        body |= ({"out": out} if out else {}) | ({"missed": missed} if missed else {}) | {"name": names}
     made = sign_object("ed25519", talk_derived("sign", inputs["talk"], inputs["by"]), encode(body))
     decode_object("chat-keys", made)
     return {"set": made}
 
 
+def set_body_of(data: bytes, chat: str) -> tuple[dict[str, Value], bytes, bytes]:
+    """A set decoded with its chat's limit: a group's is its own (rule 386)."""
+    if not chat.startswith("g."):
+        return body_of(data, "chat-keys")
+    if len(data) > GROUP_SET_LIMIT:
+        raise Refused("too_large", "over the limit")
+    saved = SIGNED["chat-keys"]
+    SIGNED["chat-keys"] = (GROUP_SET_LIMIT, saved[1])
+    try:
+        return body_of(data, "chat-keys")
+    finally:
+        SIGNED["chat-keys"] = saved
+
+
 def check_key_set(inputs: dict[str, Value]) -> dict[str, Value]:
     """Rule 378 as whoever keeps a set and can't open it checks one."""
-    body, raw, sig = body_of(inputs["set"], "chat-keys")
+    body, raw, sig = set_body_of(inputs["set"] + bytes(inputs.get("pad", 0)), inputs["chat"])
     if body["chat"] != inputs["chat"] or body["epoch"] != inputs["epoch"]:
         raise Refused("wrong_chat", "a set of another chat or epoch")
     card = card_said(inputs["card"])
@@ -23808,7 +23870,17 @@ def open_key_set(inputs: dict[str, Value]) -> dict[str, Value]:
     secret, _ = open_envelope(talk_derived("seal", inputs["talk"], inputs), KEM_X25519, ctx, False, mine["box"])
     if len(secret) != 32 or key_check(inputs["chat"], inputs["epoch"], secret) != body["check"]:
         raise Refused("key_mismatch", "the secret isn't the one the set's check is of")
-    return {"secret": secret}
+    # What a group's set hands on to the reader, each held to the check of its own epoch's set (rule 386).
+    missed, checks = [], {check["epoch"]: check["check"] for check in inputs.get("checks", [])}
+    for one in body.get("missed", []):
+        if one["account"] != inputs["account"]:
+            continue
+        ctx = key_box_context(inputs["chat"], one["epoch"], mine)
+        earlier, _ = open_envelope(talk_derived("seal", inputs["talk"], inputs), KEM_X25519, ctx, False, one["box"])
+        if len(earlier) != 32 or checks.get(one["epoch"]) != key_check(inputs["chat"], one["epoch"], earlier):
+            raise Refused("key_mismatch", "a secret missed that isn't the one its epoch's check is of")
+        missed.append({"epoch": one["epoch"], "secret": earlier})
+    return {"secret": secret, **({"missed": missed} if missed else {})}
 
 
 # The code points a chat's text never holds (the people spec, rule 64): controls but the line feed, direction marks and the two separators.
@@ -23839,7 +23911,7 @@ def check_run_place(value: Value, what: str) -> None:
 def check_chat_words(body: dict[str, Value]) -> None:
     """Rule 379."""
     names = {"v", "type", "chat", "epoch", "from", "card", "id", "count", "prev", "words", "seen", "log", "at"}
-    members(body, names, {"reply", "ext"}, "a message")
+    members(body, names, {"reply", "mentions", "ext"}, "a message")
     invalid(is_chat_name(body["chat"]), "a message's chat is a chat's name")
     invalid(is_int(body["epoch"], 1, U32_MAX), "a message's epoch is from 1 to 2^32 - 1")
     invalid(is_bytes(body["from"], 32), "a message's from is 32 bytes")
@@ -23851,6 +23923,12 @@ def check_chat_words(body: dict[str, Value]) -> None:
     check_run_place(body["seen"], "a message's seen")
     check_log_place(body["log"], "a message's log")
     invalid(is_time(body["at"]), "a message's at is a time")
+    if "mentions" in body:
+        mentions = body["mentions"]
+        invalid(is_group_name(body["chat"]), "mentions are a group's message's alone")
+        invalid(isinstance(mentions, list) and 1 <= len(mentions) <= 19, "a message mentions 1 to 19 accounts")
+        invalid(all(is_bytes(account, 32) and account != body["from"] for account in mentions), "mentions are accounts, none the sender's")
+        strictly_increasing(mentions, "a message's mentions")
     check_ext(body)
 
 
@@ -23882,7 +23960,8 @@ def check_card_entry(body: dict[str, Value]) -> None:
     if "by" in body:
         check_holder(body["by"], set(), "an entry's by")
         invalid(body["by"]["account"] != body["of"], "a brought entry is by the other person")
-    invalid("other" not in body or (body["step"] == "own" and "more" not in body and is_bytes(body["other"], 32)), "other comes with an own entry's card")
+    invalid("other" not in body or (body["step"] == "own" and "more" not in body and is_bytes(body["other"], 32) and not is_group_name(body["chat"])),
+            "other comes with an own entry's card, and never in a group")
     invalid(is_time(body["at"]), "an entry's at is a time")
     check_ext(body)
 
@@ -24086,14 +24165,22 @@ class LogReader:
         entry_broken(not self.run, "a run with no end")
         for name, account in sorted(self.accounts.items()):
             lines = account["lines"]
-            refused, rotations = bear_out(lines, [one for one in self.known if one["account"] == name])
+            refused, rotations = bear_out(lines, self.lines_known(name, lines))
             if refused is not None:
                 raise Refused(refused, "a line that isn't the one the reader knows, or that nothing says leads to the statement it holds")
+            self.borne_out(name, lines)
             # Only what the account said on its line now, under the identity it has now, tells who the other person is.
             if "held" not in lines[-1] or rotations > card_said(lines[-1]["cards"][-1]["card"])["rotations"]:
                 account.pop("other", None)
         accounts = [self.accounts[account] for account in sorted(self.accounts)]
         return {"chat": self.chat, "n": self.n, "id": self.id, "accounts": accounts}
+
+    def lines_known(self, account: bytes, lines: list[dict[str, Value]]) -> list[dict[str, Value]]:
+        """The lines the reader knows of `account`, which the log's are held to."""
+        return [one for one in self.known if one["account"] == account]
+
+    def borne_out(self, account: bytes, lines: list[dict[str, Value]]) -> None:
+        """What more holds of an account's lines once they are borne out: nothing, in a direct chat."""
 
     def follows(self, body: dict[str, Value]) -> None:
         others = {account for account in self.accounts if account != body["of"]} | ({body["by"]["account"]} if "by" in body else set())
@@ -24174,6 +24261,8 @@ class LogReader:
 
 
 def verify_card_entries(inputs: dict[str, Value]) -> dict[str, Value]:
+    if is_group_name(inputs["chat"]):
+        raise Refused("wrong_chat", "a group's log, which verify_group_log checks")
     return LogReader(inputs).read()
 
 
@@ -24279,6 +24368,11 @@ def open_alert(inputs: dict[str, Value]) -> dict[str, Value]:
     if said["to"] != inputs["account"]:
         raise Refused("wrong_account", "an alert for someone else")
     known = next((person for person in inputs["people"] if person["account"] == said["from"]), None)
+    # A group's member who isn't among the people is checked by what the group's log gave of them (rule 388).
+    group = next((group for group in inputs.get("groups", []) if group["chat"] == said["chat"]), None)
+    in_group = lambda account: group is not None and any(member["account"] == account for member in group["members"])  # noqa: E731
+    if known is None and group is not None:
+        known = next((member for member in group["members"] if member["account"] == said["from"] and "identity" in member), None)
     if known is None:
         raise Refused("unknown_key", "an alert from someone who isn't among the people given")
     if said["body"] != hashlib.sha256(whole["body"]).digest():
@@ -24296,7 +24390,10 @@ def open_alert(inputs: dict[str, Value]) -> dict[str, Value]:
     if talk_number(said["card"]) != talk_number(card):
         raise Refused("unknown_key", "the statement names another card than the body's")
     under_card(card, raw, sig)
-    if said["to"] == said["from"] or said["chat"] != direct_chat_name(said["to"], said["from"]):
+    if is_group_name(said["chat"]):
+        if not (in_group(inputs["account"]) and in_group(said["from"])):
+            raise Refused("wrong_chat", "a group not among those given, or someone not among its members")
+    elif said["to"] == said["from"] or said["chat"] != direct_chat_name(said["to"], said["from"]):
         raise Refused("wrong_chat", "not the chat of the two")
     if abs(said["at"] - inputs["now"]) > ALERT_WINDOW:
         raise Refused("stale_item", "an alert from more than 75 minutes away")
@@ -24335,13 +24432,18 @@ def check_alert_people(people: Value) -> None:
 
 def seal_alert_keys(inputs: dict[str, Value]) -> dict[str, Value]:
     """Rule 382: sealed by ECDH with a key made for it, whose secret is the 32 bytes drawn."""
-    if len(inputs["people"]) > ALERT_PEOPLE:
-        raise Refused("too_large", "more than 1000 people")
+    groups = inputs.get("groups", [])
+    if len(inputs["people"]) > ALERT_PEOPLE or len(groups) > ALERT_GROUPS:
+        raise Refused("too_large", "more than 1000 people, or more than 50 groups")
     check_alert_people(inputs["people"])
+    check_alert_groups(groups, inputs["people"], True)
+    said = {"v": 1, "type": "alert-keys", **{name: inputs[name] for name in ("account", *TALK_NUMBER, "people")}, "alert": inputs["secret"]}
+    payload = encode(said | ({"groups": groups} if groups else {}))
+    if len(payload) > ALERT_KEYS_LIMIT:
+        raise Refused("too_large", "an item past 393216 bytes")
     if not es256_public_valid(inputs["pk"]):
         raise Refused("invalid_key", "no P-256 public key")
-    said = {"v": 1, "type": "alert-keys", **{name: inputs[name] for name in ("account", *TALK_NUMBER, "people")}, "alert": inputs["secret"]}
-    return {"sealed": alert_keys_sealed(inputs["pk"], Drawn(inputs["random"])(), encode(said))}
+    return {"sealed": alert_keys_sealed(inputs["pk"], Drawn(inputs["random"])(), payload)}
 
 
 def alert_keys_sealed(pk: bytes, secret: bytes, payload: bytes) -> bytes:
@@ -24361,13 +24463,430 @@ def open_alert_keys(inputs: dict[str, Value]) -> dict[str, Value]:
         payload = alert_keys_cipher(shared, sealed["epk"], sealed["pk"]).decrypt(bytes(12), sealed["ct"], b"")
     except (ValueError, InvalidTag) as failed:
         raise Refused("open_failed", "an answer that isn't the key's, or other bytes than were sealed") from failed
-    said = inside_of(payload, {"v", "type", "account", *TALK_NUMBER, "alert", "people"}, "the alert keys")
+    try:
+        grouped = "groups" in cbor_decode(payload, len(payload))
+    except (Refused, TypeError):
+        grouped = False
+    said = inside_of(payload, {"v", "type", "account", *TALK_NUMBER, "alert", "people", *({"groups"} if grouped else set())}, "the alert keys")
     invalid(is_int(said["v"], 1, 1) and said["type"] == "alert-keys" and is_bytes(said["account"], 32) and is_bytes(said["alert"], 32),
             "v is 1, type alert-keys, and account and alert 32 bytes")
     check_talk_number(said)
     check_alert_people(said["people"])
     invalid(len(said["people"]) <= ALERT_PEOPLE and len(payload) <= ALERT_KEYS_LIMIT, "at most 1000 people")
-    return {"account": said["account"], "rotations": said["rotations"], "n": said["n"], "secret": said["alert"], "people": said["people"]}
+    groups = said.get("groups")
+    if groups is not None:
+        invalid(isinstance(groups, list) and len(groups) <= ALERT_GROUPS, "at most 50 groups")
+        check_alert_groups(groups, said["people"], False)
+    return {"account": said["account"], "rotations": said["rotations"], "n": said["n"], "secret": said["alert"], "people": said["people"],
+            **({"groups": groups} if groups is not None else {})}
+
+
+# Change `groups` (rules 384 to 388): the member entry, the check of a group's log, a group's names and the names its members give
+# themselves, and the alerts of a group.
+
+GROUP_MOST = 20
+INVITE_LASTS = 2_592_000_000
+MEMBER_KINDS = ("make", "invite", "join", "decline", "leave", "remove", "admin", "rename", "name")
+OWN_KINDS = {"make", "join", "decline", "leave", "rename", "name"}
+SET_NAMES_SIZE, SELF_SIZE, INVITE_SIZE = 8192, 320, 384
+
+
+def check_member_entry(body: dict[str, Value]) -> None:
+    """Rule 384: each kind with exactly its own members."""
+    members(body, {"v", "type", "chat", "n", "prev", "kind", "by", "of", "at"}, {"first", "named", "box", "epoch", "me", "self", "ext"}, "a member entry")
+    invalid(is_group_name(body["chat"]), "a member entry's chat is a group's name")
+    invalid(is_int(body["n"], 1, U32_MAX) and is_bytes(body["of"], 32) and is_time(body["at"]), "an entry's n is from 1, its of 32 bytes, its at a time")
+    invalid(is_bytes(body["prev"], 32) and (body["n"] != 1 or body["prev"] == bytes(32)), "an entry's prev is 32 bytes, zero at 1")
+    invalid(body["kind"] in MEMBER_KINDS, "a member entry's kind is one rule 384 names")
+    check_holder(body["by"], set(), "a member entry's by")
+    kind = body["kind"]
+    belongs = {"first": {"invite"}, "box": {"invite"}, "named": {"make", "rename"}, "epoch": {"invite", "name"}, "me": {"make", "join", "name"},
+               "self": {"make", "join", "name"}}
+    invalid(all((name in body) == (kind in kinds) for name, kinds in belongs.items()), "a member entry has exactly its kind's members")
+    invalid(all(is_bytes(body[name], 32) for name in ("first", "named", "me") if name in body), "first, named and me are 32 bytes")
+    invalid("epoch" not in body or is_int(body["epoch"], 1, U32_MAX), "an entry's epoch is from 1")
+    invalid(all(is_bytes(body[name], 1, 1024) for name in ("box", "self") if name in body), "box and self are 1 to 1024 bytes")
+    check_ext(body)
+
+
+SIGNED["chat-member"] = (8192, check_member_entry)
+
+
+def make_member_entry(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 384: one entry, signed under the card of `signer`, which it names as `by`."""
+    signer = inputs["signer"]
+    body = {"v": 1, "type": "chat-member", **without(inputs, "signer", "talk"), "by": signer}
+    entry = sign_object("ed25519", talk_derived("sign", inputs["talk"], signer), encode(body))
+    decode_object("chat-member", entry)
+    return {"entry": entry}
+
+
+def is_card_name(name: Value) -> bool:
+    """The people spec's rule 55."""
+    return is_text(name, 1, 64) and not CARD_NAME_REFUSED.search(name) and name == name.strip() and unicodedata.normalize("NFC", name) == name
+
+
+def is_group_text(name: Value) -> bool:
+    """Rule 387: a group's name, in the form of the people spec's rule 64, at most 64 code points and 256 bytes."""
+    return is_words(name, 1, 64) and len(name.encode()) <= 256
+
+
+def is_member_text(name: Value) -> bool:
+    """Rule 387: a member's own name, in the form of the people spec's rule 55, at most 256 bytes."""
+    return is_card_name(name) and len(name.encode()) <= 256
+
+
+def group_hash(chat: str, salt: bytes, name: str) -> bytes:
+    invalid(is_group_text(name), "a group's name of rule 387's form")
+    return hashlib.sha256(tagged("sylo/v1/group-name", chat, salt, name)).digest()
+
+
+def member_hash(chat: str, of: bytes, salt: bytes, name: str) -> bytes:
+    invalid(is_member_text(name), "a member's own name of rule 387's form")
+    return hashlib.sha256(tagged("sylo/v1/member-name", chat, of, salt, name)).digest()
+
+
+def join_key(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 387: an invite's join key."""
+    return {"join": hashlib.sha256(tagged("sylo/v1/group-join", inputs["chat"], inputs["n"], inputs["secret"])).digest()}
+
+
+def padded_to(obj: dict[str, Value], size: int) -> bytes:
+    """Rule 387: the canonical CBOR of `obj`, then zero bytes to exactly `size`. The zeros are outside the CBOR, so every name length pads."""
+    data = encode(obj)
+    invalid(len(data) <= size, "a payload that fits its size")
+    return data + bytes(size - len(data))
+
+
+def unpadded(payload: bytes, names: set[str], size: int, what: str) -> dict[str, Value]:
+    """A map in canonical CBOR at the front of the payload, and nothing after it but zero bytes."""
+    invalid(len(payload) == size, f"{what} of its size")
+    parser = Parser(payload, size, cut=False)
+    try:
+        value = parser.item(1)
+        opened = exact(as_map(value, parser.non_canonical), names, what)
+    except Refused as refused:
+        raise Refused("invalid_object", f"{what} of rule 387's form: {refused}") from refused
+    invalid(not parser.non_canonical and not any(payload[parser.pos:]), f"{what} padded with zeros")
+    return opened
+
+
+def read_named(obj: dict[str, Value], good: Callable[[Value], bool], what: str) -> dict[str, Value]:
+    invalid(good(obj["name"]) and is_bytes(obj["salt"], 16) and is_int(obj["n"], 1, U32_MAX), f"{what} is a name of its form, a salt and a number")
+    return {"name": obj["name"], "salt": obj["salt"], "n": obj["n"]}
+
+
+def check_named_hash(named: dict[str, Value], hashed: dict[str, Value], digest: bytes, key: str) -> None:
+    if named["n"] != hashed["n"] or digest != hashed[key]:
+        raise Refused("wrong_name", "a name whose number or hash isn't its entry's")
+
+
+def set_names_context(chat: str, epoch: int) -> dict[str, Value]:
+    return {"use": "group-name", "chat": chat, "epoch": epoch}
+
+
+def invite_context(chat: str, n: int, account: bytes) -> dict[str, Value]:
+    return {"use": "group-invite", "chat": chat, "n": n, "account": account}
+
+
+def self_context(chat: str, of: bytes, n: int) -> dict[str, Value]:
+    return {"use": "member-name", "chat": chat, "account": of, "n": n}
+
+
+def seal_group_name(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 387: a set's names under its secret, or an invite's box to the card of the one invited."""
+    drawn = Drawn(inputs["random"])
+    invalid(is_group_text(inputs["name"]) and inputs["n"] != 0, "a group's name of rule 387's form")
+    group = {name: inputs[name] for name in ("name", "salt", "n")}
+    if "invite" in inputs:
+        payload = padded_to({**group, "join": inputs["join"]}, INVITE_SIZE)
+        box = seal(KEM_X25519, card_said(inputs["card"])["pk"], invite_context(inputs["chat"], inputs["invite"], inputs["account"]), payload, drawn(), drawn(), None)
+        invalid(len(box) <= 1024, "an invite's box of at most 1024 bytes")
+        return {"sealed": box}
+    people = inputs["people"]
+    strictly_increasing([person["account"] for person in people], "a set's people")
+    invalid(all(is_member_text(person["name"]) and person["n"] != 0 for person in people), "a member's own name of rule 387's form")
+    listed = [{name: person[name] for name in ("account", "name", "salt", "n")} for person in people]
+    payload = padded_to({**group, "people": listed}, SET_NAMES_SIZE)
+    _, pk, _, auth_key = recipient(KEM_X25519, inputs["secret"])
+    return {"sealed": seal(KEM_X25519, pk, set_names_context(inputs["chat"], inputs["epoch"]), payload, drawn(), drawn(), auth_key)}
+
+
+def open_group_name(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 387, in its order: the envelope, the payload's form, then each hash against its entry's."""
+    chat, named = inputs["chat"], inputs["named"]
+    if "invite" in inputs:
+        reader = inputs["reader"]
+        payload, _ = open_envelope(talk_derived("seal", inputs["talk"], reader), KEM_X25519, invite_context(chat, inputs["invite"], reader["account"]), False,
+                                   inputs["sealed"])
+        opened = unpadded(payload, {"name", "salt", "n", "join"}, INVITE_SIZE, "an invite's box")
+        group = read_named(opened, is_group_text, "the group's name")
+        invalid(is_bytes(opened["join"], 32), "a join key of 32 bytes")
+        check_named_hash(group, named, group_hash(chat, group["salt"], group["name"]), "named")
+        return {**group, "join": opened["join"]}
+    # The set itself: its names, and its to, the only accounts whose names count.
+    body = check_key_set({"chat": chat, "epoch": inputs["epoch"], "set": inputs["set"], "card": inputs["card"]})
+    invalid("name" in body, "a group's set has its names")
+    to = [entry["account"] for entry in body["to"]]
+    payload, _ = open_envelope(inputs["secret"], KEM_X25519, set_names_context(chat, inputs["epoch"]), True, body["name"])
+    opened = unpadded(payload, {"name", "salt", "n", "people"}, SET_NAMES_SIZE, "a set's names")
+    group = read_named(opened, is_group_text, "the group's name")
+    invalid(isinstance(opened["people"], list), "a set's people is an array")
+    people = []
+    for person in opened["people"]:
+        exact(person, {"account", "name", "salt", "n"}, "a member's name")
+        invalid(is_bytes(person["account"], 32), "a member's account is 32 bytes")
+        people.append({"account": person["account"], **read_named(person, is_member_text, "a member's name")})
+    strictly_increasing([person["account"] for person in people], "a set's people")
+    check_named_hash(group, named, group_hash(chat, group["salt"], group["name"]), "named")
+    for person in people:
+        if person["account"] not in to:
+            raise Refused("wrong_name", "the name of someone the set isn't sealed to")
+        hashed = next((one for one in inputs["people"] if one["account"] == person["account"]), None)
+        if hashed is None:
+            raise Refused("wrong_name", "the name of someone the set isn't sealed to")
+        check_named_hash(person, hashed, member_hash(chat, person["account"], person["salt"], person["name"]), "me")
+    return {**group, "people": people}
+
+
+def seal_member_name(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 387: a member's own name, to an epoch's secret or an invite's join key, with the hash its entry holds."""
+    drawn = Drawn(inputs["random"])
+    me = member_hash(inputs["chat"], inputs["account"], inputs["salt"], inputs["name"])
+    payload = padded_to({"name": inputs["name"], "salt": inputs["salt"]}, SELF_SIZE)
+    _, pk, _, auth_key = recipient(KEM_X25519, inputs["secret"])
+    sealed = seal(KEM_X25519, pk, self_context(inputs["chat"], inputs["account"], inputs["n"]), payload, drawn(), drawn(), auth_key)
+    invalid(len(sealed) <= 1024, "a sealed own name of at most 1024 bytes")
+    return {"sealed": sealed, "me": me}
+
+
+def open_member_name(inputs: dict[str, Value]) -> dict[str, Value]:
+    payload, _ = open_envelope(inputs["secret"], KEM_X25519, self_context(inputs["chat"], inputs["account"], inputs["n"]), True, inputs["sealed"])
+    opened = unpadded(payload, {"name", "salt"}, SELF_SIZE, "an own name")
+    invalid(is_member_text(opened["name"]) and is_bytes(opened["salt"], 16), "an own name of rule 387's form and its salt")
+    if member_hash(inputs["chat"], inputs["account"], opened["salt"], opened["name"]) != inputs["me"]:
+        raise Refused("wrong_name", "a name whose hash isn't its entry's")
+    return {"name": opened["name"], "salt": opened["salt"]}
+
+
+def first_of(group: dict[str, Value], account: bytes) -> bytes | None:
+    """The first id the log vouches for of an account in the group: its open invite's, or the member's."""
+    for one in (*group["invited"], *group["members"]):
+        if one["account"] == account:
+            return one["first"]
+    return None
+
+
+def find(people: list[dict[str, Value]], account: bytes) -> dict[str, Value] | None:
+    return next((one for one in people if one["account"] == account), None)
+
+
+def placed(people: list[dict[str, Value]], one: dict[str, Value]) -> list[dict[str, Value]]:
+    return sorted([*people, one], key=lambda other: other["account"])
+
+
+class GroupReader(LogReader):
+    """Rule 385: rule 381's check with member entries among the card entries, and who may sign what at each place."""
+
+    def __init__(self, inputs: dict[str, Value]) -> None:
+        if not is_group_name(inputs["chat"]):
+            raise Refused("wrong_chat", "a direct chat's name")
+        self.items = []
+        for data in inputs["entries"]:
+            try:
+                self.items.append(("card", *body_of(data, "chat-card"), signed_id(data)))
+            except Refused as refused:
+                if refused.code != "wrong_type":
+                    raise
+                self.items.append(("member", *body_of(data, "chat-member"), signed_id(data)))
+        given = inputs.get("from")
+        self.group = None if given is None or "group" not in given else json_copy(given["group"])
+        if given is not None and self.group is None and given["n"] != 0:
+            raise Refused("entry_broken", "what an earlier check gave of a group with no make")
+        super().__init__({**inputs, "entries": []})
+        self.vouched: dict[bytes, list[bytes]] = {}
+        for one in (*self.group["members"], *self.group["invited"]) if self.group else ():
+            self.vouched[one["account"]] = [one["first"]]
+        self.due: tuple[bytes, bytes] | None = None
+        self.dropped: set[bytes] = set()
+        # How far each line reached in the log the reader kept: taken then, under the same trust as now.
+        self.kept = {(account["account"], line["ids"][:32]): len(line["ids"]) // 32 for account in (given or {"accounts": []})["accounts"]
+                     for line in account["lines"]}
+
+    def lines_known(self, account: bytes, lines: list[dict[str, Value]]) -> list[dict[str, Value]]:
+        """In a group the line the log vouches for governs: the reader's lines up to the one the log has now, when that one is among them (step 6).
+        No going back: a line the reader lists after it is one the account had and left, and the log may hold none of it."""
+        known = super().lines_known(account, lines)
+        at = next((at for at, one in enumerate(known) if one["ids"][0] == lines[-1]["ids"][:32]), None)
+        if at is None or at + 1 == len(known):
+            return known
+        begun = {line["ids"][:32] for line in lines}
+        if any(one["ids"][0] in begun for one in known[at + 1:]):
+            raise Refused("contact_mismatch", "a line the account left, after one the reader knows came after it")
+        self.dropped.add(account)
+        return known[: at + 1]
+
+    def borne_out(self, account: bytes, lines: list[dict[str, Value]]) -> None:
+        """A line its owner left is frozen where the reader last bore it out, or where the log it kept reached: this call's entries take nothing past
+        that on it, no statement and no card."""
+        line = lines[-1]
+        frozen_at = max(line["held"] + 1 if "held" in line else 0, self.kept.get((account, line["ids"][:32]), 0))
+        if account in self.dropped and len(line["ids"]) // 32 > frozen_at:
+            raise Refused("contact_mismatch", "a line its owner left, gone on past where the reader bore it out")
+
+    def vouch(self, account: bytes, first: bytes) -> None:
+        firsts = self.vouched.setdefault(account, [])
+        if not firsts or firsts[-1] != first:
+            firsts.append(first)
+
+    def read(self) -> dict[str, Value]:
+        for item in self.items:
+            kind, body, raw, sig, entry_id = item
+            if kind == "member":
+                self.member(body, raw, sig)
+            else:
+                self.follows(body)
+                self.walk(body)
+                self.run.append((body, raw, sig))
+                if "more" not in body:
+                    self.take(body)
+                    self.run = []
+            self.n, self.id = body["n"], entry_id
+        entry_broken(not self.run, "a run with no end")
+        entry_broken(self.due is None and (self.group is not None or self.n == 0), "an invite without its card, or a group with no make")
+        told = {one["account"] for one in self.known}
+        for account, firsts in self.vouched.items():
+            if account not in told:
+                self.known.extend({"account": account, "ids": {0: first}, "rotations": 0} for first in firsts)
+        log = super().read()
+        return {**log, **({"group": self.group} if self.group is not None else {})}
+
+    def follows(self, body: dict[str, Value]) -> None:
+        if body["chat"] == self.chat and self.group is not None and first_of(self.group, body["of"]) is None:
+            raise Refused("wrong_chat", "a card entry about someone neither in the group nor invited")
+        super().follows(body)
+        if self.group is None:
+            entry_broken(body["step"] == "own" and (self.n == 0 or bool(self.run)), "a group begins with its maker's own card and make")
+            return
+        if not self.run and self.due is not None:
+            invited, admin = self.due
+            self.due = None
+            begins = bool(body["line"]) and line_statement(body["line"][0])["body"]["n"] == 0
+            entry_broken(body["step"] == "brought" and body["of"] == invited and body["by"]["account"] == admin and begins,
+                         "an invite's card, brought by its admin with its line from number 0")
+        if "by" in body and find(self.group["members"], body["by"]["account"]) is None:
+            raise Refused("not_allowed", "a card brought by someone who isn't a member")
+
+    def take(self, body: dict[str, Value]) -> None:
+        super().take(body)
+        if self.group is None:
+            return
+        vouched = first_of(self.group, body["of"])
+        if vouched is not None and self.accounts[body["of"]]["lines"][-1]["ids"][:32] != vouched:
+            raise Refused("contact_mismatch", "card entries on another line than the invite names")
+
+    def signed_by(self, body: dict[str, Value], raw: bytes, sig: bytes) -> None:
+        signer = self.newest_card(body["by"]["account"])
+        if signer is None or not same_card(body["by"], signer):
+            raise Refused("unknown_key", "a member entry not signed under its signer's newest card here")
+        under_card(signer, raw, sig)
+
+    def member(self, body: dict[str, Value], raw: bytes, sig: bytes) -> None:
+        if body["chat"] != self.chat:
+            raise Refused("wrong_chat", "an entry of another chat")
+        entry_broken(body["n"] == self.n + 1 and body["prev"] == self.id and not self.run, "an entry that doesn't follow the one before it")
+        signer, of, kind, n = body["by"]["account"], body["of"], body["kind"], body["n"]
+        if self.group is None:
+            people = list(self.accounts.values())
+            entry_broken(len(people) == 1 and any(line["cards"] for line in people[0]["lines"]), "make comes after its maker's card alone")
+            maker = people[0]
+            entry_broken(kind == "make" and signer == maker["account"] and of == signer, "the maker's make after their card")
+            self.signed_by(body, raw, sig)
+            first = maker["lines"][-1]["ids"][:32]
+            member = {"account": signer, "admin": True, "since": n, "first": first, "name": {"n": n, "me": body["me"]}}
+            self.group = {"maker": signer, "members": [member], "invited": [], "named": {"n": n, "named": body["named"]}}
+            self.vouch(signer, first)
+            return
+        entry_broken(self.due is None, "an invite without its card")
+        group = self.group
+        group["invited"] = [one for one in group["invited"] if one["at"] + INVITE_LASTS > body["at"]]
+        member, invited = find(group["members"], of), find(group["invited"], of)
+        admin = (find(group["members"], signer) or {}).get("admin", False)
+        allowed = {
+            "make": False,
+            "invite": admin and member is None and invited is None,
+            "join": find(group["invited"], signer) is not None,
+            "decline": find(group["invited"], signer) is not None,
+            "leave": find(group["members"], signer) is not None,
+            "name": find(group["members"], signer) is not None,
+            "remove": admin and of != signer and (member is not None or invited is not None),
+            "admin": admin and member is not None and not member["admin"],
+            "rename": admin,
+        }[kind]
+        if not allowed or (kind in OWN_KINDS) != (of == signer):
+            raise Refused("not_allowed", f"a {kind} its signer may not sign there")
+        if kind == "invite" and len(group["members"]) + len(group["invited"]) >= GROUP_MOST:
+            raise Refused("group_full", "an invite past 20")
+        self.signed_by(body, raw, sig)
+        if kind == "invite":
+            lines = [one for one in self.known if one["account"] == of]
+            if lines and not any(one["ids"][0] == body["first"] for one in lines):
+                raise Refused("contact_mismatch", "an invite whose first id isn't one of the reader's lines of that person")
+            group["invited"] = placed(group["invited"], {"account": of, "invite": n, "by": signer, "first": body["first"], "at": body["at"]})
+            self.vouch(of, body["first"])
+            lines = self.accounts.get(of, {"lines": []})["lines"]
+            # A first invite, or one on a line the log hasn't got yet, brings the card of that line with it (step 5).
+            if not any(line["cards"] for line in lines) or lines[-1]["ids"][:32] != body["first"]:
+                self.due = (of, signer)
+        elif kind == "join":
+            one = find(group["invited"], of)
+            group["invited"] = [other for other in group["invited"] if other["account"] != of]
+            joined = {"account": of, "admin": False, "since": n, "first": one["first"], "name": {"n": n, "me": body["me"]}, "invite": one["invite"]}
+            group["members"] = placed(group["members"], joined)
+        elif kind in ("decline", "leave", "remove"):
+            group["invited"] = [other for other in group["invited"] if other["account"] != of]
+            group["members"] = [other for other in group["members"] if other["account"] != of]
+        elif kind == "admin":
+            member["admin"] = True
+        elif kind == "rename":
+            group["named"] = {"n": n, "named": body["named"]}
+        elif kind == "name":
+            member["name"] = {"n": n, "me": body["me"]}
+
+
+def json_copy(value: Value) -> Value:
+    if isinstance(value, dict):
+        return {key: json_copy(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [json_copy(item) for item in value]
+    return value
+
+
+def verify_group_log(inputs: dict[str, Value]) -> dict[str, Value]:
+    return GroupReader(inputs).read()
+
+
+ALERT_GROUPS = 50
+
+
+def check_alert_groups(groups: Value, people: list[dict[str, Value]], keyed_people: bool) -> None:
+    """Rule 388: each group once, of a group's name, with 0 to 20 members, each once, and keys only for one who isn't among the people."""
+    invalid(isinstance(groups, list), "groups is an array")
+    for group in groups:
+        exact(group, {"chat", "name", "members"}, "a group")
+        invalid(is_group_name(group["chat"]) and is_group_text(group["name"]), "a group's chat and name")
+        invalid(isinstance(group["members"], list) and len(group["members"]) <= GROUP_MOST, "a group has 0 to 20 members")
+        for member in group["members"]:
+            names = {"account", "identity", *TALK_NUMBER} if "identity" in member else {"account"}
+            members(member, names, {"name"}, "a group's member")
+            invalid(is_bytes(member["account"], 32), "a member's account is 32 bytes")
+            if "identity" in member:
+                invalid(is_bytes(member["identity"], 32), "a member's identity is 32 bytes")
+                check_talk_number(member)
+                invalid(not keyed_people or find(people, member["account"]) is None, "keys only for a member who isn't among the people")
+            invalid("name" not in member or is_member_text(member["name"]), "a member's own name of rule 387's form")
+        invalid(len({member["account"] for member in group["members"]}) == len(group["members"]), "no member is there twice")
+    invalid(len({group["chat"] for group in groups}) == len(groups), "no group is there twice")
 
 
 TALK_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
@@ -24392,6 +24911,13 @@ TALK_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
     "open_alert": open_alert,
     "seal_alert_keys": seal_alert_keys,
     "open_alert_keys": open_alert_keys,
+    "make_member_entry": make_member_entry,
+    "verify_group_log": verify_group_log,
+    "seal_group_name": seal_group_name,
+    "open_group_name": open_group_name,
+    "seal_member_name": seal_member_name,
+    "open_member_name": open_member_name,
+    "join_key": join_key,
 }
 TALK_CHAINED: dict[str, Callable[[Chain, dict[str, Value]], dict[str, Value]]] = {
     "open_talk": open_talk,
@@ -24929,7 +25455,8 @@ def chat_key_set_cases(cases: Cases, c: Chat) -> None:
     first, last = body["to"]
     group = "g." + "A" * 22
     decoded("valid", "A key set", made)
-    decoded("group", "A set of a group's chat, for one person or for more than two", {**body, "chat": group, "to": [first]})
+    # From change `groups` a group's set also has its names (rule 386).
+    decoded("group", "A set of a group's chat, for one person or for more than two", {**body, "chat": group, "to": [first], "name": fill("chat/group/name", 64)})
     decoded("critical", "A critical extension", {**body, "ext": {"!until": TALK_T}}, "unknown_critical_extension")
     for case_id, description, chat in (
         ("chat-short", "A name a character short", c.name[:-1]),
@@ -25739,6 +26266,594 @@ def build_talk() -> dict[str, Value]:
     return {"$schema": "../vectors.schema.json", "cases": cases.cases}
 
 
+# Change `groups` (rules 384 to 388): its cases are a file of their own.
+
+GROUP_T = TALK_T + DAY
+GROUPS_SPEC = "crypto-objects-groups"
+GROUPS_VECTOR_FILE = HERE.parents[1] / "docs" / "specs" / GROUPS_SPEC / "v1.vectors.json"
+
+
+def b64u_of(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+class Group:
+    """A group the cases read: Ana makes it, and Ben, Cy, Dee and Eve are her contacts, whom she may invite."""
+
+    def __init__(self) -> None:
+        self.chat = "g." + b64u_of(fill("group/id", 16))
+        self.ana, self.ben, self.cy, self.dee, self.eve = (Friend(name) for name in ("ana", "ben", "cy", "dee", "eve"))
+        self.friends = [self.ana, self.ben, self.cy, self.dee, self.eve]
+        self.secret = fill("group/secret/1", 32)
+        self.salt, self.title = fill("group/salt", 16), "Book club"
+
+    def own(self, who: Friend) -> tuple[str, bytes]:
+        """The name a person gives themselves in the group, and its salt."""
+        return who.name.title(), fill(f"group/{who.name}/salt", 16)
+
+    def friend(self, account: bytes) -> Friend:
+        return next(friend for friend in self.friends if friend.account == account)
+
+    @staticmethod
+    def place(entries: list[bytes]) -> dict[str, Value]:
+        return {"n": len(entries) + 1, "prev": signed_id(entries[-1]) if entries else bytes(32)}
+
+    def card(self, entries: list[bytes], about: Friend, line: list[bytes] | None = None, card: bytes | None = None, by: Friend | None = None,
+             number: tuple[int, int] = (0, 1), seq: int = 0, at: int = GROUP_T, more: bool = False, **extra: Value) -> list[bytes]:
+        """The log with a card entry more: about's own, or brought by `by`, signed under the card of `number`."""
+        ends = {"more": True} if more else {"card": about.card() if card is None else card, "cut": {"seq": seq, "run": bytes(32)} if seq == 0 else extra.pop("cut")}
+        signer = about if by is None else by
+        said = {"chat": self.chat, **self.place(entries), "step": "own" if by is None else "brought", "of": about.account,
+                "line": about.line if line is None else line, **ends, "at": at, **extra}
+        return [*entries, make_card_entry({**said, "signer": signer.holder(*number), "talk": signer.talk})["entry"]]
+
+    def member(self, entries: list[bytes], kind: str, signer: Friend, of: Friend | None = None, number: tuple[int, int] = (0, 1), at: int = GROUP_T,
+               invite: int = 0, first: bytes | None = None, **extra: Value) -> list[bytes]:
+        """The log with a member entry more, its members filled in as its kind takes them."""
+        about = signer if of is None else of
+        place = self.place(entries)
+        said: dict[str, Value] = {"chat": self.chat, **place, "kind": kind, "of": about.account, "at": at}
+        if kind in ("make", "rename"):
+            said["named"] = group_hash(self.chat, self.salt, self.title if kind == "make" else "Book club, Tuesdays")
+        if kind == "invite":
+            join = join_key({"chat": self.chat, "n": place["n"], "secret": self.secret})["join"]
+            box = seal_group_name({"chat": self.chat, "invite": place["n"], "account": about.account, "card": about.card(), "name": self.title,
+                                   "salt": self.salt, "n": 2, "join": join, "random": fill("group/invite/random", 64)})["sealed"]
+            said |= {"first": line_id(about.line[0]) if first is None else first, "epoch": 1, "box": box}
+        if kind in ("make", "join", "name"):
+            name, salt = self.own(signer)
+            key = join_key({"chat": self.chat, "n": invite, "secret": self.secret})["join"] if kind == "join" else self.secret
+            sealed = seal_member_name({"chat": self.chat, "account": signer.account, "n": place["n"], "name": name, "salt": salt, "secret": key,
+                                       "random": fill("group/self/random", 64)})
+            said |= {"me": sealed["me"], "self": sealed["sealed"]}
+            if kind == "name":
+                said["epoch"] = 1
+        said |= extra
+        return [*entries, make_member_entry({**said, "signer": signer.holder(*number), "talk": signer.talk})["entry"]]
+
+    def begun(self) -> list[bytes]:
+        return self.member(self.card([], self.ana), "make", self.ana)
+
+    def invited(self, entries: list[bytes], who: Friend, admin: Friend | None = None, at: int = GROUP_T, **extra: Value) -> list[bytes]:
+        """An invite of `who` and the card the admin brings with it."""
+        admin = self.ana if admin is None else admin
+        entries = self.member(entries, "invite", admin, who, at=at, **extra)
+        return self.card(entries, who, by=admin)
+
+    def joined(self, entries: list[bytes], who: Friend, invite: int, at: int = GROUP_T) -> list[bytes]:
+        return self.member(entries, "join", who, invite=invite, at=at)
+
+    def read(self, entries: list[bytes], **more: Value) -> dict[str, Value]:
+        return verify_group_log({"chat": self.chat, "entries": entries, **more})
+
+
+def group_member_cases(cases: Cases, g: Group) -> None:
+    """Rule 384: the member entry, each kind with exactly its members."""
+    begun = g.begun()
+    made = {"chat": g.chat, "n": 3, "prev": signed_id(begun[-1]), "of": g.ben.account, "at": GROUP_T, "signer": g.ana.holder(), "talk": g.ana.talk}
+    full = parse(body_bytes(g.member(begun, "invite", g.ana, g.ben)[-1]))[0]
+    named = parse(body_bytes(begun[-1]))[0]
+    joined = parse(body_bytes(g.member(begun, "join", g.ben, invite=3)[-1]))[0]
+    fields = {"first": full["first"], "box": full["box"], "epoch": 1, "named": named["named"], "me": joined["me"], "self": joined["self"]}
+    takes = {"make": ("named", "me", "self"), "invite": ("first", "epoch", "box"), "join": ("me", "self"), "decline": (), "leave": (), "remove": (),
+             "admin": (), "rename": ("named",), "name": ("epoch", "me", "self")}
+    for kind, names in takes.items():
+        of = g.ana.account if kind in OWN_KINDS else g.ben.account
+        cases.add(f"make-member-entry-{kind}", f"A member entry of the kind {kind}, with exactly its members (rule 384)", "make_member_entry",
+                  {**made, "kind": kind, "of": of, **{name: fields[name] for name in names}})
+    base = {"v": 1, "type": "chat-member", **without(made, "signer", "talk"), "kind": "invite", "by": g.ana.holder(), "first": fields["first"], "epoch": 1,
+            "box": fields["box"]}
+
+    def decoded(case_id: str, description: str, body: dict[str, Value], error: str | None = None, reason: str = "") -> None:
+        decode(cases, f"decode-chat-member-{case_id}", f"{description} (rule 384)", "chat-member", g.ana.signs(body), error, reason)
+
+    decoded("invite", "An invite, whole", base)
+    for name in ("first", "box", "epoch"):
+        decoded(f"no-{name}", f"An invite without its {name}", without(base, name), "invalid_object", "exactly its kind's members")
+    for name in ("named", "me", "self"):
+        decoded(f"extra-{name}", f"An invite with {name}, which isn't an invite's", {**base, name: fields[name]}, "invalid_object", "exactly its kind's members")
+    leave = {**without(base, "first", "box", "epoch"), "kind": "leave", "of": g.ana.account}
+    for name in ("first", "named", "box"):
+        decoded(f"leave-{name}", f"A leave with {name}", {**leave, name: fields[name]}, "invalid_object", "exactly its kind's members")
+    decoded("leave", "A leave, whole", leave)
+    decoded("make-no-named", "A make without its named", {**leave, "kind": "make", "me": fields["me"], "self": fields["self"]}, "invalid_object", "exactly")
+    decoded("kind", "A kind this version doesn't know", {**leave, "kind": "mute"}, "invalid_object", "kind is one rule 384 names")
+    decoded("direct", "One of a direct chat", {**base, "chat": direct_chat_name(g.ana.account, g.ben.account)}, "invalid_object", "a group's name")
+    decoded("first-short", "A first id of 31 bytes", {**base, "first": fields["first"][:31]}, "invalid_object", "32 bytes")
+    decoded("box-long", "A box of 1025 bytes", {**base, "box": bytes(1025)}, "invalid_object", "1 to 1024 bytes")
+    decoded("by", "A by with a member more", {**base, "by": {**g.ana.holder(), "step": "own"}}, "invalid_object", "by")
+    limit_cases(cases, "chat-member")
+
+
+def group_log_cases(cases: Cases, g: Group) -> None:
+    """Rule 385: a group's log, and what the check gives after each step."""
+    ana, ben, cy, dee, eve = g.ana, g.ben, g.cy, g.dee, g.eve
+
+    whole: list[tuple[str, list[bytes], dict[str, Value]]] = []
+
+    def read(case_id: str, description: str, entries: list[bytes], error: str | None = None, reason: str = "", **more: Value) -> None:
+        cases.add(f"verify-group-log-{case_id}", f"{description} (rule 385)", "verify_group_log", {"chat": g.chat, "entries": entries, **more}, error, reason)
+        if error is None and "from" not in more:
+            whole.append((case_id, entries, more))
+
+    begun = g.begun()
+    read("begun", "A group begun right: its maker's card, then make, and the maker its one admin", begun)
+    read("no-card", "A group begun with make, without its card entry", g.member([], "make", ana), "entry_broken")
+    read("make-elsewhere", "Its card, then an invite where make belongs", g.member(g.card([], ana), "invite", ana, ben), "entry_broken")
+    read("make-other", "Its card, then make by someone else", g.member(g.card([], ana), "make", ben), "entry_broken")
+    read("brought-first", "A first entry brought by someone else", g.card([], ana, by=ben), "entry_broken")
+    read("card-only", "Its card alone, and no make", g.card([], ana), "entry_broken")
+    read("two-cards", "Two card entries before make", g.card(g.card([], ana), ben), "entry_broken")
+    read("direct", "A direct chat's name", begun, "wrong_chat", chat=direct_chat_name(ana.account, ben.account))
+    run_begun = g.member(g.card(g.card([], ana, line=[ana.line[0]], more=True), ana, line=[]), "make", ana)
+    read("make-after-run", "A maker's card in a run of more, then make", run_begun)
+
+    # Ana the admin, Ben a member, Cy invited, Dee neither.
+    ben_in = g.joined(g.invited(begun, ben), ben, invite=3)
+    state = g.invited(ben_in, cy)
+    read("state", "Ben joined, and Cy invited, with the card Ana brought", state)
+    read("from", "The same, from what a check of its first two entries gave", state[2:], **{"from": g.read(begun)})
+    signers = {"admin": ana, "member": ben, "invited": cy, "outsider": dee}
+    allowed = {("invite", "admin"), ("join", "invited"), ("decline", "invited"), ("leave", "admin"), ("leave", "member"), ("remove", "admin"),
+               ("admin", "admin"), ("rename", "admin"), ("name", "admin"), ("name", "member")}
+    for kind in MEMBER_KINDS:
+        for role, signer in signers.items():
+            of = signer if kind in OWN_KINDS else (eve if kind == "invite" else ben)
+            entries = g.member(state, kind, signer, of, invite=6)
+            if kind == "invite" and (kind, role) in allowed:
+                entries = g.card(entries, eve, by=ana)
+            ok = (kind, role) in allowed
+            read(f"{kind}-by-{role}", f"A {kind} signed by {'an' if role in ('admin', 'invited', 'outsider') else 'a'} {role}{'' if ok else ', who may not'}",
+                 entries, None if ok else "not_allowed")
+    read("remove-self", "An admin who takes themselves out", g.member(state, "remove", ana, ana), "not_allowed")
+    read("admin-again", "An admin made of an admin", g.member(state, "admin", ana, ana), "not_allowed")
+    read("admin-invited", "An admin made of an invited account", g.member(state, "admin", ana, cy), "not_allowed")
+    read("invite-member", "An invite of a member", g.member(state, "invite", ana, ben), "not_allowed")
+    read("leave-for-other", "A leave signed by one account about another", g.member(state, "leave", ana, ben), "not_allowed")
+    read("stale-card", "A member entry signed under a card that isn't its signer's newest here", g.member(state, "name", ben, number=(0, 2)), "unknown_key")
+    forged = g.member(state, "name", ben)
+    body, _, _ = body_of(forged[-1], "chat-member")
+    read("bad-signature", "A member entry another key signed", [*state, sign_object("ed25519", fill("group/forger", 32), encode(body))], "bad_signature")
+
+    # Nineteen, then twenty, then one more.
+    crowd = [Friend(f"group/crowd/{at}") for at in range(19)]
+    g.friends.extend(crowd)
+    entries = begun
+    for one in crowd[:18]:
+        entries = g.invited(entries, one)
+    read("invite-19", "An invite with 19 in the group: the twentieth", g.invited(entries, crowd[18]))
+    read("invite-20", "An invite with 20 in the group", g.member(g.invited(entries, crowd[18]), "invite", ana, ben), "group_full")
+    read("invite-no-card", "An invite of someone with no card here, then a member entry", g.member(g.member(begun, "invite", ana, ben), "rename", ana),
+         "entry_broken")
+    read("invite-last", "An invite of someone with no card here, as the log's last entry", g.member(begun, "invite", ana, ben), "entry_broken")
+    read("invite-other-bringer", "An invite whose card someone else brings", g.card(g.member(state, "invite", ana, eve), eve, by=ben), "entry_broken")
+    ben_out = g.member(ben_in, "leave", ben)
+    again = g.member(ben_out, "invite", ana, ben)
+    read("invite-carded", "An invite of someone whose card is in the log already, who needs none brought, then their join", g.joined(again, ben, 7))
+    read("card-outsider", "A card entry about someone neither in the group nor invited", g.card(begun, dee, by=ana), "wrong_chat")
+    read("card-left", "A card entry of someone who left", g.card(ben_out, ben, card=ben.card(n=2), number=(0, 2), line=[]), "wrong_chat")
+    read("brought-by-invited", "A card brought by an invited account", g.card(state, ben, card=ben.card(n=2), by=cy, line=[]), "not_allowed")
+    pinned = [ben.known(held=0)]
+    read("invite-pinned", "An invite whose first id is the reader's pin", g.invited(begun, ben), first=pinned)
+    read("invite-not-pinned", "An invite whose first id isn't the reader's pin", g.invited(begun, ben, first=fill("group/made-up", 32)), "contact_mismatch",
+         first=pinned)
+    read("invite-other-line", "Card entries after an invite on another line than it names", g.invited(begun, ben, first=fill("group/made-up", 32)),
+         "contact_mismatch")
+    read("vouched", "A member with no pin: their line counts by the invite's first id, borne out at 0", ben_in)
+
+    # Invited again on a line started over.
+    restarted = ben.follow([], "first", at=TALK_T + DAY)
+    over = g.member(ben_out, "invite", ana, ben, first=line_id(restarted[0]))
+    over_brought = g.card(over, ben, line=restarted, card=ben.card(n=2), by=ana)
+    read("invited-again", "Someone invited again on a line started over, its card brought with the invite: their earlier line counts as one they had before",
+         over_brought)
+    read("invited-again-own", "The same with the person's own entry in the brought one's place", g.card(over, ben, line=restarted, card=ben.card(n=2), number=(0, 2)),
+         "entry_broken")
+    read("invited-again-no-card", "An invite on a line the log hasn't got, as the log's last entry", over, "entry_broken")
+    read("new-line-no-invite", "An own entry that begins a new line with no newer invite", g.card(ben_in, ben, line=restarted, card=ben.card(n=2), number=(0, 2)),
+         "contact_mismatch")
+    taken = g.member(g.member(ben_in, "remove", ana, ben), "invite", ana, ben, first=line_id(restarted[0]))
+    reinvited = g.card(taken, ben, line=restarted, card=ben.card(n=2), by=ana)
+    read("new-line-reinvited", "The same after remove and an invite that names its first id, with the card of that line", reinvited)
+    read("new-line-reinvited-from", "The remove, the invite and its card alone, from the log before them",
+         reinvited[len(ben_in):], **{"from": g.read(ben_in)})
+    read("new-line-reinvited-then-own", "Then the person's own entry on the new line", g.card(reinvited, ben, line=[], card=ben.card(n=3), number=(0, 3)))
+    both = [ben.known(), ben.known(restarted)]
+    read("repinned-before", "An admin who already holds Ben's new line checks the log before the remove: the line the log vouches for governs", ben_in,
+         first=[ana.known(), *both])
+    read("repinned-after", "The same admin, once the invite brought the new line", reinvited, first=[ana.known(), *both])
+    read("repinned-unknown", "A reader whose lines of Ben are all others than the log's", ben_in, "contact_mismatch", first=[ben.known(restarted)])
+    # A line its owner left is frozen where the reader bore it out: whoever still holds a key of its trusted set can't go on with it.
+    extended = ben.follow(ben.line, "rotate")
+    forged = g.card(ben_in, ben, line=extended[len(ben.line):], card=ben.card(rotations=1, n=1), by=ana)
+    read("repinned-extended", "Ben's left line gone on past the statement the reader holds, a card under it brought by a member", forged, "contact_mismatch",
+         "gone on past", first=[ana.known(), ben.known(held=0), ben.known(restarted)])
+    read("repinned-extended-unpinned", "The same for a reader with no pin of Ben's, who takes the admin's word", forged)
+    on_new = g.card(g.member(begun, "invite", ana, ben, first=line_id(restarted[0])), ben, line=restarted, card=ben.card(n=2), by=ana)
+    back = g.member(g.member(on_new, "remove", ana, ben), "invite", ana, ben, first=line_id(ben.line[0]))
+    back = g.card(back, ben, line=ben.line, card=ben.card(n=3), by=ana)
+    read("repinned-back", "Ben invited on his new line, taken out, and invited again on the line he left", back, "contact_mismatch", "after one the reader knows",
+         first=[ana.known(), *both])
+    long_line, fresh = ben.follow(ben.line, "rotate"), ben.follow([], "first", start=2, at=TALK_T + 2 * DAY)
+    invited_long = g.card(g.member(begun, "invite", ana, ben), ben, line=long_line, card=ben.card(rotations=1), by=ana)
+    waiting = g.member(invited_long, "join", ben, invite=3, number=(1, 1))
+    again = g.member(g.member(waiting, "remove", ana, ben), "invite", ana, ben, first=line_id(fresh[0]))
+    held_at = [ana.known(), ben.known(long_line, held=1), ben.known(fresh)]
+    read("repinned-held", "Ben waiting on his left line, at the statement the reader holds, his card taken there, then taken out and invited on his new one",
+         g.card(again, ben, line=fresh, card=ben.card(rotations=2), by=ana), first=held_at)
+    read("repinned-held-before", "The same log before the remove", waiting, first=held_at)
+    read("repinned-held-short", "A reader who holds an earlier statement of that line than the log's", waiting, "contact_mismatch", "gone on past",
+         first=[ana.known(), ben.known(long_line, held=0), ben.known(fresh)])
+    # An admin whose pin of that line was behind the log, which it checked then, re-links with Ben on his new line: it checks again from the log it
+    # kept, where the left line goes on to where it was taken then. Only this call's entries may not carry it further.
+    went_on = g.card(ben_in, ben, line=long_line[len(ben.line):], card=ben.card(rotations=1), number=(1, 1))
+    kept_log = g.read(went_on, first=[ana.known(), ben.known(held=0)])
+    relinked = [ana.known(), ben.known(held=0), ben.known(fresh)]
+    read("repinned-kept", "A check again from the log the reader kept, whose left line has a statement past the old pin", [], first=relinked,
+         **{"from": kept_log})
+    read("repinned-kept-full", "The same log checked whole with that old pin: the device gives the line at the statement its kept log reached",
+         went_on, first=[ana.known(), ben.known(long_line, held=1), ben.known(fresh)])
+    further = g.card(went_on, ben, line=ben.follow(long_line, "rotate")[len(long_line):], card=ben.card(rotations=2), by=ana)
+    read("repinned-kept-further", "Then a card entry that carries the left line on, in a new call", further[len(went_on):], "contact_mismatch", "gone on past",
+         first=relinked, **{"from": kept_log})
+    cases.add("verify-card-entries-group", "A group's log given to verify_card_entries, which holds no group's rules (rule 385)", "verify_card_entries",
+              {"chat": g.chat, "entries": begun}, "wrong_chat")
+    direct = direct_chat_name(ana.account, ben.account)
+    own_card = make_card_entry({"chat": direct, "n": 1, "prev": bytes(32), "step": "own", "of": ana.account, "line": ana.line, "card": ana.card(),
+                                "cut": {"seq": 0, "run": bytes(32)}, "at": GROUP_T, "signer": ana.holder(), "talk": ana.talk})["entry"]
+    cases.add("verify-card-entries-direct", "The maker's first entry in a direct chat's name, which verify_card_entries still takes (rule 381)",
+              "verify_card_entries", {"chat": direct, "entries": [own_card]})
+
+    # Every admin gone.
+    alone = g.member(ben_in, "leave", ana)
+    read("no-admin", "Every admin gone: people talk and leave", g.member(alone, "name", ben))
+    for kind, of in (("invite", cy), ("remove", ana), ("admin", ben), ("rename", ben)):
+        entries = g.member(alone, kind, ben, of)
+        read(f"no-admin-{kind}", f"Every admin gone, then a {kind}", entries, "not_allowed")
+    open_invite = g.member(g.invited(ben_in, cy), "leave", ana)
+    read("no-admin-join", "Every admin gone, and an invite that was open: its person may join", g.joined(open_invite, cy, 6))
+    read("remove-invited", "A remove of an invited account that hadn't joined", g.member(state, "remove", ana, cy))
+    late = GROUP_T + INVITE_LASTS
+    read("invite-ended-join", "An invite ended by a member entry 30 days past it, then its join", g.joined(g.member(state, "name", ben, at=late), cy, 6, at=late),
+         "not_allowed")
+    read("invite-ended-again", "The same, then a new invite of the same account", g.member(g.member(state, "name", ben, at=late), "invite", ana, cy, at=late))
+    read("invite-just-before", "A member entry a millisecond before the 30 days, then the join", g.joined(g.member(state, "name", ben, at=late - 1), cy, 6))
+    card_late = g.card(state, cy, card=cy.card(n=2), number=(0, 2), line=[], at=GROUP_T + INVITE_LASTS + DAY)
+    read("card-late", "A card entry 31 days past an open invite, which ends nothing, then the join", g.member(card_late, "join", cy, invite=6, number=(0, 2)))
+    other = {"v": 1, "type": "chat-card", "chat": g.chat, **g.place(begun), "step": "own", "of": ana.account, "line": [], "card": ana.card(n=2),
+             "cut": {"seq": 0, "run": bytes(32)}, "other": line_id(ben.line[0]), "at": GROUP_T}
+    read("other-in-group", "An own entry in a group that gives other", [*begun, ana.signs(other, 0, 2)], "invalid_object", "never in a group")
+
+    # A check that goes on from an earlier one gives what one check of every entry gives, wherever the earlier one ended.
+    for case_id, entries, more in whole:
+        full = g.read(entries, **more)
+        for cut in range(1, len(entries)):
+            try:
+                before = g.read(entries[:cut], **more)
+            except Refused:
+                continue
+            require(g.read(entries[cut:], **more, **{"from": before}) == full, f"{case_id}: a check from entry {cut} gives what one check gives")
+
+
+def group_set_cases(cases: Cases, g: Group) -> None:
+    """Rule 386: a group's key set, with out, missed and its names."""
+    ana, ben, cy = g.ana, g.ben, g.cy
+    e2 = fill("group/secret/2", 32)
+    names = {"name": g.title, "salt": g.salt, "n": 2, "people": sorted(
+        [{"account": who.account, "name": g.own(who)[0], "salt": g.own(who)[1], "n": n} for who, n in ((ana, 2), (ben, 5))], key=lambda one: one["account"])}
+    making = {"chat": g.chat, "epoch": 2, "secret": e2, "by": ana.holder(), "cards": [ana.card(), ben.card()], "log": {"n": 5, "id": fill("group/log/5", 32)},
+              "at": GROUP_T, "talk": ana.talk, "random": fill("group/set/random", 64 * 6), "names": names}
+    missed = [{"account": ben.account, "epoch": 1, "secret": g.secret}]
+    left = [{"account": cy.account, "n": 1, "id": fill("group/cy/statement/1", 32)}]
+    cases.add("make-key-set-group", "A group's set, its names sealed under its secret (rule 386)", "make_key_set", making)
+    cases.add("make-key-set-group-missed", "One that hands Ben epoch 1, and leaves Cy out (rule 386)", "make_key_set", {**making, "missed": missed, "out": left})
+    cases.add("make-key-set-group-no-names", "A group's set without its names (rule 386)", "make_key_set", without(making, "names"), "invalid_object", "names")
+    cases.add("make-key-set-direct-names", "A direct chat's set with names (rule 386)", "make_key_set",
+              {**making, "chat": direct_chat_name(ana.account, ben.account), "epoch": 1}, "invalid_object", "names")
+    cases.add("make-key-set-missed-stranger", "A secret missed for someone the set isn't sealed to (rule 386)", "make_key_set",
+              {**making, "missed": [{"account": cy.account, "epoch": 1, "secret": g.secret}]}, "invalid_object", "isn't sealed to")
+    made = make_key_set({**making, "missed": missed, "out": left})["set"]
+    checked = {"chat": g.chat, "epoch": 2, "set": made, "card": ana.card()}
+    cases.add("check-key-set-group", "The set as the chat's object checks it (rule 386)", "check_key_set", checked)
+    opening = {**checked, **ben.holder(), "talk": ben.talk, "checks": [{"epoch": 1, "check": key_check(g.chat, 1, g.secret)}]}
+    cases.add("open-key-set-group-missed", "Ben opens it, and epoch 1's secret with it (rule 386)", "open_key_set", opening)
+    cases.add("open-key-set-group-ana", "Ana opens it: nothing missed for her (rule 386)", "open_key_set", {**opening, **ana.holder(), "talk": ana.talk})
+    cases.add("open-key-set-missed-other-check", "Epoch 1's secret held to epoch 2's check (rule 386)", "open_key_set",
+              {**opening, "checks": [{"epoch": 1, "check": key_check(g.chat, 2, e2)}]}, "key_mismatch")
+    cases.add("open-key-set-missed-no-check", "Epoch 1's secret with no check given for it (rule 386)", "open_key_set", {**opening, "checks": []}, "key_mismatch")
+
+    body = parse(body_bytes(made))[0]
+
+    def signed_set(case_id: str, description: str, changed: dict[str, Value], error: str | None = None, reason: str = "") -> None:
+        decode(cases, f"decode-group-set-{case_id}", f"{description} (rule 386)", "chat-keys", ana.signs(changed), error, reason)
+
+    row = lambda account, epoch: {"account": account, "epoch": epoch, "box": fill(f"group/box/{epoch}", 8)}  # noqa: E731
+    a, b = sorted([ana.account, ben.account])
+    signed_set("group", "A group's set with out, missed and name", body)
+    signed_set("missed-order", "missed out of order", {**body, "missed": [row(b, 1), row(a, 1)]}, "invalid_object", "out of order")
+    signed_set("missed-twice", "missed with one twice", {**body, "missed": [row(a, 1), row(a, 1)]}, "invalid_object", "out of order")
+    small = {**body, "name": fill("group/name", 64)}
+    signed_set("missed-129", "missed of 129", {**small, "epoch": 200, "missed": [row(a, epoch) for epoch in range(1, 130)]}, "invalid_object", "1 to 128")
+    signed_set("missed-128", "missed of 128", {**small, "epoch": 200, "missed": [row(a, epoch) for epoch in range(1, 129)]})
+    signed_set("missed-later", "missed of an epoch not before the set's", {**body, "missed": [row(a, 2)]}, "invalid_object", "earlier epoch")
+    signed_set("missed-stranger", "missed for someone not in to", {**body, "missed": [row(cy.account, 1)]}, "invalid_object", "earlier epoch")
+    out_row = lambda account: {"account": account, "n": 1, "id": fill("group/out", 32)}  # noqa: E731
+    o1, o2 = sorted([cy.account, g.dee.account])
+    signed_set("out-order", "out out of order", {**body, "out": [out_row(o2), out_row(o1)]}, "invalid_object", "out of order")
+    signed_set("out-twice", "out with one twice", {**body, "out": [out_row(o1), out_row(o1)]}, "invalid_object", "out of order")
+    signed_set("out-129", "out of 129", {**small, "out": sorted([out_row(fill(f"group/out/{at}", 32)) for at in range(129)], key=lambda one: one["account"])},
+               "invalid_object", "1 to 128")
+    signed_set("no-name", "A group's set without its name", without(body, "name"), "invalid_object", "has its name")
+    crowd = sorted([{"account": fill(f"group/to/{at}", 32), "rotations": 0, "n": 1, "box": fill("group/box", 8)} for at in range(21)], key=lambda one: one["account"])
+    signed_set("to-21", "A group's set to 21", {**without(small, "missed", "out"), "to": crowd}, "invalid_object", "at most 20")
+    signed_set("to-20", "A group's set to 20", {**without(small, "missed", "out"), "to": crowd[:20]})
+    signed_set("out-in-to", "Someone both left out and in to", {**body, "out": [out_row(ana.account)]}, "invalid_object", "no box in to")
+    direct = {**without(body, "out", "missed", "name"), "chat": direct_chat_name(a, b)}
+    signed_set("direct-plain", "A direct chat's set, as change talk has it", direct)
+    for name in ("out", "missed", "name"):
+        signed_set(f"direct-{name}", f"A direct chat's set with {name}", {**direct, name: body[name]}, "invalid_object", "a group's set's alone")
+
+    # The limit: a group's set is held to its own, which the chat asked for says; decode_object keeps a direct chat's.
+    for key_length in range(9, 40):
+        key = "z" * key_length
+        for length in range(GROUP_SET_LIMIT, 0, -1):
+            data = signed(encode({"v": 1, "type": "other", key: bytes(length)}))
+            if len(data) <= GROUP_SET_LIMIT:
+                break
+        if len(data) == GROUP_SET_LIMIT:
+            break
+    prefix = data[: len(data) - length]
+    asked = {"chat": g.chat, "epoch": 2, "card": ana.card(), "set": prefix}
+    cases.add("check-key-set-group-at-limit", "196608 bytes reach the type check (rule 386)", "check_key_set", {**asked, "pad": length}, "wrong_type")
+    cases.add("check-key-set-group-over-limit", "196609 bytes (rule 386)", "check_key_set", {**asked, "pad": length + 1}, "too_large")
+    cases.add("check-key-set-direct-over-limit", "A direct chat's set held to 16384 bytes all the same (rule 378)", "check_key_set",
+              {**asked, "chat": direct_chat_name(a, b), "pad": 16385 - len(prefix)}, "too_large")
+
+
+def group_name_cases(cases: Cases, g: Group) -> None:
+    """Rule 387: the group's name and its members' own, sealed in a set, in an invite's box and in an entry."""
+    ana, ben, cy = g.ana, g.ben, g.cy
+    people = sorted([{"account": who.account, "name": g.own(who)[0], "salt": g.own(who)[1], "n": n} for who, n in ((ana, 2), (ben, 5))],
+                    key=lambda one: one["account"])
+    sealing = {"chat": g.chat, "epoch": 2, "secret": fill("group/secret/2", 32), "name": g.title, "salt": g.salt, "n": 2, "people": people,
+               "random": fill("group/names/random", 64)}
+
+    def sealed(case_id: str, description: str, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        cases.add(f"seal-group-name-{case_id}", f"{description} (rule 387)", "seal_group_name", {**sealing, **changes}, error, reason)
+
+    sealed("set", "A set's names: the group's and two members' own")
+    sealed("set-alone", "A set's names with nobody's own name in it", people=[])
+    sealed("longest", "Names of 64 code points of 4 bytes", name="\U0001F33F" * 64,
+           people=[{**person, "name": "\U0001F33F" * 64} for person in people])
+    sealed("65", "A group's name of 65 code points", "invalid_object", "rule 387's form", name="a" * 65)
+    sealed("257", "A group's name of 64 code points and 257 bytes", "invalid_object", "rule 387's form", name="\U0001F33F" * 63 + "ab")
+    sealed("member-65", "A member's own name of 65 code points", "invalid_object", "rule 387's form", people=[{**people[0], "name": "a" * 65}])
+    sealed("member-space", "A member's own name that ends with a space", "invalid_object", "rule 387's form", people=[{**people[0], "name": "Ana "}])
+    sealed("order", "People out of order", "invalid_object", "out of order", people=people[::-1])
+    sealed("twice", "Someone twice", "invalid_object", "out of order", people=[people[0], people[0]])
+    hashes = [{"account": one["account"], "n": one["n"], "me": member_hash(g.chat, one["account"], one["salt"], one["name"])} for one in people]
+    named = {"n": 2, "named": group_hash(g.chat, g.salt, g.title)}
+    making = {"chat": g.chat, "epoch": 2, "secret": sealing["secret"], "by": ana.holder(), "cards": [ana.card(), ben.card()], "log": {"n": 5, "id": fill("group/log/5", 32)},
+              "at": GROUP_T, "talk": ana.talk, "random": fill("group/names/set", 64 * 4), "names": {"name": g.title, "salt": g.salt, "n": 2, "people": people}}
+    made = make_key_set(making)["set"]
+    opening = {"chat": g.chat, "epoch": 2, "secret": sealing["secret"], "set": made, "card": ana.card(), "named": named, "people": hashes}
+
+    def opened(case_id: str, description: str, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        cases.add(f"open-group-name-{case_id}", f"{description} (rule 387)", "open_group_name", {**opening, **changes}, error, reason)
+
+    def with_name(contents: bytes | None = None, sealed: bytes | None = None, **body: Value) -> bytes:
+        """The set with other names in it, signed again by its maker: what a maker could put in."""
+        if sealed is None:
+            _, pk, _, auth_key = recipient(KEM_X25519, sealing["secret"])
+            sealed = seal(KEM_X25519, pk, set_names_context(g.chat, 2), contents, fill("f", 32), fill("e", 32), auth_key)
+        return ana.signs({**parse(body_bytes(made))[0], "name": sealed, **body})
+
+    opened("set", "A set's names, each held to its entry's hash, and only for accounts in its to")
+    left_out = make_key_set({**making, "names": {**making["names"], "people": people[:1]}})["set"]
+    opened("set-left-out", "A set that leaves out a name its maker doesn't hold", set=left_out)
+    opened("other-salt", "A group's name whose hash is of another salt", "wrong_name", named={**named, "named": group_hash(g.chat, fill("x", 16), g.title)})
+    opened("other-n", "A group's name of another entry than the newest", "wrong_name", named={**named, "n": 9})
+    opened("stale-member", "A member's name older than their newest name entry", "wrong_name", people=[{**hashes[0], "n": 9}, hashes[1]])
+    opened("no-hash", "A name whose entry the reader gives no hash of", "wrong_name", people=hashes[:1])
+    listed = {"name": g.title, "salt": g.salt, "n": 2}
+    stranger = sorted([*people, {"account": cy.account, "name": "Cy", "salt": g.own(cy)[1], "n": 7}], key=lambda one: one["account"])
+    cy_hash = {"account": cy.account, "n": 7, "me": member_hash(g.chat, cy.account, g.own(cy)[1], "Cy")}
+    opened("stranger", "A name of someone not in the set's to, though the reader gives their hash", "wrong_name",
+           set=with_name(padded_to({**listed, "people": stranger}, 8192)), people=[*hashes, cy_hash])
+    opened("other-epoch", "Read as another epoch's set", "wrong_chat", epoch=3)
+    opened("other-epoch-envelope", "A set whose name is sealed in another epoch's context", "wrong_context",
+           set=with_name(sealed=seal_group_name({**sealing, "epoch": 3})["sealed"]))
+    opened("other-secret", "Another secret", "wrong_recipient", secret=g.secret)
+    opened("other-maker", "A set given with another card than its maker's", "unknown_key", card=ben.card())
+    opened("order", "People out of order", "invalid_object", "out of order", set=with_name(padded_to({**listed, "people": people[::-1]}, 8192)))
+    opened("twice", "Someone twice", "invalid_object", "out of order", set=with_name(padded_to({**listed, "people": [people[0], people[0]]}, 8192)))
+    opened("short-pad", "A payload short of 8192 bytes", "invalid_object", "of its size", set=with_name(padded_to({**listed, "people": people}, 8191)))
+    trailing = bytearray(padded_to({**listed, "people": people}, 8192))
+    trailing[-1] = 1
+    opened("trailing", "A payload whose zeros after the map end in a 1", "invalid_object", "padded with zeros", set=with_name(bytes(trailing)))
+    opened("pad-member", "A payload with a pad member of its own, as the CBOR map", "invalid_object", "a set's names",
+           set=with_name(padded_to({**listed, "people": people, "pad": bytes(8)}, 8192)))
+    cases.add("make-key-set-group-names-stranger", "A group's set with the name of someone it isn't sealed to (rule 387)", "make_key_set",
+              {**making, "names": {**making["names"], "people": stranger}}, "invalid_object", "names only of those")
+
+    # Every length of a name pads: the zeros are outside the CBOR, whose byte string's head would step over some (rule 387).
+    for length in (27, 28, 29):
+        cases.add(f"seal-member-name-{length}-bytes", f"A member's own name of {length} bytes (rule 387)", "seal_member_name",
+                  {"chat": g.chat, "account": ben.account, "n": 5, "name": "b" * length, "salt": g.own(ben)[1], "secret": g.secret, "random": fill("group/self/random", 64)})
+    for length in (49, 50, 51):
+        for n in (2, 300):
+            join = join_key({"chat": g.chat, "n": 3, "secret": g.secret})["join"]
+            cases.add(f"seal-group-name-invite-{length}-bytes-n{n}", f"An invite's box with a group name of {length} bytes, of entry {n} (rule 387)",
+                      "seal_group_name", {"chat": g.chat, "invite": 3, "account": ben.account, "card": ben.card(), "name": "g" * length, "salt": g.salt, "n": n,
+                                          "join": join, "random": fill("group/invite/random", 64)})
+
+    # An invite's box: the group's name and the join key, to the card of the one invited.
+    join = join_key({"chat": g.chat, "n": 3, "secret": g.secret})["join"]
+    cases.add("join-key", "An invite's join key (rule 387)", "join_key", {"chat": g.chat, "n": 3, "secret": g.secret})
+    cases.add("join-key-other-n", "Another invite's, from the same secret (rule 387)", "join_key", {"chat": g.chat, "n": 4, "secret": g.secret})
+    inviting = {"chat": g.chat, "invite": 3, "account": ben.account, "card": ben.card(), "name": g.title, "salt": g.salt, "n": 2, "join": join,
+                "random": fill("group/invite/random", 64)}
+    cases.add("seal-group-name-invite", "An invite's box (rule 387)", "seal_group_name", inviting)
+    invite_box = seal_group_name(inviting)["sealed"]
+    reading = {"chat": g.chat, "invite": 3, "sealed": invite_box, "named": named, "reader": ben.holder(), "talk": ben.talk}
+    cases.add("open-group-name-invite", "Ben opens it: the name, held to make's hash, and the join key (rule 387)", "open_group_name", reading)
+    cases.add("open-group-name-invite-other-salt", "One whose name's hash is of another salt (rule 387)", "open_group_name",
+              {**reading, "named": {**named, "named": group_hash(g.chat, fill("x", 16), g.title)}}, "wrong_name")
+    cases.add("open-group-name-invite-other-n", "One read as another invite's (rule 387)", "open_group_name", {**reading, "invite": 4}, "wrong_context")
+    cases.add("open-group-name-invite-cy", "Cy, for whom it isn't (rule 387)", "open_group_name", {**reading, "reader": cy.holder(), "talk": cy.talk}, "wrong_recipient")
+
+    # A member's own name.
+    name, salt = g.own(ben)
+    selfing = {"chat": g.chat, "account": ben.account, "n": 5, "name": name, "salt": salt, "secret": join, "random": fill("group/self/random", 64)}
+    cases.add("seal-member-name-join", "A joiner's name, to the invite's join key (rule 387)", "seal_member_name", selfing)
+    cases.add("seal-member-name-make", "A maker's, to epoch 1's secret (rule 387)", "seal_member_name",
+              {**selfing, "account": ana.account, "n": 2, "name": g.own(ana)[0], "salt": g.own(ana)[1], "secret": g.secret})
+    cases.add("seal-member-name-name", "A later name, to its epoch's secret (rule 387)", "seal_member_name",
+              {**selfing, "n": 9, "name": "Benjamin", "secret": fill("group/secret/2", 32)})
+    cases.add("seal-member-name-65", "One of 65 code points (rule 387)", "seal_member_name", {**selfing, "name": "b" * 65}, "invalid_object", "rule 387's form")
+    sealed_self = seal_member_name(selfing)
+    reading_self = {"chat": g.chat, "account": ben.account, "n": 5, "sealed": sealed_self["sealed"], "secret": join, "me": sealed_self["me"]}
+    cases.add("open-member-name", "Ben's name, held to his join's hash (rule 387)", "open_member_name", reading_self)
+    cases.add("open-member-name-account", "The same read as another account's (rule 387)", "open_member_name", {**reading_self, "account": cy.account},
+              "wrong_context")
+    cases.add("open-member-name-n", "The same read as another entry's (rule 387)", "open_member_name", {**reading_self, "n": 6}, "wrong_context")
+    cases.add("open-member-name-salt", "A hash of another salt (rule 387)", "open_member_name",
+              {**reading_self, "me": member_hash(g.chat, ben.account, fill("x", 16), name)}, "wrong_name")
+    cases.add("open-member-name-name", "A hash of another name (rule 387)", "open_member_name",
+              {**reading_self, "me": member_hash(g.chat, ben.account, salt, "Benjamin")}, "wrong_name")
+    payload = bytearray(padded_to({"name": name, "salt": salt}, SELF_SIZE))
+    payload[-1] = 1
+    _, pk, _, auth_key = recipient(KEM_X25519, join)
+    nonzero = seal(KEM_X25519, pk, self_context(g.chat, ben.account, 5), bytes(payload), fill("f", 32), fill("e", 32), auth_key)
+    cases.add("open-member-name-trailing", "A payload whose zeros after the map end in a 1 (rule 387)", "open_member_name", {**reading_self, "sealed": nonzero},
+              "invalid_object", "padded with zeros")
+
+
+def group_message_cases(cases: Cases, g: Group, c: Chat) -> None:
+    """Rule 388: a message's mentions."""
+    ana = g.ana
+    accounts = sorted(fill(f"group/mention/{at}", 32) for at in range(20))
+    said = {"chat": g.chat, "epoch": 1, "from": ana.account, "card": {"rotations": 0, "n": 1}, "id": fill("group/message/1", 16), "count": 1,
+            "prev": bytes(32), "words": "Tuesday?", "seen": {"seq": 0, "run": bytes(32)}, "log": {"n": 2, "id": fill("group/log/2", 32)}, "at": GROUP_T}
+    sealing = {**said, "secret": g.secret, "talk": ana.talk, "random": fill("group/message/random", 64)}
+
+    def sealed(case_id: str, description: str, mentions: list[bytes], error: str | None = None, reason: str = "", **changes: Value) -> None:
+        cases.add(f"seal-chat-message-mentions-{case_id}", f"{description} (rule 388)", "seal_chat_message", {**sealing, "mentions": mentions, **changes},
+                  error, reason)
+
+    sealed("1", "A group's message that mentions one", accounts[:1])
+    sealed("19", "One that mentions 19", accounts[:19])
+    sealed("20", "One that mentions 20", accounts, "invalid_object", "1 to 19")
+    sealed("none", "One with an empty mentions", [], "invalid_object", "1 to 19")
+    sealed("sender", "One that mentions its sender", sorted([accounts[0], ana.account]), "invalid_object", "none the sender's")
+    sealed("twice", "One that mentions someone twice", [accounts[0], accounts[0]], "invalid_object", "out of order")
+    sealed("order", "One whose mentions are out of order", accounts[1::-1], "invalid_object", "out of order")
+    sealed("direct", "A direct chat's message with mentions", accounts[:1], "invalid_object", "a group's message's alone", chat=c.name)
+    envelope = seal_chat_message({**sealing, "mentions": accounts[:2]})["envelope"]
+    cases.add("open-chat-message-mentions", "A group's message, its mentions signed with the rest (rule 388)", "open_chat_message",
+              {**{name: said[name] for name in ("chat", "epoch", "from", "id")}, "secret": g.secret, "envelope": envelope, "card": ana.card()})
+
+
+def group_alert_cases(cases: Cases, g: Group) -> None:
+    """Rule 388: an alert in a group, and the alert keys with groups."""
+    ana, ben, cy, dee = g.ana, g.ben, g.cy, g.dee
+    drawn = fill("group/alert/random", 160)
+
+    def made(sender: Friend = ana, to: Friend = ben, chat: str | None = None) -> bytes:
+        return make_alert({"chat": g.chat if chat is None else chat, "id": fill("group/message/1", 16), "words": "Tuesday?", "card": sender.card(),
+                           "to": to.card(), "at": GROUP_T, "talk": sender.talk, "random": drawn})["alert"]
+
+    keyed = lambda who: {**who.holder(), "identity": ed25519_public(who.identity[0])}  # noqa: E731
+    members = [{"account": ana.account}, {"account": ben.account}, {**keyed(cy)}]
+    groups = [{"chat": g.chat, "members": members}]
+
+    def opened(case_id: str, description: str, alert: bytes, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        asked = {"alert": alert, **ben.holder(), "secret": ben.alert, "people": [keyed(ana)], "groups": groups, "now": GROUP_T, **changes}
+        cases.add(f"open-alert-group-{case_id}", f"{description} (rule 388)", "open_alert", asked, error, reason)
+
+    opened("good", "A group's alert from a contact", made())
+    opened("member", "One from a member who is no contact, checked by what the group's log gave", made(cy))
+    opened("not-in-item", "One of a group the item hasn't got", made(), "wrong_chat", groups=[])
+    opened("sender-out", "One from a contact who isn't among the group's members", made(), "wrong_chat",
+           groups=[{"chat": g.chat, "members": [{"account": ben.account}, keyed(cy)]}])
+    opened("reader-out", "One to a reader who isn't among them", made(), "wrong_chat", groups=[{"chat": g.chat, "members": [{"account": ana.account}]}])
+    opened("emptied", "One of a group whose members the item had no room for", made(), "wrong_chat", groups=[{"chat": g.chat, "members": []}])
+    opened("stranger", "One from someone neither a contact nor a member", made(dee), "unknown_key")
+    opened("member-other-group", "One from a member of another group alone", made(cy), "unknown_key",
+           groups=[{"chat": "g." + b64u_of(fill("group/other", 16)), "members": members}])
+
+    phone = es256_scalar("group/alert-keys/phone")
+    pk = es256_public(phone)
+    people = [{**keyed(ana), "name": "Ana Ruiz"}]
+    base = {**ben.holder(), "secret": ben.alert, "pk": pk, "people": people, "random": es256_scalar("group/alert-keys/e")}
+    item_members = [{"account": ana.account}, {"account": ben.account}, {**keyed(cy), "name": "Cy"}]
+    item = {"chat": g.chat, "name": g.title, "members": item_members}
+
+    def sealed(case_id: str, description: str, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        cases.add(f"seal-alert-keys-{case_id}", f"{description} (rule 388)", "seal_alert_keys", {**base, **changes}, error, reason)
+
+    sealed("group", "The alert keys with a group", groups=[item])
+    sealed("group-twice", "A group twice", "invalid_object", "twice", groups=[item, item])
+    sealed("group-member-twice", "A member twice", "invalid_object", "twice", groups=[{**item, "members": [*item_members, {"account": ana.account}]}])
+    sealed("group-keyed-contact", "Keys for a member who is among the people", "invalid_object", "isn't among the people",
+           groups=[{**item, "members": [keyed(ana)]}])
+    sealed("group-direct", "A direct chat's name for a group", "invalid_object", "a group's chat", groups=[{**item, "chat": direct_chat_name(ana.account, ben.account)}])
+    sealed("group-21", "A group of 21 members", "invalid_object", "0 to 20", groups=[{**item, "members": [{"account": fill(f"m/{at}", 32)} for at in range(21)]}])
+    sealed("group-name", "A member's own name of another form", "invalid_object", "rule 387's form",
+           groups=[{**item, "members": [{"account": ana.account, "name": " Ana"}]}])
+    full = [{"chat": "g." + b64u_of(fill(f"group/{at}", 16)), "name": g.title, "members": [{"account": fill(f"group/{at}/{one}", 32)} for one in range(20)]}
+            for at in range(51)]
+    sealed("groups-50", "50 groups of 20", groups=full[:50])
+    sealed("groups-51", "51 groups", "too_large", groups=full)
+    wide = "\U0001F33F" * 64
+    crowd = [{"account": fill(f"group/people/{at}", 32), "identity": fill(f"group/people/{at}/identity", 32), "rotations": 0, "n": 1, "name": wide}
+             for at in range(1000)]
+    widest = [{"chat": group["chat"], "name": wide, "members": [{"account": fill(f"group/{at}/{one}/wide", 32), "identity": bytes(32), "rotations": 0, "n": 1,
+                                                                   "name": wide} for one in range(20)]} for at, group in enumerate(full[:50])]
+    sealed("at-the-edge", "1000 people and 50 groups of 20, every name the longest: past 393216 bytes", "too_large", "393216", people=crowd, groups=widest)
+    item_sealed = seal_alert_keys({**base, "groups": [item]})["sealed"]
+    asks = es256_scalar("group/alert-keys/r")
+    point = int.from_bytes(asks, "big") * int.from_bytes(phone, "big") % N256
+    answer = p256_times(point.to_bytes(32, "big"), parse(item_sealed)[0]["epk"])
+    cases.add("open-alert-keys-group", "The item with a group, read again (rule 388)", "open_alert_keys", {"sealed": item_sealed, "random": asks, "shared": answer})
+
+
+def groups_cases(cases: Cases) -> None:
+    g, c = Group(), Chat()
+    group_member_cases(cases, g)
+    group_log_cases(cases, g)
+    group_set_cases(cases, g)
+    group_name_cases(cases, g)
+    group_message_cases(cases, g, c)
+    group_alert_cases(cases, g)
+
+
+def build_groups() -> dict[str, Value]:
+    cases = Cases()
+    groups_cases(cases)
+    return {"$schema": "../vectors.schema.json", "cases": cases.cases}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="compare with the committed file instead of writing it")
@@ -25752,6 +26867,7 @@ def main() -> int:
         (MADE_VECTOR_FILE, build_made(), MADE_SPEC),
         (SERVER_VECTOR_FILE, build_server(), SERVER_SPEC),
         (TALK_VECTOR_FILE, build_talk(), TALK_SPEC),
+        (GROUPS_VECTOR_FILE, build_groups(), GROUPS_SPEC),
     )
     for path, document, spec in files:
         if args.check:

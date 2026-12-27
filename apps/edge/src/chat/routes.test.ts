@@ -1,7 +1,7 @@
 // The routes of a chat's object through the edge's own Worker: where chats are closed, what no chat's object is ever asked, what it is handed, and what is
 // logged of all of it (docs/specs/chats/v1.md, rules 1, 3, 4, 5 and 37).
 import { env } from "cloudflare:workers";
-import { CHAT_PASS_HEADER, MAX_CHAT_BODY, MAX_CHAT_LOG_BODY } from "@sylo/protocol/chat";
+import { CHAT_PASS_HEADER, MAX_CHAT_BODY, MAX_CHAT_LOG_BODY, MAX_GROUP_BODY, MAX_GROUP_LOG_BODY } from "@sylo/protocol/chat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { type EdgeEnv } from "../main.ts";
 import { testBuild } from "../test-peers.ts";
@@ -131,6 +131,44 @@ describe("what a chat's object is never asked", () => {
       expect(await send("log", MAX_CHAT_LOG_BODY, declared)).toBe(200);
       expect(asked.splice(0)).toHaveLength(2);
     }
+  });
+});
+
+describe("a group's name", () => {
+  it("is routed with its 16 bytes written the one way, and `notes` is a group's route alone", async () => {
+    const { asked, bindings } = spies();
+    const group = `g.${b64u(random(16))}`;
+    const headers = { [CHAT_PASS_HEADER]: b64u(random(32)) };
+    for (const path of ["messages", "log", "keys", "notes"]) {
+      expect((await worker.fetch(request(`/chat/${group}/${path}`, { headers }), bindings("staging"))).status).toBe(200);
+    }
+    expect(asked.splice(0).map(({ name }) => name)).toEqual([group, group, group, group]);
+    // 22 characters carry 4 bits past the 16 bytes: a name with any of them set is another spelling of one, and no group's.
+    for (const path of [
+      `/chat/${CHAT}/notes`,
+      `/chat/g.${"A".repeat(21)}B/messages`,
+      `/chat/g.${"A".repeat(21)}/messages`,
+      `/chat/g.${"A".repeat(23)}/messages`,
+    ]) {
+      expect(await said(await worker.fetch(request(path, { headers }), bindings("staging")))).toEqual([404, { error: "not_found" }]);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it("takes a group's bodies up to a group's own limits (rule 52)", async () => {
+    const { asked, bindings } = spies();
+    const group = `g.${b64u(random(16))}`;
+    const send = async (path: string, length: number) => {
+      const headers = { [CHAT_PASS_HEADER]: b64u(random(32)) };
+      return (await worker.fetch(request(`/chat/${group}/${path}`, { method: "POST", headers, body: new Uint8Array(length).fill(32) }), bindings("staging")))
+        .status;
+    };
+    expect(await send("messages", MAX_GROUP_BODY + 1)).toBe(413);
+    expect(await send("log", MAX_GROUP_LOG_BODY + 1)).toBe(413);
+    expect(asked.splice(0)).toEqual([]);
+    expect(await send("messages", MAX_GROUP_BODY)).toBe(200);
+    expect(await send("log", MAX_GROUP_LOG_BODY)).toBe(200);
+    expect(asked.splice(0)).toHaveLength(2);
   });
 });
 

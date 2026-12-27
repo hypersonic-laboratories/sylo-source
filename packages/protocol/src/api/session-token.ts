@@ -1,7 +1,7 @@
 // Session tokens: what the backend signs at sign-in, so the edge can route a connection with no round trip to the backend (rule 17), and what an
 // app sends the backend on every request (rule 18), of docs/specs/backend-api/v1.md; and the purge token the backend sends the edge's
-// `edge_purge` (rule 122). Each token is for one of them, its `aud`, and each refuses the others', so a token the edge reads off a connection is
-// no credential at the backend, and neither wipes anything. They aren't Sylo protocol crypto: each side signs or verifies Ed25519 with its platform's own crypto, and this module holds only the format.
+// `edge_purge` (rule 122), and from change `groups` the close token it sends the edge's `edge_close` (rule 242). Each token is for one of them, its
+// `aud`, and each refuses the others', so a token the edge reads off a connection is no credential at the backend, and neither wipes or closes anything. They aren't Sylo protocol crypto: each side signs or verifies Ed25519 with its platform's own crypto, and this module holds only the format.
 //
 // A token is `<kid>.<payload>.<signature>`: the name of the backend key that signed it (id text), the claims as base64url of a JSON object,
 // and base64url of the 64-byte Ed25519 signature over the ASCII of `sylo-session-token/1.<kid>.<payload>`. Neither id text nor base64url holds
@@ -16,13 +16,18 @@ export const SESSION_TOKEN_TAG = "sylo-session-token/1";
 export const SLOTS = ["main"] as const;
 export type Slot = (typeof SLOTS)[number];
 /**
- * Who a token is for: the edge, which routes a connection with it; the backend, which takes it on an app request; or the edge's `edge_purge`,
- * which the backend alone calls once it purged an account (rule 122). Each takes only its own.
+ * Who a token is for: the edge, which routes a connection with it; the backend, which takes it on an app request; the edge's `edge_purge`,
+ * which the backend alone calls once it purged an account (rule 122); or, from change `groups`, the edge's `edge_close`, which the backend alone
+ * calls once a reviewer closed a group (rule 242). Each takes only its own.
  */
-export const AUDIENCES = ["edge", "backend", "purge"] as const;
+export const AUDIENCES = ["edge", "backend", "purge", "close"] as const;
 export type Audience = (typeof AUDIENCES)[number];
 /** The longest a purge token is issued for: the backend makes one for each call. */
 export const PURGE_TOKEN_LIFETIME_MS = 60_000;
+/** The longest a close token is issued for (rule 242): the backend makes one for each call, as for a purge. */
+export const CLOSE_TOKEN_LIFETIME_MS = 60_000;
+/** A group's name (crypto objects rule 377): `g.` and base64url of its 16 random bytes, 22 characters. A close token names one. */
+export const GROUP_NAME = /^g\.[A-Za-z0-9_-]{22}$/;
 /** The longest lifetime a verifier accepts, whatever the backend issues: one hour. */
 export const MAX_SESSION_TOKEN_LIFETIME_MS = 3_600_000;
 /** How far ahead of a verifier's clock a token may say it was issued. */
@@ -44,18 +49,27 @@ const bytesText = (length: number) =>
     .refine((text) => decodeBase64url(text)?.length === length, `not base64url of ${length} bytes`);
 const time = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
 
-/** What a session token says. `acct` and `slot` come together, once the user's account exists (rule 20). */
+/**
+ * What a session token says. `acct` and `slot` come together, once the user's account exists (rule 20). A close token (rule 242) names a group,
+ * `chat`, and no user, account, grant or mark; every other token names a user and no group.
+ */
 export const sessionClaimsSchema = z
   .strictObject({
-    /** The session it was issued for: base64url of 16 bytes. */
+    /** The session it was issued for: base64url of 16 bytes. A close token's is its own, as a purge token's is. */
     sid: bytesText(16),
-    /** The user it acts for. */
-    sub: z.string().regex(ID_TEXT),
+    /** The user it acts for: absent from a close token alone. */
+    sub: z.string().regex(ID_TEXT).exactOptional(),
     /** The user's account id, base64url of 32 bytes. */
     acct: bytesText(32).exactOptional(),
     slot: z.enum(SLOTS).exactOptional(),
     /** A companion session's grant (rule 134): base64url of the web intent's 32-byte id. Only a verifier that takes companions takes it. */
     grant: bytesText(32).exactOptional(),
+    /** The group a close token closes (rule 242), written one way: only a close token names one. */
+    chat: z
+      .string()
+      .regex(GROUP_NAME)
+      .refine((text) => encodeBase64url(decodeBase64url(text.slice(2)) ?? new Uint8Array()) === text.slice(2), "a group's name written one way")
+      .exactOptional(),
     /** Who it's for: a verifier takes only its own. */
     aud: z.enum(AUDIENCES),
     /** Present, and true, when the session came from dev sign-in: only such a session reaches the edge's dev routes. */
@@ -68,6 +82,18 @@ export const sessionClaimsSchema = z
     exp: time,
   })
   .refine((claims) => (claims.acct === undefined) === (claims.slot === undefined), "acct and slot come together")
+  .refine(
+    (claims) =>
+      claims.aud === "close"
+        ? claims.chat !== undefined &&
+          claims.sub === undefined &&
+          claims.acct === undefined &&
+          claims.grant === undefined &&
+          claims.dev === undefined &&
+          claims.vault === undefined
+        : claims.chat === undefined && claims.sub !== undefined,
+    "a close token names a group and nobody; any other names a user and no group",
+  )
   .refine((claims) => claims.exp > claims.iat && claims.exp - claims.iat <= MAX_SESSION_TOKEN_LIFETIME_MS, "a lifetime of up to an hour");
 
 export type SessionClaims = z.infer<typeof sessionClaimsSchema>;
@@ -79,12 +105,13 @@ export function sessionTokenInput(kid: string, payload: string): Uint8Array {
 
 /** The claims as a token carries them, members in a fixed order. */
 export function encodeSessionClaims(claims: SessionClaims): string {
-  const { sid, sub, acct, slot, grant, aud, dev, vault, env, iat, exp } = sessionClaimsSchema.parse(claims);
+  const { sid, sub, acct, slot, grant, chat, aud, dev, vault, env, iat, exp } = sessionClaimsSchema.parse(claims);
   const ordered = {
     sid,
-    sub,
+    ...(sub === undefined ? {} : { sub }),
     ...(acct === undefined ? {} : { acct, slot }),
     ...(grant === undefined ? {} : { grant }),
+    ...(chat === undefined ? {} : { chat }),
     aud,
     ...(dev === undefined ? {} : { dev }),
     ...(vault === undefined ? {} : { vault }),

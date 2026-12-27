@@ -54,6 +54,8 @@ export interface ChatBell {
   readonly open: boolean;
   /** How many messages the other person has written here in all, this one the last of them and removed ones counted: what is unread is a difference of two. */
   readonly count: number;
+  /** In a group alone (rule 50): whether a message since the last bell this person heard named them in its `mentions`. */
+  readonly mentioned?: boolean;
 }
 
 /**
@@ -77,27 +79,84 @@ export interface ChatOwnApi {
   chatOtherGone(gone: { readonly chat: string; readonly account: string; readonly other: string }): Promise<void>;
 }
 
+/** Where a person stands in a group, as the chat's object tells their own object (rules 29, 40 and 53): `ended` is an invite whose 30 days passed (rule 40). */
+export type GroupStanding = "invited" | "member" | "left" | "removed" | "declined" | "ended";
+
+/** A line note's answer (rule 44): the statements of the account's line after the one asked from, whole, or `none` when the own object can't read them. */
+export type GroupNote = { readonly statements: readonly Uint8Array[] } | { readonly none: true };
+
+/**
+ * What a person's own object answers a group's object, from 1.1 (rules 38 to 44 and 53), beside `ChatOwnApi`, whose bells and `chatSent` a group rings too. Each
+ * call names the account it is for, may come more than once, and the second changes nothing. Asks of a person never let the group in their list on their own: a row
+ * comes from `groupStands` alone.
+ */
+export interface GroupOwnApi {
+  /** Rule 15 for a group: the account's line and whether its chats are paused, or that it is gone. It makes no row. `again` as in `chatAsks`. */
+  groupAsks(ask: { readonly chat: string; readonly account: string; readonly again: boolean }): Promise<AccountSaid>;
+  /**
+   * Rules 29, 40 and 43: where the person stands now; `invite`, the log number of their newest invite, with every word, and absent only for a maker who was never
+   * invited; and while invited, `by`, who invited them, and `at`, the invite's time. The own object makes the row at `invited`, and changes it with each other
+   * standing. It answers the same whatever its person did with the one who invited them.
+   *
+   * A word may come twice, or late, even after a newer one: `invite` orders them, since the log numbers invites in order and no signer's clock does. One of an
+   * earlier invite than the row's changes nothing; one of a later invite always does; along the same invite a person goes from invited to member to out, and never
+   * back.
+   *
+   * A row for the group is made here alone: at `invited`, and for its maker at `member` once the group's first entries are stored. A `make` pass makes none, so a
+   * group whose making came to nothing leaves nothing in the list. `member` never refuses: the join it follows had its place kept by `groupJoins`, and a maker's
+   * `make` pass kept one when it was given (rule 52). Any other standing lets a kept place go.
+   */
+  groupStands(told: {
+    readonly chat: string;
+    readonly account: string;
+    readonly standing: GroupStanding;
+    readonly by?: string;
+    readonly at?: number;
+    readonly invite?: number;
+  }): Promise<void>;
+  /**
+   * Rule 42: before a `join` is stored. `too_many_groups` past 50 groups, counting the places it kept; otherwise it keeps a place for this group, so two joins at
+   * once can't pass 50 between them. The join is then stored and `groupStands` says `member`; or it isn't, and `groupStands` says where the person stands still,
+   * which lets the place go. Asked again for a group it kept a place for, it answers `ok`. A place also goes by itself a few minutes after it was kept, unless
+   * `member` came: that covers a chat's object that restarted before it could say, and a release that crossed a retried join. A join whose answer never came
+   * back is released at once.
+   *
+   * A `make` pass keeps a place the same way, counted with these, so two makes at once can't pass 50 either. That place goes when `groupStands` says `member`
+   * for the maker, which keeps it, or by itself once the pass ended with no `member` (the own object knows the pass's end): a make that came to nothing is wiped
+   * by the chat's object and tells nobody.
+   */
+  groupJoins(join: {
+    readonly chat: string;
+    readonly account: string;
+  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly code: "too_many_groups" }>;
+  /** Rule 44: the statements of the account's line after `after`, the last its entries in the group carry, as the backend serves them to the account itself. */
+  groupNote(ask: { readonly chat: string; readonly account: string; readonly after: LineStatement }): Promise<GroupNote>;
+}
+
 /** A pass sends, or reads alone (rule 7). */
 export type PassKind = "send" | "read";
 
 /**
- * A pass as the own object places it (rule 5): the SHA-256 of its bytes, never the bytes. `until` is at most 600000 ms on.
+ * A pass as the own object places it (rule 5): the SHA-256 of its bytes, never the bytes. `until` is at most 600000 ms on. A direct chat's names the `other`
+ * account; a group's, from 1.1, the group's name as `chat`, and `make` for a name with no log yet that the own object let its person make (rule 38).
  *
  * The device gets the bytes only once `placePass` answered `ok`. That is awaited, so the own object then looks once more whether the device is still the account's,
  * with no lock-out since it asked, and the contact still stands. If not, it ends the pass (`endPasses`): the word that ended it may have come first.
  */
-export interface PlacedPass {
+export type PlacedPass = {
   readonly hash: Uint8Array;
   readonly account: string;
-  readonly other: string;
   readonly device: string;
   readonly kind: PassKind;
   readonly until: number;
-}
+} & (
+  | { readonly other: string; readonly chat?: undefined; readonly make?: undefined }
+  | { readonly chat: string; readonly other?: undefined; readonly make?: boolean }
+);
 
 /**
- * `ok`, or why not: `not_available` where chats are closed (rule 4), `not_found` for accounts the chat's name isn't made of (rule 5), `gone` for an account that
- * is gone, whose passes ended for good (rule 26), `invalid_request` for a pass out of form.
+ * `ok`, or why not: `not_available` where chats are closed (rule 4), `not_found` for accounts the chat's name isn't made of (rule 5), or in a group for an account
+ * that isn't a member or invited (rule 38), `gone` for an account that is gone, whose passes ended for good (rule 26), `invalid_request` for a pass out of form.
  */
 export type ChatHeard = { readonly ok: true } | { readonly ok: false; readonly code: "not_available" | "not_found" | "gone" | "invalid_request" };
 
@@ -114,6 +173,11 @@ export interface ChatApi {
   tellLine(told: { readonly account: string } & AccountLine): Promise<ChatHeard>;
   /** Rule 17: the account's chats wait for its Sylo, or no longer do, by the number of the head that says so. An older head changes nothing. */
   tellPaused(told: { readonly account: string; readonly paused: boolean; readonly head: number }): Promise<ChatHeard>;
-  /** Rule 26: the account is gone. */
+  /** Rule 26: the account is gone. In a group it sets the gone mark (rule 46). */
   tellGone(told: { readonly account: string }): Promise<ChatHeard>;
+}
+
+/** What the edge's `edge_close` asks a group's object (rule 51; the backend API spec, rule 242): set the closed mark. A group closed already, or with no log, answers the same. */
+export interface ChatCloseApi {
+  closeGroup(): Promise<ChatHeard>;
 }

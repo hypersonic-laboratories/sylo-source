@@ -70,7 +70,7 @@ import {
 import type { PinPlace } from "../people/furthest-pins.ts";
 import type { LinksDevice } from "../people/link-context.ts";
 import { isOnLine, type LineChecked, type LineSigner, type OnLine, USE_PHONE } from "../people/own-line.ts";
-import { PEERS_CORE, TALK_CORE } from "../people/peers-core.ts";
+import { GROUPS_CORE, PEERS_CORE, TALK_CORE } from "../people/peers-core.ts";
 import type { PinChecked, PinSigned, PinsDevice, SignPinInput } from "../people/pin-keeper.ts";
 import type { EpochStand, TalkDevice, TalkMadeHere } from "../people/talk-keys.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
@@ -3075,6 +3075,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
         const checked = refusedOnThrow(() => this.#openedChain().verifyOwnTalkCard(card));
         return checked.ok ? { rotations: checked.rotations, n: checked.n, pk: checked.pk, spk: checked.spk, apk: checked.apk } : undefined;
       },
+      groups: (this.#crypto.coreVersion ?? 0) >= GROUPS_CORE,
       livesAtHome: () => this.livesAtHome(),
       bornOut: (statements) => {
         const line = refusedOnThrow(() => ({ ok: true as const, known: borne({ chain: this.#openedChain(), heads: this.#heads }, statements) }));
@@ -3098,6 +3099,21 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
           makeCardEntries: (input) => refusedOnThrow(() => talk.makeCardEntries({ ...input, chain: chain() })),
           makeAlert: (input) => refusedOnThrow(() => talk.makeAlert({ ...input, chain: chain() })),
           sealAlertKeys: (input) => refusedOnThrow(() => talk.sealAlertKeys({ ...input, chain: chain() })),
+          // a group's calls only on a core that knows them (change `groups`): an older one has none of the operations
+          ...((this.#crypto.coreVersion ?? 0) >= GROUPS_CORE
+            ? {
+                group: {
+                  makeGroup: (input) => refusedOnThrow(() => talk.makeGroup({ ...input, chain: chain() })),
+                  makeMemberEntry: (input) => refusedOnThrow(() => talk.makeMemberEntry({ ...input, chain: chain() })),
+                  makeGroupKeySet: (input) => refusedOnThrow(() => talk.makeKeySet({ ...input, chain: chain() })),
+                  openGroupKeySet: (input) => refusedOnThrow(() => talk.openKeySet(input)),
+                  sealGroupMessage: (input) => refusedOnThrow(() => talk.sealMessage({ ...input, chain: chain() })),
+                  openInvite: (input) => refusedOnThrow(() => talk.openInvite(input)),
+                  openGroupName: (input) => refusedOnThrow(() => talk.openGroupName(input)),
+                  openMemberName: (input) => refusedOnThrow(() => talk.openMemberName(input)),
+                },
+              }
+            : {}),
           drop: () => talk.drop(),
         };
       },

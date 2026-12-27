@@ -5,6 +5,8 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import {
   CHAT_PASS_HEADER,
   CHAT_PATH_PREFIX,
+  CHATS_GROUP_KIND,
+  CHATS_KINDS_QUERY,
   CHATS_PROOF_HEADER,
   type ChatListRow,
   type ChatPassGiven,
@@ -12,16 +14,22 @@ import {
   OWN_CHATS_PATH_PREFIX,
 } from "@sylo/protocol/chat";
 import {
+  type ChatAnyListRead,
+  type ChatAnyRowRead,
   type ChatKeysRead,
   type ChatListRead,
   type ChatLogRead,
+  type ChatNotesRead,
   type ChatPageRead,
   type ChatRemovalsRead,
   type ChatTakenRead,
+  chatAnyListRead,
+  chatAnyRowSetRead,
   chatDoneRead,
   chatKeysRead,
   chatListRead,
   chatLogRead,
+  chatNotesRead,
   chatPageRead,
   chatPassRead,
   chatRefusedRead,
@@ -40,6 +48,8 @@ export interface ChatSaid {
   readonly id?: string;
   readonly seq?: number;
   readonly run?: string;
+  /** With `wrong_time` in a group: the object's clock (rule 39). */
+  readonly at?: number;
 }
 
 /** An answer, or the code it was refused with: `network` when none came that is of the spec's form. `waitMs`: when it says to ask again. */
@@ -82,6 +92,15 @@ export interface OwnChatCalls {
   live(): Promise<ChatAnswer<SocketAsk>>;
 }
 
+/** What a device that knows groups asks its person's own object beside (rules 50 and 53): every list and socket with `kinds=group`. */
+export interface OwnGroupCalls {
+  /** A group's pass, with `make` for a group being made. */
+  pass(chat: string, make?: boolean): Promise<ChatAnswer<ChatPassGiven>>;
+  list(after?: string): Promise<ChatAnswer<ChatAnyListRead>>;
+  set(change: ChatSetAsk): Promise<ChatAnswer<ChatAnyRowRead>>;
+  live(): Promise<ChatAnswer<SocketAsk>>;
+}
+
 /** What a device asks a chat's object under `pass`. */
 export interface ChatCalls {
   messages(pass: string, page?: PageAsk): Promise<ChatAnswer<ChatPageRead>>;
@@ -96,6 +115,22 @@ export interface ChatCalls {
   /** A signed removal of one of the person's own messages (rule 24). */
   remove(pass: string, removal: Uint8Array): Promise<ChatAnswer<unknown>>;
   live(pass: string): SocketAsk;
+}
+
+/** What a device asks a group's object beside (rules 39, 44, 45, 50 and 53). */
+export interface GroupCalls {
+  /** One of rule 39's bodies, with the key set it brings. */
+  enter(pass: string, entries: readonly Uint8Array[], set?: Uint8Array): Promise<ChatAnswer<unknown>>;
+  notes(pass: string): Promise<ChatAnswer<ChatNotesRead>>;
+  /** An epoch whose secret this device lacks, or with `set` a key set that didn't open (rule 45). */
+  unopened(pass: string, epoch: number, set?: boolean): Promise<ChatAnswer<unknown>>;
+  send(pass: string, message: GroupSendBody): Promise<ChatAnswer<ChatTakenRead>>;
+}
+
+/** What a group's message carries (rules 9 and 50): rule 9's, the accounts it mentions, and the alert's body once with a part for each receiver. */
+export interface GroupSendBody extends Omit<ChatSendBody, "alert"> {
+  readonly alert: { readonly body: Uint8Array; readonly parts: readonly { readonly account: Uint8Array; readonly part: Uint8Array }[] };
+  readonly mentions?: readonly Uint8Array[];
 }
 
 /** What a message's request carries (rule 9): the sealed message, the plain facts the chat keeps beside it, the alert, and a key set where one is due. */
@@ -114,7 +149,7 @@ const TIMEOUT_MS = 15_000;
 const NO_ANSWER: ChatRefusal = { ok: false, code: "network" };
 const NOTHING = new Uint8Array();
 
-interface Reads<T> {
+export interface Reads<T> {
   safeParse(value: unknown): { readonly success: true; readonly data: T } | { readonly success: false };
 }
 
@@ -175,7 +210,13 @@ function queryOf(asked: Readonly<Record<string, string | number | undefined>>): 
   return said.length === 0 ? "" : `?${said.join("&")}`;
 }
 
-export function ownChatCalls(target: ChatsTarget, device: () => Promise<ChatSigner | undefined>): OwnChatCalls {
+export function ownChatCalls(
+  target: ChatsTarget,
+  device: () => Promise<ChatSigner | undefined>,
+): OwnChatCalls & {
+  proven<T>(reads: Reads<T>, method: "GET" | "POST", route: string, body?: string): Promise<ChatAnswer<T>>;
+  socket(route: string): Promise<ChatAnswer<SocketAsk>>;
+} {
   const call = caller(target);
   const proven = async (method: "GET" | "POST", route: string, body?: string): Promise<ChatAnswer<Pick<Ask<unknown>, "path" | "headers">>> => {
     try {
@@ -195,17 +236,59 @@ export function ownChatCalls(target: ChatsTarget, device: () => Promise<ChatSign
     const asked = await proven(method, route, body);
     return asked.ok ? await call({ method, ...asked.value, ...(body === undefined ? {} : { body }), reads }) : asked;
   };
+  const socket = async (route: string): Promise<ChatAnswer<SocketAsk>> => {
+    const asked = await proven("GET", route);
+    return asked.ok ? { ok: true, value: { url: socketUrl(target, asked.value.path), headers: asked.value.headers } } : asked;
+  };
   return {
+    proven: ask,
+    socket,
     pass: (other) => ask(chatPassRead, "POST", "pass", JSON.stringify({ with: encodeBase64url(other) })),
     list: (after) => ask(chatListRead, "GET", `list${queryOf({ after })}`),
     set: async (change) => {
       const answer = await ask(chatRowSetRead, "POST", "set", JSON.stringify(change));
       return answer.ok ? { ok: true, value: answer.value.row } : answer;
     },
-    live: async () => {
-      const asked = await proven("GET", "live");
-      return asked.ok ? { ok: true, value: { url: socketUrl(target, asked.value.path), headers: asked.value.headers } } : asked;
+    live: () => socket("live"),
+  };
+}
+
+export function ownGroupCalls(target: ChatsTarget, device: () => Promise<ChatSigner | undefined>): OwnGroupCalls {
+  const own = ownChatCalls(target, device);
+  const kinds = { [CHATS_KINDS_QUERY]: CHATS_GROUP_KIND };
+  return {
+    pass: (chat, make) => own.proven(chatPassRead, "POST", "pass", JSON.stringify({ chat, ...(make === true ? { make: true } : {}) })),
+    list: (after) => own.proven(chatAnyListRead, "GET", `list${queryOf({ after, ...kinds })}`),
+    set: async (change) => {
+      const answer = await own.proven(chatAnyRowSetRead, "POST", "set", JSON.stringify(change));
+      return answer.ok ? { ok: true, value: answer.value.row } : answer;
     },
+    live: () => own.socket(`live${queryOf(kinds)}`),
+  };
+}
+
+export function groupCalls(target: ChatsTarget, chat: string): GroupCalls {
+  const call = caller(target);
+  const path = (route: string): string => `${CHAT_PATH_PREFIX}${chat}/${route}`;
+  const post = <T>(reads: Reads<T>, pass: string, route: string, body: unknown): Promise<ChatAnswer<T>> =>
+    call({ method: "POST", path: path(route), headers: { [CHAT_PASS_HEADER]: pass }, body: JSON.stringify(body), reads });
+  return {
+    enter: (pass, entries, set) =>
+      post(chatDoneRead, pass, "log", { entries: entries.map(encodeBase64url), ...(set === undefined ? {} : { set: encodeBase64url(set) }) }),
+    notes: (pass) => call({ method: "GET", path: path("notes"), headers: { [CHAT_PASS_HEADER]: pass }, reads: chatNotesRead }),
+    unopened: (pass, epoch, set) =>
+      post({ safeParse: (data) => ({ success: true, data }) }, pass, "unopened", { epoch, ...(set === true ? { set: true } : {}) }),
+    send: (pass, { id, card, count, epoch, log, envelope, alert, set, mentions }) =>
+      post(chatTakenRead, pass, "messages", {
+        ...{ id: encodeBase64url(id), card: { rotations: card.rotations, n: card.n }, count, epoch, log },
+        envelope: encodeBase64url(envelope),
+        alert: {
+          body: encodeBase64url(alert.body),
+          parts: alert.parts.map(({ account, part }) => ({ account: encodeBase64url(account), part: encodeBase64url(part) })),
+        },
+        ...(mentions === undefined || mentions.length === 0 ? {} : { mentions: mentions.map(encodeBase64url) }),
+        ...(set === undefined ? {} : { set: encodeBase64url(set) }),
+      }),
   };
 }
 

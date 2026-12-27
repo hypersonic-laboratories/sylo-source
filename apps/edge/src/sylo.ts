@@ -501,7 +501,7 @@ import { cancelRecords, coreCancelRecords, retiredDevices, takeEdgeCancel } from
 import { askEnded, CarriedAsks } from "./carried-asks.ts";
 import { chatFromSylo } from "./chat/chat-stub.ts";
 import { LIST_TAG, OwnChats } from "./chat/own-chats.ts";
-import type { ChatBell, ChatOwnApi } from "./chat/own-object.ts";
+import type { ChatBell, ChatOwnApi, GroupOwnApi } from "./chat/own-object.ts";
 import { ownChatsAcrossReset } from "./chat/own-store.ts";
 import { isOwnChatRoute } from "./chat/own-wire.ts";
 import { type ChatEntryStore, type ChatsBefore, chatsOf, withThread } from "./chat-entries.ts";
@@ -4566,6 +4566,24 @@ export class Sylo extends DurableObject<SyloEnv> {
 
   chatOtherGone(gone: Parameters<ChatOwnApi["chatOtherGone"]>[0]): Promise<void> {
     return this.#ownChats().chatOtherGone(gone);
+  }
+
+  // And what a group's object asks and tells, from 1.1 (`GroupOwnApi`).
+
+  groupAsks(ask: Parameters<GroupOwnApi["groupAsks"]>[0]): ReturnType<GroupOwnApi["groupAsks"]> {
+    return this.#ownChats().groupAsks(ask);
+  }
+
+  groupStands(told: Parameters<GroupOwnApi["groupStands"]>[0]): Promise<void> {
+    return this.#ownChats().groupStands(told);
+  }
+
+  groupJoins(join: Parameters<GroupOwnApi["groupJoins"]>[0]): ReturnType<GroupOwnApi["groupJoins"]> {
+    return this.#ownChats().groupJoins(join);
+  }
+
+  groupNote(ask: Parameters<GroupOwnApi["groupNote"]>[0]): ReturnType<GroupOwnApi["groupNote"]> {
+    return this.#ownChats().groupNote(ask);
   }
 
   #ownChats(): OwnChats {

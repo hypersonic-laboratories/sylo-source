@@ -3,6 +3,7 @@
 // device still proves the connection. Verifying is WebCrypto's Ed25519; session tokens aren't Sylo protocol crypto.
 import {
   type Audience,
+  CLOSE_TOKEN_LIFETIME_MS,
   checkSessionClaims,
   PURGE_TOKEN_LIFETIME_MS,
   parseSessionKeys,
@@ -85,6 +86,19 @@ export async function checkPurgeToken(token: string, keys: string | undefined, d
     return undefined;
   }
   return verified.claims.acct;
+}
+
+/**
+ * The group a close token names (backend API spec, rule 242): a token one of `keys` signed for `edge_close` alone, for this environment, issued for at most
+ * `CLOSE_TOKEN_LIFETIME_MS` and not before `issuedFrom` (as `checkPurgeToken`), valid at `now`. Undefined for any other token. Its claims name a group and
+ * nobody, which the token format holds to for the audience `close`.
+ */
+export async function checkCloseToken(token: string, keys: string | undefined, deployment: string, now: number, issuedFrom = 0): Promise<string | undefined> {
+  const verified = await verifiedClaims(token, keys, { env: deployment, aud: "close", issuedFrom }, now);
+  if (!verified.ok || verified.claims.exp - verified.claims.iat > CLOSE_TOKEN_LIFETIME_MS || verified.claims.sub !== undefined) {
+    return undefined;
+  }
+  return verified.claims.chat;
 }
 
 // A token's claims once its signature verifies under the backend's key it names, and they are for `expected`, valid at `now` and issued no earlier than

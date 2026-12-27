@@ -218,3 +218,152 @@ export interface Chats {
   /** Takes a chat off the list on all of the person's phones, or puts it back. What is in it stays. */
   setHidden(account: string, hidden: boolean): Promise<boolean>;
 }
+
+// Groups (the chats spec, rules 38 to 53), on a phone whose crypto core knows them. A group is named by its chat's name (`g.` and 22 characters); a member by
+// their account id, and the names come from the person's contacts. A name a member gave themselves is only their own word (rule 48): a screen shows it marked
+// as such, and never for one of the person's own contacts.
+
+/**
+ * How the group stands on this device: `checking` until it was read; `making` while its `make` hasn't been answered; `invited`, `member` or `out` by its log;
+ * `broken`, its log or a set doesn't add up, for good (rule 23); `update`, a newer build reads it; `shut`, the store doesn't open; `closed`, chats are closed here.
+ */
+export type GroupStand = "checking" | "making" | "invited" | "member" | "out" | "broken" | "update" | "shut" | "closed";
+
+export interface GroupMemberView {
+  readonly account: string;
+  readonly admin: boolean;
+  /** The name the member gave themselves, as this device opened and checked it; the screens mark it as their own word (rule 48). */
+  readonly ownName?: string;
+  /** The object marked their account gone (rule 46). */
+  readonly gone: boolean;
+  /** Left out of the keys on a line note: "Sam can't get messages right now" (rule 44). */
+  readonly leftOut: boolean;
+}
+
+/** A message of the group, as a screen shows it. */
+export interface GroupLine {
+  readonly seq: number;
+  readonly key: string;
+  readonly from: string;
+  readonly mine: boolean;
+  readonly at: number;
+  /** From someone the person blocked: kept, and folded by the screen to "Message from someone you blocked", with no alert (rule 51). */
+  readonly blocked?: true;
+  /** Its words, or what stands in their place. */
+  readonly shown:
+    | { readonly as: "words"; readonly words: string; readonly reply?: Uint8Array; readonly mentions: readonly string[] }
+    | { readonly as: "unopened" | "unchecked" | "later" | "unknown" | "removed" | "gone" };
+}
+
+export interface OpenGroupView {
+  readonly stand: GroupStand;
+  readonly name?: string;
+  readonly members: readonly GroupMemberView[];
+  /** Open invites: who, and which admin invited them. */
+  readonly invited: readonly { readonly account: string; readonly by: string; readonly at: number }[];
+  readonly admin: boolean;
+  /** No admin is left who isn't gone (rule 47). */
+  readonly noAdmin: boolean;
+  readonly closed: boolean;
+  /** Messages from the person's newest invite on, oldest first. */
+  readonly lines: readonly GroupLine[];
+  /** What waits of the person's own: messages, and steps. */
+  readonly waiting: readonly {
+    readonly key: string;
+    readonly words: string;
+    readonly at: number;
+    readonly failed?: string;
+    readonly mentions: readonly string[];
+  }[];
+  readonly steps: readonly { readonly id: string; readonly kind: GroupStepKind; readonly failed?: string }[];
+  /** Why nothing may be sent, where nothing may (rule 49's table): `note` is "Can't send here yet". */
+  readonly sendsNot?: "note" | "closed" | "out" | "broken" | "update" | "line" | "waits";
+  /** Nobody answers just now. */
+  readonly isOffline: boolean;
+}
+
+/** The person's own acts in a group (rule 39): each is a step that goes once, by itself. */
+export type GroupStepKind = "make" | "invite" | "join" | "decline" | "leave" | "remove" | "admin" | "rename" | "name" | "card";
+
+/** Where the person stands in a group, by its row: `ended` is an invite whose 30 days passed (rule 40). */
+export type GroupState = "invited" | "member" | "left" | "removed" | "declined" | "ended";
+/** A group's alerts, the person's own (rule 50). */
+export type GroupAlerts = "all" | "mentions" | "off";
+
+/** One group in the list. */
+export interface ListedGroup {
+  readonly chat: string;
+  /** Its name as this phone opened it; none until it did. */
+  readonly name?: string;
+  readonly state: GroupState;
+  /** When its newest message came, or 0 with none. */
+  readonly at: number;
+  readonly unread: number;
+  readonly alerts: GroupAlerts;
+  readonly hidden: boolean;
+}
+
+/**
+ * What the person sees of an invite before joining (rule 41), exactly: the group's name from the invite and checked against the log, who invited them, the
+ * members who are their contacts, and how many others there are. None for an invite from someone who isn't their contact, or whom they blocked.
+ */
+export interface GroupInvitation {
+  readonly chat: string;
+  readonly name: string;
+  readonly by: string;
+  readonly contacts: readonly string[];
+  readonly others: number;
+  readonly at: number;
+}
+
+export interface GroupsView {
+  readonly groups: readonly ListedGroup[];
+  /** The open invites to show, the newest first. */
+  readonly invites: readonly GroupInvitation[];
+  /** The list was read since the app started. */
+  readonly isRead: boolean;
+}
+
+/** One group, as a screen that shows it holds it. Each act is kept and goes once, by itself, also after the app restarts; its outcome shows in `steps`. */
+export interface OneGroup {
+  readonly view: OpenGroupView;
+  subscribe(listener: () => void): () => void;
+  /** Sends `words`, mentioning those of `mentions` who are members (rule 50). False when it took nothing. */
+  send(words: string, mentions?: readonly string[]): boolean;
+  /** Takes back a message of the person's own for everyone; one that hasn't gone never will (rule 24). False for no such message. */
+  remove(key: string): boolean;
+  invite(account: string): boolean;
+  /** Takes someone out, or takes back an invite (rule 43). */
+  takeOut(account: string): boolean;
+  makeAdmin(account: string): boolean;
+  rename(name: string): boolean;
+  /** The name the person gives themselves in this group (rule 48). */
+  setOwnName(name: string): boolean;
+  /** Leaves; the last admin names the next, `next` or the member with the oldest join (rule 47). */
+  leave(next?: string): boolean;
+  /** Lets go of a step that failed. */
+  dismiss(step: string): void;
+  read(seq: number): void;
+  close(): void;
+}
+
+export interface Groups {
+  readonly view: GroupsView;
+  subscribe(listener: () => void): () => void;
+  /** The list is on the screen, until what this gives is called. */
+  watch(): () => void;
+  /** Makes a group named `name`, in which the person is `me`, and invites those of `invite` who are their contacts: its chat's name, or none. */
+  make(name: string, me: string, invite: readonly string[]): string | undefined;
+  open(chat: string): OneGroup | undefined;
+  join(chat: string, me: string): boolean;
+  decline(chat: string): boolean;
+  setAlerts(chat: string, alerts: GroupAlerts): Promise<boolean>;
+  setHidden(chat: string, hidden: boolean): Promise<boolean>;
+  /**
+   * Before the account is deleted (rule 47): hands on every group where the person is the only admin, making the member with the oldest join an admin, signed.
+   * `unreached` names the groups that couldn't be reached or handed on after trying: the deletion screen names them, and the person may delete all the same.
+   */
+  handOn(): Promise<{ readonly unreached: readonly string[] }>;
+  /** The person blocked or unblocked someone, or their contacts changed: invites shown and messages marked follow, with no restart. */
+  refreshPeople(): Promise<void>;
+}

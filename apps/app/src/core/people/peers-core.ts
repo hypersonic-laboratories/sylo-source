@@ -2,3 +2,5 @@
 export const PEERS_CORE = 3;
 /** The first crypto core version that makes and opens talk keys (crypto objects spec, change `talk`): below it there is no epoch, no record and no card. */
 export const TALK_CORE = 5;
+/** The first crypto core version that checks a group's log and makes its entries and sets (crypto objects spec, change `groups`): below it a phone lists no group. */
+export const GROUPS_CORE = 6;

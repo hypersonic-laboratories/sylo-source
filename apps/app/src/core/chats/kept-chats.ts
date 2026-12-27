@@ -3,6 +3,7 @@
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { ChatListRow } from "@sylo/protocol/chat";
 import type { SealedCache } from "../cache/sealed-cache.ts";
+import type { GroupPlace } from "./group-kept.ts";
 import type { ChatHead, ChatPlace, EarlyRemoval } from "./held-chat.ts";
 import type { HeldMessage } from "./messages.ts";
 
@@ -19,6 +20,9 @@ export interface SealedMessage {
   readonly set?: Uint8Array;
   /** The newest message this device had when it sealed it: the chat puts it after that. */
   readonly after: number;
+  /** In a group, `alert` is the alert's body, and each receiver has a part of it (the chats spec, rule 50). */
+  readonly parts?: readonly { readonly account: Uint8Array; readonly part: Uint8Array }[];
+  readonly mentions?: readonly Uint8Array[];
 }
 
 /**
@@ -30,13 +34,17 @@ export interface WaitingMessage {
   readonly words: string;
   readonly reply?: Uint8Array;
   readonly at: number;
-  /** The other person's account: what opens the chat to send it where no screen shows it. */
+  /** The other person's account: what opens the chat to send it where no screen shows it. In a group, the group's name. */
   readonly with: string;
+  /** In a group, the accounts it mentions (rule 50). */
+  readonly mentions?: readonly Uint8Array[];
   readonly sealed?: SealedMessage;
   /** The chat took it, at this place by its answer. It stays here until the chain this device checked holds it there. */
   readonly taken?: number;
   /** Why it won't go by itself: the chat's word for good, or what this device found that ends the chat. */
   readonly failed?: string;
+  /** In a group, how many times it was signed anew after the object stored nothing: past 3 it waits at growing gaps. */
+  readonly signs?: number;
 }
 
 /** A message of the person's own to take back for everyone, until the chat has the removal (rule 24). */
@@ -82,8 +90,12 @@ const removingOf = (chat: number): string => `removing:${chat}`;
 const entriesOf = (chat: number, chunk: number): string => `entries:${chat}:${chunk}`;
 const messagesOf = (chat: number, page: number): string => `messages:${chat}:${page}`;
 const earlyOf = (chat: number, page: number): string => `early:${chat}:${page}`;
+/** A group's own: what this device checked of it beside its log, its messages with their senders, and the steps of the person's own still to go (./group-kept.ts). */
+const groupHeadOf = (chat: number): string => `group:${chat}`;
+const groupMessagesOf = (chat: number, page: number): string => `gmessages:${chat}:${page}`;
+const groupStepsOf = (chat: number): string => `gsteps:${chat}`;
 /** What of a chat is read again from its object once it is let go of. */
-const READ_AGAIN = ["entries", "messages", "early"] as const;
+const READ_AGAIN = ["entries", "messages", "early", "gmessages"] as const;
 
 /** Bytes as JSON has them here: an object of this one member, which nothing else that is kept has. */
 const BYTES = "b64u";
@@ -228,12 +240,39 @@ export class KeptChats {
     };
   }
 
+  /** Where one group lies: its head, its messages and the person's own steps still to go (./group-kept.ts). Its log's entries lie as a chat's do. */
+  groupPlace(chat: string): GroupPlace {
+    return {
+      head: () => this.#of(chat, groupHeadOf),
+      keepHead: (head) => this.#keep(chat, groupHeadOf, head),
+      messages: (page) => this.#of(chat, (at) => groupMessagesOf(at, page)),
+      keepMessages: (page, messages) => this.#keep(chat, (at) => groupMessagesOf(at, page), messages),
+      steps: () => this.#of(chat, groupStepsOf) ?? [],
+      keepSteps: (steps) => {
+        if (steps.length > 0) {
+          return this.#keep(chat, groupStepsOf, steps);
+        }
+        this.#cache?.drop(groupStepsOf(this.#chats.indexOf(chat)));
+        return this.isOpen;
+      },
+      entries: () => this.#entries(chat),
+      addEntries: (held, added) => this.#addEntries(chat, held, added),
+    };
+  }
+
+  /** The groups that have anything kept here, a head or a step still to go. */
+  groups(): readonly string[] {
+    return this.#chats.filter(
+      (chat, at) => chat.startsWith("g.") && (this.#cache?.has(groupHeadOf(at)) === true || this.#cache?.has(groupStepsOf(at)) === true),
+    );
+  }
+
   /** Lets go of what was read of a chat, so it is read again from its object as a new device reads it. What waits to be sent there stays. */
   forget(chat: string): void {
     this.#heads.delete(chat);
     const at = this.#chats.indexOf(chat);
     // the head first: without it nothing else of the chat counts
-    for (const slot of [headOf(at), ...READ_AGAIN.flatMap((kind) => this.#cache?.slotsOf(`${kind}:${at}`) ?? [])]) {
+    for (const slot of [headOf(at), groupHeadOf(at), ...READ_AGAIN.flatMap((kind) => this.#cache?.slotsOf(`${kind}:${at}`) ?? [])]) {
       this.#cache?.drop(slot);
     }
   }

@@ -50,10 +50,15 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
             let id = chat_message::verify_removal(args.bytes("removal")?, args.text("chat")?, args.array_of("sender")?, args.bytes("card")?)?;
             Ok(results([("id", Tape::bytes(&id))]))
         }
-        "chat.verify_entries" => {
+        "chat.verify_entries" | "chat.verify_group_log" => {
             // As in `person.verify`, a reader says what it lacks: a forgotten earlier check would take the entries for the log's first.
             let from = if *args.get("from")? == Tape::Null { None } else { Some(Log::of_map(&args.cbor_map("from")?)?) };
-            let log = chat_log::verify_entries(args.text("chat")?, &args.byte_list("entries")?, from, &known_lines(args)?)?;
+            let (chat, entries, known) = (args.text("chat")?, args.byte_list("entries")?, known_lines(args)?);
+            let log = if operation == "chat.verify_group_log" {
+                chat_log::verify_group_log(chat, &entries, from, &known)?
+            } else {
+                chat_log::verify_entries(chat, &entries, from, &known)?
+            };
             Ok(results([("log", said(log.to_map()?))]))
         }
         #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
@@ -66,18 +71,20 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
 #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 pub(super) mod device {
     use sylo_crypto_core::alert::Known;
-    use sylo_crypto_core::alert_keys::{self, Person, Shown};
-    use sylo_crypto_core::chat::{LogPlace, RunPlace};
+    use sylo_crypto_core::alert_keys::{self, GroupItem, MemberItem, Person, Shown};
+    use sylo_crypto_core::chat::{Left, LogPlace, RunPlace};
     use sylo_crypto_core::chat_log::Log;
     use sylo_crypto_core::chat_message::{NewMessage, Place};
+    use sylo_crypto_core::group::{Hashed, Kind, MemberHash, Named, Names, PersonName};
     use sylo_crypto_core::random::Random;
     use sylo_crypto_core::talk::{Holder, Number};
-    use sylo_crypto_core::talk_handle::{NewAlert, NewEntries, NewSet, Newest, Talk};
+    use sylo_crypto_core::talk_handle::{NameKey, NewAlert, NewEntries, NewGroup, NewGroupSet, NewMember, NewSet, Newest, Talk};
 
     use super::super::peers::u32_of;
     use super::super::{Args, Fault, Object, State, int, misuse, results, unknown};
     use super::{epoch_of, known_lines, said};
     use crate::tape::Tape;
+    use std::format;
 
     fn log_place(args: Args<'_>, name: &str) -> Result<LogPlace, Fault> {
         let place = args.map(name)?;
@@ -99,20 +106,124 @@ pub(super) mod device {
         Ok(results([]))
     }
 
-    /// `talk.open_key_set` and `talk.make_key_set`, which put a chat secret behind the handle.
+    /// A name, its salt and its entry's number.
+    fn named_of(args: Args<'_>) -> Result<Named, Fault> {
+        Ok(Named { name: args.text("name")?.into(), salt: *args.array_of("salt")?, n: u32_of(args, "n")? })
+    }
+
+    fn named_members(named: &Named) -> Result<std::collections::BTreeMap<String, Tape>, Fault> {
+        let members = [("name", Tape::text(&named.name)), ("salt", Tape::bytes(&named.salt)), ("n", int(named.n.into())?)];
+        Ok(members.into_iter().map(|(name, value)| (String::from(name), value)).collect())
+    }
+
+    fn named_out(named: &Named) -> Result<Tape, Fault> {
+        Ok(Tape::Map(named_members(named)?))
+    }
+
+    /// A hash the log holds, named `name`, and its entry's number.
+    fn hashed_of(args: Args<'_>, name: &str) -> Result<Hashed, Fault> {
+        Ok(Hashed { n: u32_of(args, "n")?, hash: *args.array_of(name)? })
+    }
+
+    /// A group's names as a caller gives them, to copy forward into a set.
+    fn names_of(args: Args<'_>) -> Result<Names, Fault> {
+        let people = args.maps("people")?.into_iter().map(|person| Ok(PersonName { account: *person.array_of("account")?, named: named_of(person)? }));
+        Ok(Names { group: named_of(args)?, people: people.collect::<Result<Vec<_>, Fault>>()? })
+    }
+
+    fn salt(random: &mut dyn Random) -> Result<[u8; 16], Fault> {
+        let mut salt = [0; 16];
+        random.fill(&mut salt)?;
+        Ok(salt)
+    }
+
+    /// `talk.open_key_set`, `talk.make_key_set`, `talk.make_group` and `talk.open_invite`, which put a secret behind the handle.
     pub(in super::super) fn key_set(action: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
         state.with_talk(args.handle("handle")?, |talk, state| match action {
             "open_key_set" => {
-                talk.open_key_set(epoch_of(args)?, args.bytes("set")?, args.bytes("card")?)?;
+                // Left out by a caller from before groups, as `mentions` and `groups` are: none.
+                let checks = if args.present("checks") { args.maps("checks")? } else { Vec::new() };
+                let checks = checks.into_iter().map(|check| Ok((u32_of(check, "epoch")?, *check.array_of("check")?)));
+                talk.open_key_set(epoch_of(args)?, args.bytes("set")?, args.bytes("card")?, &checks.collect::<Result<Vec<_>, Fault>>()?)?;
                 Ok(results([]))
             }
             "make_key_set" => {
                 let others = args.byte_list("others")?;
-                let set = NewSet { of: epoch_of(args)?, others: &others, log: log_place(args, "log")?, at: args.uint("at")? };
+                // A group's set: whom it leaves out, the epochs it hands on from the secrets the handle keeps, and the names (rule 386).
+                let (out, missed, names) = if args.present("group") {
+                    let group = args.map("group")?;
+                    let out = group
+                        .maps("out")?
+                        .into_iter()
+                        .map(|left| Ok(Left { account: *left.array_of("account")?, n: u32_of(left, "n")?, id: *left.array_of("id")? }));
+                    let missed = group.maps("missed")?.into_iter().map(|one| Ok((*one.array_of("account")?, u32_of(one, "epoch")?)));
+                    (out.collect::<Result<Vec<_>, Fault>>()?, missed.collect::<Result<Vec<_>, Fault>>()?, Some(names_of(group.map("names")?)?))
+                } else {
+                    (Vec::new(), Vec::new(), None)
+                };
+                let group = names.as_ref().map(|names| NewGroupSet { out: &out, missed: &missed, names });
+                let set = NewSet { of: epoch_of(args)?, others: &others, log: log_place(args, "log")?, at: args.uint("at")?, group };
                 Ok(results([("set", Tape::Bytes(talk.make_key_set(&newest(args, state)?, &set, random)?))]))
+            }
+            "make_group" => {
+                let line = args.byte_list("line")?;
+                let (salt, me_salt) = (salt(random)?, salt(random)?);
+                let new =
+                    NewGroup { chat: args.text("chat")?, line: &line, name: args.text("name")?, salt, me: args.text("me")?, me_salt, at: args.uint("at")? };
+                let made = talk.make_group(&newest(args, state)?, &new, random)?;
+                Ok(results([
+                    ("entries", Tape::Array(made.entries.into_iter().map(Tape::Bytes).collect())),
+                    ("set", Tape::Bytes(made.set)),
+                    ("salt", Tape::bytes(&salt)),
+                    ("meSalt", Tape::bytes(&me_salt)),
+                ]))
+            }
+            "open_invite" => {
+                let named = hashed_of(args.map("named")?, "named")?;
+                let opened = talk.open_invite(args.text("chat")?, u32_of(args, "invite")?, args.bytes("box")?, &named)?;
+                named_out(&opened)
             }
             _ => Err(unknown(action)),
         })
+    }
+
+    /// `talk.make_member_entry`: a member entry but `make`. A `rename`'s, `join`'s and `name`'s salt is drawn here, and given back to copy forward.
+    fn make_member_entry(talk: &Talk, args: Args<'_>, state: &State, random: &mut dyn Random) -> Result<Tape, Fault> {
+        let kind = args.text("kind")?;
+        let kind = [Kind::Invite, Kind::Join, Kind::Decline, Kind::Leave, Kind::Remove, Kind::Admin, Kind::Rename, Kind::Name]
+            .into_iter()
+            .find(|one| one.name() == kind)
+            .ok_or_else(|| misuse(format!("no member entry of the kind `{kind}` here")))?;
+        let drawn = salt(random)?;
+        let group = if args.present("group") {
+            let group = args.map("group")?;
+            // An invite carries the group's name as it is, with its own salt; a `rename` gives a new name, and the salt is drawn here.
+            let salt = match (kind, group.optional_array_of("salt")?) {
+                (Kind::Invite, None) => return Err(misuse("an invite takes the group name's salt")),
+                (_, Some(salt)) => *salt,
+                (_, None) => drawn,
+            };
+            Some(Named { name: group.text("name")?.into(), salt, n: u32_of(group, "n")? })
+        } else {
+            None
+        };
+        let me = args.optional_text("me")?.map(|me| (me, drawn));
+        let (first, card) = (args.optional_array_of("first")?, args.optional_bytes("card")?);
+        let new = NewMember {
+            chat: args.text("chat")?,
+            log: log_place(args, "log")?,
+            kind,
+            of: *args.array_of("of")?,
+            epoch: args.nullable_uint("epoch")?.map(|epoch| u32::try_from(epoch).map_err(|_| misuse("an epoch past 2^32"))).transpose()?,
+            invites: first.zip(card),
+            group: group.as_ref(),
+            me,
+            invite: args.nullable_uint("invite")?.map(|invite| u32::try_from(invite).map_err(|_| misuse("an invite past 2^32"))).transpose()?,
+            at: args.uint("at")?,
+        };
+        let entry = talk.make_member_entry(&newest(args, state)?, &new, random)?;
+        let fresh = matches!(kind, Kind::Rename | Kind::Join | Kind::Name);
+        Ok(results([("entry", Tape::Bytes(entry)), ("salt", if fresh { Tape::bytes(&drawn) } else { Tape::Null })]))
     }
 
     /// The account's chain and its newest talk card, which every call that signs or seals takes (rule 374).
@@ -130,6 +241,32 @@ pub(super) mod device {
                 Ok(results([("message", said(message.said)), ("signed", Tape::Bytes(message.signed)), ("hash", Tape::bytes(&message.hash))]))
             }
             "seal_message" => seal_message(talk, args, state, random),
+            "make_member_entry" => make_member_entry(talk, args, state, random),
+            "open_group_name" => {
+                let named = hashed_of(args.map("named")?, "named")?;
+                let people =
+                    args.maps("people")?.into_iter().map(|person| Ok(MemberHash { account: *person.array_of("account")?, hashed: hashed_of(person, "me")? }));
+                let people = people.collect::<Result<Vec<_>, Fault>>()?;
+                let opened = talk.open_group_name(epoch_of(args)?, args.bytes("set")?, args.bytes("card")?, &named, &people)?;
+                let people = opened.people.iter().map(|person| {
+                    let mut map = named_members(&person.named)?;
+                    map.insert(String::from("account"), Tape::bytes(&person.account));
+                    Ok(Tape::Map(map))
+                });
+                let mut map = named_members(&opened.group)?;
+                map.insert(String::from("people"), Tape::Array(people.collect::<Result<Vec<_>, Fault>>()?));
+                Ok(Tape::Map(map))
+            }
+            "open_member_name" => {
+                let epoch = u32_of(args, "epoch")?;
+                let key = match args.nullable_uint("invite")? {
+                    Some(invite) => NameKey::Join { invite: u32::try_from(invite).map_err(|_| misuse("an invite past 2^32"))?, epoch },
+                    None => NameKey::Epoch(epoch),
+                };
+                let named =
+                    talk.open_member_name(args.text("chat")?, args.array_of("account")?, u32_of(args, "n")?, args.bytes("sealed")?, args.array_of("me")?, key)?;
+                Ok(results([("name", Tape::text(&named.name)), ("salt", Tape::bytes(&named.salt))]))
+            }
             "make_removal" => {
                 let removal = talk.make_removal(&newest(args, state)?, args.text("chat")?, args.array_of("id")?, args.uint("at")?, random)?;
                 Ok(results([("removal", Tape::Bytes(removal))]))
@@ -161,7 +298,25 @@ pub(super) mod device {
                     Ok(Person { known, name: person.text("name")? })
                 });
                 let people = people.collect::<Result<Vec<_>, Fault>>()?;
-                let sealed = talk.seal_alert_keys(&newest(args, state)?, args.bytes("alertPk")?, &people, random)?;
+                // A group's members, each with what the phone checked in the group's log of one who isn't among the people (rule 388).
+                let given = if args.present("groups") { args.maps("groups")? } else { Vec::new() };
+                let members = given.iter().map(|group| {
+                    let each = group.maps("members")?.into_iter().map(|member| {
+                        let account = *member.array_of("account")?;
+                        let known = if member.present("identity") {
+                            let number = Number { rotations: u32_of(member, "rotations")?, n: u32_of(member, "n")? };
+                            Some(Known { account, identity: *member.array_of("identity")?, number })
+                        } else {
+                            None
+                        };
+                        Ok(MemberItem { account, known, name: member.optional_text("name")? })
+                    });
+                    each.collect::<Result<Vec<_>, Fault>>()
+                });
+                let members = members.collect::<Result<Vec<_>, Fault>>()?;
+                let groups = given.iter().zip(&members).map(|(group, members)| Ok(GroupItem { chat: group.text("chat")?, name: group.text("name")?, members }));
+                let groups = groups.collect::<Result<Vec<_>, Fault>>()?;
+                let sealed = talk.seal_alert_keys(&newest(args, state)?, args.bytes("alertPk")?, &people, &groups, random)?;
                 Ok(results([("sealed", Tape::Bytes(sealed))]))
             }
             _ => Err(unknown(action)),
@@ -180,15 +335,21 @@ pub(super) mod device {
                 // The request is used once, whatever the answer, as a vault's is.
                 let blind = state.take_alert_request(args.handle("request")?)?;
                 let keys = alert_keys::open(&blind, args.bytes("sealed")?, args.bytes("shared")?)?;
-                let Shown { said, name } = keys.open_alert(args.bytes("alert")?, args.uint("now")?)?;
-                Ok(results([
-                    ("name", Tape::Text(name)),
+                let Shown { said, name, own, group } = keys.open_alert(args.bytes("alert")?, args.uint("now")?)?;
+                // A direct chat's alert gives exactly what it gave before groups; a group's also `own` and `group` (rule 388).
+                let mut shown = results([
+                    ("name", name.map_or(Tape::Null, Tape::Text)),
                     ("words", Tape::Text(said.words)),
                     ("from", Tape::bytes(&said.from)),
                     ("chat", Tape::Text(said.chat)),
                     ("id", Tape::bytes(&said.id)),
                     ("at", int(said.at)?),
-                ]))
+                ]);
+                if let (Some(group), Tape::Map(members)) = (group, &mut shown) {
+                    members.insert(String::from("own"), Tape::Bool(own));
+                    members.insert(String::from("group"), Tape::Text(group));
+                }
+                Ok(shown)
             }
             _ => Err(unknown(operation)),
         }
@@ -196,6 +357,9 @@ pub(super) mod device {
 
     /// `talk.seal_message`: with no id, the message's first signing, for which the core draws one.
     fn seal_message(talk: &Talk, args: Args<'_>, state: &State, random: &mut dyn Random) -> Result<Tape, Fault> {
+        let mentions = if args.present("mentions") { args.byte_list("mentions")? } else { Vec::new() };
+        let mentions = mentions.into_iter().map(|account| <[u8; 32]>::try_from(account).map_err(|_| misuse("a mention is 32 bytes")));
+        let mentions = mentions.collect::<Result<Vec<_>, _>>()?;
         let id = if let Some(id) = args.optional_array_of("id")? {
             *id
         } else {
@@ -213,6 +377,7 @@ pub(super) mod device {
             seen: run_place(args, "seen")?,
             log: log_place(args, "log")?,
             at: args.uint("at")?,
+            mentions: &mentions,
         };
         let sealed = talk.seal_message(&newest(args, state)?, &new, random)?;
         Ok(results([("id", Tape::bytes(&id)), ("envelope", Tape::Bytes(sealed.envelope)), ("hash", Tape::bytes(&sealed.hash))]))

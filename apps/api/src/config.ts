@@ -180,8 +180,8 @@ export interface Config {
   /** How long a deletion waits before the purge (rule 117): 7 days, the only wait a deployment that isn't lenient takes; another may set less. */
   readonly deletionWaitMs: number;
   /**
-   * The edge Worker's origin, whose `edge_purge` wipes a purged account's objects (rule 122): staging and production refuse to start without it.
-   * Unset locally, those wipes wait until it is set.
+   * The edge Worker's origin, whose `edge_purge` wipes a purged account's objects (rule 122), and from change `groups` whose `edge_close` closes a
+   * group a reviewer closed (rule 242): staging and production refuse to start without it. Unset locally, those wipes and closes wait until it is set.
    */
   readonly edgeOrigin: string | undefined;
   /**

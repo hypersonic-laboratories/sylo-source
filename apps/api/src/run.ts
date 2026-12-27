@@ -154,14 +154,15 @@ async function serve<Settings extends object>(
   // Before the port is open, so no request meets a session of a person the list no longer holds; a database that fails it stops the start.
   await endUnlistedAtStart(pool, config.standalone, now(), log);
   const server = await listen(backend.listener, { port: config.port, host: config.host, log });
-  // The reminders (rule 213) go with the hourly jobs, after the edition's own; the queued notices (rules 211 and 212) each minute.
+  // The reminders (rule 213) go with the hourly jobs, after the edition's own; the queued notices (rules 211 and 212) and the asking to close groups
+  // (rule 242) each minute.
   const stopSweeps = startSweeps(
     pool,
     now,
     log,
     backend.purge,
     [...edition.hourly({ pool, now, log, fetch, alert }, config), backend.nudges],
-    [backend.notices],
+    [backend.notices, backend.closes],
   );
   log.event("server.listening", {
     port: boundPort(server),

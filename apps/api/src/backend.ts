@@ -14,6 +14,7 @@ import type { Config } from "./config.ts";
 import type { Core, KeyCaller } from "./core.ts";
 import { extensionOrigins, withCors } from "./cors.ts";
 import { deleteInBatches } from "./db/sweep.ts";
+import { type EdgeClose, edgeClose } from "./edge-close.ts";
 import { edgeWipe } from "./edge-purge.ts";
 import type { Alert, Edition, HourlyJob } from "./edition.ts";
 import { errFields } from "./errors.ts";
@@ -39,6 +40,7 @@ import { deleteDevice, getDevices, putDevice, sweepLogins } from "./v1/devices.t
 import { getEvidence } from "./v1/evidence.ts";
 import { type NoticeSender, postFeedback, sweepFeedback } from "./v1/feedback.ts";
 import { getFeedback, listFeedback, postFeedbackAnswer, postFeedbackHandled } from "./v1/feedback-review.ts";
+import { groupCloses } from "./v1/group-close.ts";
 import { postIntent, sweepIntents } from "./v1/intents.ts";
 import { deleteInvite, listInvites, listRedemptions, postInvite, postInvitePeek, postInviteUndo, postRedemption, sweepInvites } from "./v1/invites.ts";
 import { getJoinNotice, type JoinNoticeLimits, postJoinNotice, sweepJoinNotices } from "./v1/join-notice.ts";
@@ -99,6 +101,8 @@ export interface BackendDeps<Settings extends object = object> {
   readonly feedback?: { readonly notice?: NoticeSender | undefined; readonly perDay?: number };
   /** How the edge wipes a purged account's objects (rule 122): a call to `config.edgeOrigin` unless given, and none without one. */
   readonly wipe?: EdgeWipe;
+  /** How the edge closes a group a reviewer closed (rule 242): a call to `config.edgeOrigin` unless given, and none without one. */
+  readonly close?: EdgeClose;
   /**
    * The edition's parts requests meet: the gates sign-in codes and the pairing routes pass, made here for this backend alone, the note of a day's use,
    * its own routes, its way to end a purged account's customer, and its way to stop a deleting account's renewal.
@@ -132,6 +136,8 @@ export interface Backend {
   readonly purge: () => Promise<PurgePass>;
   /** Sends the queued notices (rules 211 and 212); the sweep runs it each minute. Answers how many went. */
   readonly notices: () => Promise<number>;
+  /** One pass of the asking to close groups (rule 242): each group a reviewer closed that the edge hasn't, whose next try is due. Answers how many ended. */
+  readonly closes: () => Promise<number>;
   /** Sends the reminders that are due (rule 213); the sweep runs it each hour. Answers how many went. */
   readonly nudges: () => Promise<number>;
 }
@@ -240,7 +246,9 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     ...pairings.app,
     ...blobs,
   };
-  const review = { pool, notifier, log };
+  const close = deps.close ?? (config.edgeOrigin === undefined ? undefined : edgeClose(config.edgeOrigin, tokens, now));
+  const review = { pool, notifier, log, deployment: config.deployment, close };
+  const closing = groupCloses({ pool, close, log });
   const feedback = { pool, email: deps.email, reviewEmail: config.reviewLogin?.email, log };
   const reviewHandlers = {
     list_reports: listReports(pool),
@@ -267,6 +275,7 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
   const mail = { pool, email: deps.email, log, origin: config.origin, reviewEmail: config.reviewLogin?.email, environment: config.environment };
   let sending: Promise<number> | undefined;
   let nudging: Promise<number> | undefined;
+  let asking: Promise<number> | undefined;
   const pipeline = {
     pool,
     core,
@@ -308,6 +317,13 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
         nudging = undefined;
       });
       return nudging;
+    },
+    // One pass at a time, as the others': a slow edge can hold a pass past the next minute's, which then waits for it.
+    closes: () => {
+      asking ??= closing(now()).finally(() => {
+        asking = undefined;
+      });
+      return asking;
     },
   };
 }

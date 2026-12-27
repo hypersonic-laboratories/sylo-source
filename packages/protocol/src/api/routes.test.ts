@@ -4,8 +4,11 @@ import { describe, expect, test } from "vitest";
 import { encodeBase64url } from "../base64url.ts";
 import {
   apiErrorCodes,
+  closedChat,
+  closeTarget,
   decodeRequest,
   EVIDENCE_LIMITS,
+  edgeCloseRoute,
   edgePurgeRoute,
   edgeRoutes,
   errorBodySchema,
@@ -309,7 +312,7 @@ describe("the route table", () => {
 
   test("the edge's routes share no method and path with the backend's", () => {
     const backend = new Set(routes.map((route) => `${route.method} ${route.path}`));
-    for (const route of [...edgeRoutes, edgePurgeRoute]) {
+    for (const route of [...edgeRoutes, edgePurgeRoute, edgeCloseRoute]) {
       expect(backend.has(`${route.method} ${route.path}`)).toBe(false);
     }
   });
@@ -321,6 +324,18 @@ describe("the route table", () => {
     expect(purgedAccount(`/v1/purge/${encodeBase64url(new Uint8Array(31))}`)).toBeUndefined();
     expect(purgedAccount(`/v1/purge/${encodeBase64url(account).slice(0, 42)}9`)).toBeUndefined();
     expect(purgedAccount(`/v1/cancel/${encodeBase64url(account)}`)).toBeUndefined();
+  });
+
+  test("edge_close's target names one group, written one way (rule 242)", () => {
+    const chat = `g.${encodeBase64url(new Uint8Array(16).fill(7))}`;
+    expect(closeTarget(chat)).toBe(`/v1/close/${chat}`);
+    expect(closedChat(closeTarget(chat))).toBe(chat);
+    expect(closedChat(`${closeTarget(chat)}?a=b`)).toBeUndefined();
+    expect(closedChat(`/v1/close/${chat.slice(0, 23)}B`)).toBeUndefined();
+    expect(closedChat(`/v1/close/${chat}A`)).toBeUndefined();
+    expect(closedChat(`/v1/close/d.${encodeBase64url(new Uint8Array(32))}`)).toBeUndefined();
+    expect(closedChat(`/v1/purge/${chat}`)).toBeUndefined();
+    expect(() => closeTarget(`d.${encodeBase64url(new Uint8Array(32))}`)).toThrow(RangeError);
   });
 
   test("every app write takes a request proof, and nothing else does but a web device's read of its own scope wraps (rule 149)", () => {

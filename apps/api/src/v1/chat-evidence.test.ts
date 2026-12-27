@@ -239,6 +239,71 @@ describe("a chat's evidence that isn't of the two accounts' chat", () => {
   });
 });
 
+describe("a group's messages (rule 243)", () => {
+  /** A group's name: `g.` and base64url of 16 bytes. */
+  const Group = `g.${encodeBase64url(new Uint8Array(16).fill(5))}`;
+  const inGroup = (from: Person, extra: Partial<FakeChatMessage> = {}): Uint8Array => fakeChatMessage({ chat: Group, from: from.id, words: WORDS, ...extra });
+  const groupReport = (about: Person, sent: readonly Uint8Array[], cards: readonly Uint8Array[], name = Group) =>
+    personReport(about, { chat: { ...chatMember(about, about, sent, cards), name }, okay: true });
+
+  it("are taken from the reporter and the reported person alone, marked as a direct chat's are, and shown under the group's name", async () => {
+    const backend = await started();
+    const [ana, ben] = [await person(backend, "dev-a"), await person(backend, "dev-b")];
+    const newest = cardOf(ben);
+    await stored(backend, ben, newest);
+    await line(backend, ben, [{ rotations: 0 }]);
+    const sent = [inGroup(ben), inGroup(ana), inGroup(ben, { words: "leave the group" })];
+    const answer = await report(backend, ana, groupReport(ben, sent, [newest, cardOf(ana)]));
+    expect([answer.status, answer.json]).toEqual([200, { id: expect.any(String), at: START, evidence: "kept" }]);
+    const [entry] = await entriesOf(backend, answer.json?.id);
+    expect(entry?.chat?.name).toBe(Group);
+    expect(entry?.chat?.messages.map((each) => each.message)).toEqual(sent.map((each) => encodeBase64url(each)));
+    expect(await marksOf(backend, answer.json?.id)).toEqual([
+      ["current", "now", true, false],
+      ["earlier", "none", false, true],
+      ["current", "now", true, false],
+    ]);
+  });
+
+  it("refuse the whole report, evidence_invalid, for another member's message or card, and for a name not written one way", async () => {
+    const backend = await started({ feedbackPerDay: 1 });
+    const [ana, ben, cy] = [await person(backend, "dev-a"), await person(backend, "dev-b"), await person(backend, "dev-c")];
+    const card = cardOf(ben);
+    const refusals: Record<string, Record<string, unknown>> = {
+      "a third member's message": groupReport(ben, [inGroup(ben), inGroup(cy)], [card, cardOf(cy)]),
+      "a third member's message alone": groupReport(ben, [inGroup(cy)], [cardOf(cy)]),
+      "a third member's card beside the two's": groupReport(ben, [inGroup(ben)], [card, cardOf(cy)]),
+      "a message of another group": groupReport(ben, [inGroup(ben, { chat: `g.${encodeBase64url(new Uint8Array(16).fill(6))}` })], [card]),
+      "a message of the two's direct chat under a group's name": groupReport(ben, [message(ben, ana)], [card]),
+      "a group's message under the two's direct chat": personReport(ben, { chat: chatMember(ana, ben, [inGroup(ben)], [card]), okay: true }),
+      "a group's name not written one way": groupReport(ben, [inGroup(ben, { chat: `${Group.slice(0, 23)}B` })], [card], `${Group.slice(0, 23)}B`),
+    };
+    for (const [name, body] of Object.entries(refusals)) {
+      const answer = await report(backend, ana, body);
+      expect([answer.status, answer.json], name).toEqual([400, { error: "evidence_invalid" }]);
+    }
+    for (const table of ["person_reports", "person_report_entries", "person_report_chat_evidence"]) {
+      expect(await rowsOf(backend, table, ana.user), table).toBe(0);
+    }
+    const short = await report(backend, ana, groupReport(ben, [inGroup(ben, { chat: Group.slice(0, 23) })], [card], Group.slice(0, 23)));
+    expect([short.status, short.json]).toEqual([400, { error: "invalid_request" }]);
+    expect((await report(backend, ana, groupReport(ben, [inGroup(ben)], [card]))).json?.evidence).toBe("kept");
+  });
+
+  it.each(["production", "standalone"] as const)("are refused on a %s deployment, as a direct chat's are", async (deployment) => {
+    const backend = await started({ deployment });
+    const signedIn = async (name: string, address: string): Promise<Person> => {
+      const signed = await emailSignIn(backend, address);
+      const device = deviceId(name === "ana" ? 201 : 202);
+      const account = await enroll(backend, signed, [device], name);
+      return { ...signed, name, device, account, id: encodeBase64url(account) };
+    };
+    const [ana, ben] = [await signedIn("ana", "ana@example.com"), await signedIn("ben", "ben@example.com")];
+    expect((await report(backend, ana, groupReport(ben, [inGroup(ben)], [cardOf(ben)]))).json).toEqual({ error: "evidence_invalid" });
+    expect(await rowsOf(backend, "person_reports", ana.user)).toBe(0);
+  });
+});
+
 describe("each message's marks", () => {
   it("say how its card stood, whose identity signed it by the line, and whether the backend stored it", async () => {
     const backend = await started();

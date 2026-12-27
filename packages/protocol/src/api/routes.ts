@@ -5,6 +5,7 @@ import { decodeBase64url, encodeBase64url } from "../base64url.ts";
 import { decodeUtf8, parseStrictJson, utf8Length } from "../json.ts";
 import { LOOKUP } from "../pairing-code.ts";
 import { ACCOUNT_PLANS } from "./rules.ts";
+import { GROUP_NAME } from "./session-token.ts";
 
 export const API_MAJOR = 1;
 export const API_MINOR = 15;
@@ -275,8 +276,11 @@ export const FEEDBACK_PER_DAY = 20;
 export const personTargets = ["person", "request", "ask", "group", "group_message"] as const;
 /** Why a person is reported (rule 114; the people spec, rule 5), and the reason a reviewer gives each action (rule 182). */
 export const personReasons = ["spam", "harassment", "hate", "sexual", "violence", "self_harm", "impersonation", "other"] as const;
-/** What a reviewer does with a person report (rule 182; the people spec, rule 10), and `lift`, which `post_lift` records (rule 183). */
-export const reviewActions = ["dismiss", "warn", "restrict", "escalate"] as const;
+/**
+ * What a reviewer does with a person report (rule 182; the people spec, rule 10), and `lift`, which `post_lift` records (rule 183). From change
+ * `groups`, `close`: for a report with evidence from a group, which closes that group (rule 242).
+ */
+export const reviewActions = ["dismiss", "warn", "restrict", "escalate", "close"] as const;
 /**
  * A person report's evidence (rule 208; the people spec, rule 49): 1 to 21 signed peer items, each 1 to 61424 bytes (the crypto objects
  * spec's rule 351) and together at most 1048576; a report keeps the evidence of its entries while it is at most 4194304 bytes together;
@@ -593,9 +597,12 @@ export const feedbackBuildSchema = z.strictObject({
   update: printable.exactOptional(),
   commit: z.string().regex(COMMIT).exactOptional(),
 });
-/** A chat's messages in a person report (rule 240): the chat's name, each message with its `seq` there, and the talk cards they name. */
+/**
+ * A chat's messages in a person report (rule 240): the chat's name, each message with its `seq` there, and the talk cards they name. From change `groups`
+ * the name may be a group's (rule 243), whose messages the backend takes only from the reporter and the reported person.
+ */
 const chatEvidenceSchema = z.strictObject({
-  name: z.string().regex(/^d\.[A-Za-z0-9_-]{43}$/),
+  name: z.string().regex(/^(d\.[A-Za-z0-9_-]{43}|g\.[A-Za-z0-9_-]{22})$/),
   messages: z
     .array(z.strictObject({ message: bytes(1, CHAT_EVIDENCE_LIMITS.messageBytes), seq: integer(1) }))
     .min(1)
@@ -689,13 +696,19 @@ const reviewerQuery = z
     return spelled;
   })
   .pipe(reviewer);
-/** `post_review` (rule 182): the action, the reason (one of the person reasons), the reviewer, and optionally the reviewer's own words. */
-export const postReviewBodySchema = z.strictObject({
-  action: z.enum(reviewActions),
-  reason: z.enum(personReasons),
-  reviewer,
-  note: words(feedbackLimits.note).exactOptional(),
-});
+/**
+ * `post_review` (rule 182): the action, the reason (one of the person reasons), the reviewer, and optionally the reviewer's own words. From change
+ * `groups`, `close` names `chat`, the group the reviewer saw in the report's evidence (rule 242), and no other action names one.
+ */
+export const postReviewBodySchema = z
+  .strictObject({
+    action: z.enum(reviewActions),
+    reason: z.enum(personReasons),
+    reviewer,
+    note: words(feedbackLimits.note).exactOptional(),
+    chat: z.string().regex(GROUP_NAME).exactOptional(),
+  })
+  .refine((body) => (body.action === "close") === (body.chat !== undefined), "close names the group it closes, and no other action names one");
 /**
  * `put_slack_install` (rule 217): a workspace's install as the edge sealed it. `bot_token_ct` is the bot token under AES-GCM with the team id as
  * associated data: the backend holds no usable token and reads none of it.
@@ -1651,13 +1664,19 @@ export const routes: readonly Route[] = [
     needsAccount: false,
     query: { after: pathParams.report, limit: decimal(1, 100) },
   }),
-  route("post_review", "POST", "/v1/ops/reports/{report}/review", "Dismiss, warn, restrict or escalate a person report, recorded with the reviewer", {
-    callers: REVIEW,
-    intent: "refused",
-    needsAccount: false,
-    bodyLimit: 4096,
-    body: postReviewBodySchema,
-  }),
+  route(
+    "post_review",
+    "POST",
+    "/v1/ops/reports/{report}/review",
+    "Dismiss, warn, restrict, escalate or close the group of a person report, recorded with the reviewer",
+    {
+      callers: REVIEW,
+      intent: "refused",
+      needsAccount: false,
+      bodyLimit: 4096,
+      body: postReviewBodySchema,
+    },
+  ),
   route("post_lift", "POST", "/v1/ops/restrictions/{account}/lift", "Lift an account's restriction, recorded with the reviewer", {
     callers: REVIEW,
     intent: "refused",
@@ -1907,6 +1926,33 @@ export function purgedAccount(target: string): Uint8Array | undefined {
   const [, text] = target.match(PURGE_TARGET) ?? [];
   const account = text === undefined ? undefined : decodeBase64url(text);
   return account?.length === 32 && encodeBase64url(account) === text ? account : undefined;
+}
+
+/**
+ * From change `groups`: the edge's route the backend alone calls, with a close token, once a reviewer closed a group (rule 242): no body, and `{}`
+ * once the group's object has set its `closed` mark.
+ */
+export const edgeCloseRoute = { name: "edge_close", method: "POST", path: "/v1/close/{chat}", bodyLimit: 0 } as const;
+const CLOSE_TARGET = /^\/v1\/close\/(g\.[A-Za-z0-9_-]{22})$/;
+
+/** Whether `text` is a group's name written one way: `g.` and base64url of 16 bytes (crypto objects rule 377). */
+export function isGroupName(text: string): boolean {
+  const id = GROUP_NAME.test(text) ? decodeBase64url(text.slice(2)) : undefined;
+  return id?.length === 16 && encodeBase64url(id) === text.slice(2);
+}
+
+/** `edge_close`'s target for a group. */
+export function closeTarget(chat: string): string {
+  if (!isGroupName(chat)) {
+    throw new RangeError("edge_close closes a group, named g. and 22 characters");
+  }
+  return `/v1/close/${chat}`;
+}
+
+/** The group an `edge_close` target names, exactly as rule 2 writes it, or undefined for any other target. */
+export function closedChat(target: string): string | undefined {
+  const [, chat] = target.match(CLOSE_TARGET) ?? [];
+  return chat !== undefined && isGroupName(chat) ? chat : undefined;
 }
 
 /** The edge Worker's routes, as the spec's second routes table lists them. */

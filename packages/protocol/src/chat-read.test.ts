@@ -1,15 +1,20 @@
 import { expect, test } from "vitest";
 import {
+  chatAnyListRead,
+  chatAnyRowSetRead,
   chatKeysRead,
   chatListRead,
   chatLogRead,
+  chatNotesRead,
   chatPageRead,
   chatPassRead,
   chatRefusedRead,
   chatRemovalsRead,
   chatTakenRead,
+  readChatAnyListFrame,
   readChatFrame,
   readChatListFrame,
+  readGroupFrame,
 } from "./chat-read.ts";
 
 const now = {
@@ -78,4 +83,29 @@ test("takes no answer that lacks a member or has one of another kind", () => {
   expect(chatRefusedRead.safeParse({ error: "out_of_step", count: -1 }).success).toBe(false);
   expect(chatTakenRead.safeParse({ seq: 0, at: 5, run: "cg" }).success).toBe(false);
   expect(chatTakenRead.parse({ seq: 3, at: 5, run: "cg", more: 1 })).toEqual({ seq: 3, at: 5, run: "cg" });
+});
+
+const group = {
+  ...{ chat: "g.AAAAAAAAAAAAAAAAAAAAAA", kind: "group", newest: null, read: 0, unread: 0, hidden: false, state: "invited", by: "Ynk", alerts: "all", rev: 3 },
+};
+
+test("a group's row is read beside a direct chat's, by its kind, and a standing or a setting only a later version knows is no harm", () => {
+  const read = chatAnyListRead.parse({ chats: [listed, group] });
+  expect(read.chats.map((each) => ("kind" in each ? each.kind : "direct"))).toEqual(["direct", "group"]);
+  expect(chatAnyListRead.parse({ chats: [{ ...group, state: "paused", alerts: "loud" }] }).chats[0]).toMatchObject({ state: "unknown", alerts: "all" });
+  expect(chatAnyListRead.safeParse({ chats: [{ ...group, chat: "d.x" }] }).success).toBe(false);
+  expect(chatAnyRowSetRead.parse({ row: group }).row).toMatchObject({ kind: "group", by: "Ynk" });
+  // an older build's list never meets one
+  expect(chatListRead.safeParse({ chats: [group] }).success).toBe(false);
+  expect(readChatAnyListFrame(JSON.stringify({ type: "row", ...group }))).toMatchObject({ kind: "group" });
+});
+
+test("a group's marks, notes and socket frames, and the object's clock in a refusal", () => {
+  expect(chatPageRead.parse({ messages: [], now: { ...now, marks: [{ account: "YQ", epoch: 2 }] } }).now.marks).toEqual([{ account: "YQ", epoch: 2 }]);
+  expect(readGroupFrame(JSON.stringify({ type: "note", account: "YQ" }))).toEqual({ type: "note", account: "YQ" });
+  expect(readGroupFrame(JSON.stringify({ type: "gone", account: "YQ", epoch: 2 }))).toEqual({ type: "gone", account: "YQ", epoch: 2 });
+  // a direct chat's socket skips a note, as a frame of a type it doesn't know
+  expect(readChatFrame(JSON.stringify({ type: "note", account: "YQ" }))).toBe("skip");
+  expect(chatNotesRead.parse({ notes: [{ account: "YQ", statements: ["cw"] }] }).notes).toHaveLength(1);
+  expect(chatRefusedRead.parse({ error: "bad_entry", detail: "wrong_time", at: 9 })).toMatchObject({ at: 9 });
 });

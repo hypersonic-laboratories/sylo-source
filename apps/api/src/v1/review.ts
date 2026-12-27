@@ -1,14 +1,19 @@
 // The review page's routes (docs/specs/backend-api/v1.md, rules 180 to 183; docs/specs/people/v1.md, rules 9 to 12): the open person reports, and
 // what a reviewer does with one, each action recorded with the reviewer the page names. A review request acts for no account: it reads no record
 // of anyone's and appends no Unlock Log entry. A warning reaches the warned account's devices as the fixed `review` notification (rule 189). A
-// restriction holds at the backend alone in this version: the invite routes refuse the account (standing.ts). The resolution records hold no word
-// of a report, name no user, and outlast the purge of either account for their year. Staff-side and other people's protection, so the same in lab.
+// restriction holds at the backend alone in this version: the invite routes refuse the account (standing.ts). From change `groups`, `close` closes the
+// group a report's evidence came from, at the edge (rule 242, group-close.ts). The resolution records hold no word of a report, name no user, and outlast
+// the purge of either account for their year. Staff-side and other people's protection, so the same in lab.
+import { reviewActions } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
+import { type Deployment, isLenient } from "../config.ts";
 import { deleteInBatches } from "../db/sweep.ts";
+import type { EdgeClose } from "../edge-close.ts";
 import type { Logger } from "../log.ts";
 import { type Answer, ok, refusal } from "./answers.ts";
+import { askOnce, mayClose } from "./group-close.ts";
 import type { ReviewHandler } from "./pipeline.ts";
 import { type Notifier, notifyDevices } from "./push.ts";
 import { WARNING_KEEP_MS } from "./standing.ts";
@@ -37,10 +42,11 @@ const entryRow = z.strictObject({
 });
 const heldRow = z.strictObject({ account: z.instanceof(Uint8Array), closed: z.string().nullable() });
 const reviewBody = z.strictObject({
-  action: z.enum(["dismiss", "warn", "restrict", "escalate"]),
+  action: z.enum(reviewActions),
   reason: z.string(),
   reviewer: z.string(),
   note: z.string().optional(),
+  chat: z.string().optional(),
 });
 const liftBody = z.strictObject({ reviewer: z.string(), note: z.string() });
 
@@ -115,6 +121,10 @@ export interface ReviewDeps {
   /** Sends the warned account's devices the `review` notification (rule 189). */
   readonly notifier: Notifier;
   readonly log: Logger;
+  /** Where the backend runs: no report carries a group's evidence where chats aren't open, so `close` is refused there (rule 242). */
+  readonly deployment: Deployment;
+  /** How the edge is asked to close a group (rule 242); none while the edge's origin is unset, and the closes wait. */
+  readonly close: EdgeClose | undefined;
 }
 
 /**
@@ -122,12 +132,18 @@ export interface ReviewDeps {
  * report's row, the action and its resolution record. The warned or restricted account's user row is held against the purge, so a warning or
  * restriction of an account purged first is recorded and does nothing. A warning's notification goes once the transaction has committed, and a
  * failure to send it doesn't change the answer: the action and its record are stored, so the reviewer is told they are.
+ *
+ * From change `groups`, `close` (rule 242) names `chat`, the group the reviewer saw: past those two checks it is `invalid_request` unless a kept entry of
+ * the report carries evidence from that group with a message from the reported account whose card was checked against that account's line
+ * (`mayClose`), and always on a deployment where chats aren't open. It closes
+ * the report and keeps the group on its record. Once that has committed the edge is asked to close the group, and the answer goes without waiting for it:
+ * the passes ask again until the edge says it is closed.
  */
 export function postReview(deps: ReviewDeps): ReviewHandler {
   return async ({ params, body, now }) => {
     const id = String(params.report);
     const review = reviewBody.parse(body);
-    let warned: string | undefined;
+    let applied: Applied = {};
     const answer = await inTransaction(deps.pool, async (client) => {
       const held = await client.query("SELECT account, closed FROM api.person_reports WHERE id = $1 FOR UPDATE", [id]);
       if (held.rows.length === 0) {
@@ -137,28 +153,57 @@ export function postReview(deps: ReviewDeps): ReviewHandler {
       if (report.closed !== null) {
         return refusal("report_closed");
       }
-      warned = await applyReview(client, { id, account: report.account, review, now });
+      const group = review.action === "close" ? review.chat : undefined;
+      if (review.action === "close" && (group === undefined || !isLenient(deps.deployment) || !(await mayClose(client, id, group)))) {
+        return refusal("invalid_request");
+      }
+      applied = await applyReview(client, { id, account: report.account, review, now, group });
       return ok({ id, action: review.action, at: now });
     });
     if (answer.status === 200) {
       deps.log.event("review.action", { action: review.action, reason: review.reason });
-      if (warned !== undefined) {
-        await notifyDevices(deps.notifier, warned, "review").catch(() => undefined);
+      if (applied.warned !== undefined) {
+        await notifyDevices(deps.notifier, applied.warned, "review").catch(() => undefined);
+      }
+      if (applied.closing !== undefined) {
+        // Not awaited: a slow edge mustn't hold the reviewer's answer past the page's own wait. It catches all it meets.
+        void closeNow(deps, applied.closing);
       }
     }
     return answer;
   };
 }
 
+// The action's own try at closing the group, once it has committed: a failure, or no edge to ask, leaves the name kept for the passes. It never throws.
+async function closeNow(deps: ReviewDeps, chat: string): Promise<void> {
+  if (deps.close === undefined) {
+    deps.log.event("review.close", { outcome: "waiting", groups: 1, reason: "edge_unconfigured" });
+    return;
+  }
+  await askOnce(deps, deps.close, chat);
+}
+
+/** What an action left to do once it has committed: the user warned, whose devices get the `review` notification, and the group to close. */
+interface Applied {
+  readonly warned?: string;
+  readonly closing?: string;
+}
+
 /**
  * One action on an open report whose row is held, and its resolution record: the user warned, when the backend holds the account, so its devices
- * get the `review` notification once the transaction has committed.
+ * get the `review` notification once the transaction has committed; and for `close` the group, which the record keeps until the edge has closed it.
  */
 async function applyReview(
   client: pg.PoolClient,
-  action: { readonly id: string; readonly account: Uint8Array; readonly review: z.output<typeof reviewBody>; readonly now: number },
-): Promise<string | undefined> {
-  const { id, account, review, now } = action;
+  action: {
+    readonly id: string;
+    readonly account: Uint8Array;
+    readonly review: z.output<typeof reviewBody>;
+    readonly now: number;
+    readonly group: string | undefined;
+  },
+): Promise<Applied> {
+  const { id, account, review, now, group } = action;
   const user = await heldUser(client, account);
   if (review.action === "escalate") {
     await client.query("UPDATE api.person_reports SET escalated_by = $2, escalated_at = $3 WHERE id = $1", [id, review.reviewer, now]);
@@ -171,7 +216,8 @@ async function applyReview(
   if (review.action === "restrict" && user !== undefined) {
     await client.query("INSERT INTO api.restrictions (user_id, reason, at) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO NOTHING", [user, review.reason, now]);
   }
-  await client.query("INSERT INTO api.review_records (report, account, action, reason, reviewer, note, at) VALUES ($1, $2, $3, $4, $5, $6, $7)", [
+  const closing = review.action === "close" ? group : undefined;
+  await client.query("INSERT INTO api.review_records (report, account, action, reason, reviewer, note, at, closing) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [
     id,
     account,
     review.action,
@@ -179,8 +225,9 @@ async function applyReview(
     review.reviewer,
     review.note ?? null,
     now,
+    closing ?? null,
   ]);
-  return review.action === "warn" ? user : undefined;
+  return { ...(review.action === "warn" && user !== undefined ? { warned: user } : {}), ...(closing === undefined ? {} : { closing }) };
 }
 
 /**

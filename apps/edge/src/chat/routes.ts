@@ -66,7 +66,7 @@ export async function chatRoute(request: Request, env: ChatRouteEnv): Promise<Re
   if (shownPass(request) === undefined) {
     return refused("no_pass");
   }
-  const body = request.method === "POST" ? await boundedBody(request, bodyLimit(named.route)) : undefined;
+  const body = request.method === "POST" ? await boundedBody(request, bodyLimit(named.route, named.chat)) : undefined;
   if (request.method === "POST" && body === undefined) {
     return refused("too_large");
   }

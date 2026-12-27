@@ -168,6 +168,12 @@ pub enum Tag {
     ChatRun,
     /// What a key set says of the chat secret in its boxes (rule 378).
     ChatKeyCheck,
+    /// What a `make` or `rename` says of a group's name (rule 387).
+    GroupName,
+    /// What a `make`, `join` or `name` says of the name its signer gives themselves (rule 387).
+    MemberName,
+    /// An invite's join key (rule 387).
+    GroupJoin,
 }
 
 impl Tag {
@@ -242,6 +248,9 @@ impl Tag {
             Self::DirectChat => "sylo/v1/direct-chat",
             Self::ChatRun => "sylo/v1/chat-run",
             Self::ChatKeyCheck => "sylo/v1/chat-key-check",
+            Self::GroupName => "sylo/v1/group-name",
+            Self::MemberName => "sylo/v1/member-name",
+            Self::GroupJoin => "sylo/v1/group-join",
         }
     }
 }

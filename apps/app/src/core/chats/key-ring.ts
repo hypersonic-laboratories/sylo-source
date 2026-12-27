@@ -3,7 +3,7 @@
 import type { ChatKeySet, ChatMessage } from "@sylo/crypto";
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import type { ChatSetRow } from "@sylo/protocol/chat";
-import type { TalkSeals } from "../device/phone-chats.ts";
+import type { TalkGroupSeals, TalkSeals } from "../device/phone-chats.ts";
 import type { TalkPublic } from "../people/talk-keys.ts";
 import { nothing, sameBytes } from "./bytes.ts";
 import { type ChatPair, type ChatsCore, type LoggedCard, sameNumber } from "./chat-log.ts";
@@ -20,6 +20,8 @@ export interface OpenTalk extends TalkSeals {
       readonly chat: string;
     },
   ): Opened<{ readonly message: ChatMessage; readonly signed?: Uint8Array }>;
+  /** A group's calls, on a core that knows groups. */
+  readonly group?: TalkGroupSeals;
 }
 
 /**

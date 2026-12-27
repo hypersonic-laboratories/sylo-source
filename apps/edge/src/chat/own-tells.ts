@@ -2,6 +2,7 @@
 // restart, since what is owed is read from what is kept. Nothing here holds a lock while it calls a chat: the chat may be asking this object at that moment.
 import { errorName, type Log } from "../log.ts";
 import { CHAT_MS } from "../object-limits.ts";
+import { isGroupName } from "./chat-wire.ts";
 import type { AccountLine, ChatApi, ChatHeard } from "./own-object.ts";
 import { againAt } from "./own-rules.ts";
 import type { OwnChatStore, OwnOwed } from "./own-store.ts";
@@ -30,9 +31,12 @@ export interface OwnTellsHost {
 
 const keyOf = (owed: OwnOwed): string => (owed.what === "row" ? owed.chat : `${owed.chat} ${owed.device}`);
 
-/** An account that is gone in a chat has nothing left to be told there. Any other refusal is a fault, and is told again. */
-function heard(answer: ChatHeard): void {
-  if (!answer.ok && answer.code !== "gone") {
+/**
+ * An account that is gone in a chat has nothing left to be told there, and neither has an account a group's object holds no row of: it serves that account
+ * nothing. Any other refusal is a fault, and is told again.
+ */
+function heard(answer: ChatHeard, chat: string): void {
+  if (!answer.ok && answer.code !== "gone" && !(answer.code === "not_found" && isGroupName(chat))) {
     throw new Error(answer.code);
   }
 }
@@ -93,17 +97,17 @@ export class OwnTells {
     try {
       const chat = this.#host.chat(owed.chat);
       if (owed.what === "end") {
-        heard(await chat.endPasses({ account, device: owed.device }));
+        heard(await chat.endPasses({ account, device: owed.device }), owed.chat);
         store.toldEnd(owed);
         return;
       }
       const { line, lineVersion, paused, head, pauseVersion } = this.#host.news();
       if (owed.line) {
-        heard(await chat.tellLine({ account, ...line }));
+        heard(await chat.tellLine({ account, ...line }), owed.chat);
         store.told(owed.chat, { line: lineVersion });
       }
       if (owed.pause) {
-        heard(await chat.tellPaused({ account, paused, head }));
+        heard(await chat.tellPaused({ account, paused, head }), owed.chat);
         store.told(owed.chat, { pause: pauseVersion });
       }
     } catch (error) {
@@ -125,7 +129,7 @@ export class OwnTells {
       }
       const answers = await Promise.allSettled(
         chats.map(async (chat) => {
-          heard(await this.#host.chat(chat).tellGone({ account }));
+          heard(await this.#host.chat(chat).tellGone({ account }), chat);
           store.toldGone(chat);
         }),
       );

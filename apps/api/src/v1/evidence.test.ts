@@ -529,7 +529,16 @@ describe("get_evidence", () => {
     expect((await review(backend, "GET", `/v1/ops/reports/${id}/evidence?reviewer=${READER}`)).status).toBe(200);
     const records = await backend.pool.query("SELECT * FROM api.review_records");
     expect(records.rows).toEqual([
-      { report: id, account: Buffer.from(ben.account), action: "read", reason: null, reviewer: "reviewer@example.com", note: null, at: START + 7000 },
+      {
+        report: id,
+        account: Buffer.from(ben.account),
+        action: "read",
+        reason: null,
+        reviewer: "reviewer@example.com",
+        note: null,
+        at: START + 7000,
+        closing: null,
+      },
     ]);
     const recorded = JSON.stringify(records.rows, (_, value) => (value?.type === "Buffer" ? Buffer.from(value.data).toString("base64url") : value));
     expect(recorded).not.toContain("a line nobody");

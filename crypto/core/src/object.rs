@@ -163,11 +163,13 @@ pub enum ObjectType {
     ChatCard,
     /// What a sender signs in an alert for one receiver (rule 382).
     ChatAlert,
+    /// An entry of a group's log that says who is in it, who is an admin, and the hashes of its names (rule 384).
+    ChatMember,
 }
 
 impl ObjectType {
     /// Every type, for callers that take one by name.
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 62] = [
         Self::Envelope,
         Self::ActivationKey,
         Self::ScopeKeys,
@@ -229,6 +231,7 @@ impl ObjectType {
         Self::ChatRemoval,
         Self::ChatCard,
         Self::ChatAlert,
+        Self::ChatMember,
     ];
 
     /// The type's name, which its `type` member holds.
@@ -295,6 +298,7 @@ impl ObjectType {
             Self::ChatRemoval => "chat-removal",
             Self::ChatCard => "chat-card",
             Self::ChatAlert => "chat-alert",
+            Self::ChatMember => "chat-member",
         }
     }
 
@@ -352,7 +356,7 @@ impl ObjectType {
             Self::VaultItem | Self::HomeManifest => 65_536,
             Self::ChatKeys => crate::chat::SET_LIMIT,
             Self::ChatMessage => crate::chat::MESSAGE_LIMIT,
-            Self::ChatCard => crate::chat_log::ENTRY_LIMIT,
+            Self::ChatCard | Self::ChatMember => crate::chat_log::ENTRY_LIMIT,
             Self::ChatAlert => crate::alert::ALERT_LEN,
             Self::PodLogin => crate::pod::LIMIT,
             Self::Fill => FILL_LIMIT,
@@ -429,7 +433,7 @@ impl ObjectType {
 
     /// Whether the type is one a person's talk key signs in a chat (rules 378 to 382).
     const fn is_chat(self) -> bool {
-        matches!(self, Self::ChatKeys | Self::ChatMessage | Self::ChatRemoval | Self::ChatCard | Self::ChatAlert)
+        matches!(self, Self::ChatKeys | Self::ChatMessage | Self::ChatRemoval | Self::ChatCard | Self::ChatAlert | Self::ChatMember)
     }
 
     /// Whether a passkey may sign the type (rule 248): the types of rule 32's `passkey` column, the join proof and the unlock statement.
@@ -515,6 +519,12 @@ impl Decoded {
 /// The codes of rule 48: `too_large`, `malformed`, `non_canonical`, `invalid_object` (a signed object's two members), `unsupported_version`,
 /// `wrong_type`, `unknown_kem`, `invalid_object`, `unknown_critical_extension`.
 pub fn decode(kind: ObjectType, data: &[u8]) -> Result<Decoded> {
+    decode_within(kind, data, kind.limit())
+}
+
+/// [`decode`] with another limit than the type's: a group's key set, whose limit is its own (rule 386), decoded by a caller that knows the chat
+/// is a group.
+pub(crate) fn decode_within(kind: ObjectType, data: &[u8], limit: usize) -> Result<Decoded> {
     if kind == ObjectType::Envelope {
         let (header, header_len) = envelope_header(data, data.len())?;
         let payload_len = data.len().checked_sub(header_len).ok_or(Code::Internal)?;
@@ -522,7 +532,7 @@ pub fn decode(kind: ObjectType, data: &[u8]) -> Result<Decoded> {
         return Ok(Decoded { map: header, body: data.to_vec(), sig: None, assertion: None, header_len });
     }
     let passkey_head = kind.passkey_signs() && data.first() == Some(&FOUR_MEMBER_MAP);
-    if data.len() > kind.limit().saturating_add(if passkey_head { PASSKEY_EXTRA } else { 0 }) {
+    if data.len() > limit.saturating_add(if passkey_head { PASSKEY_EXTRA } else { 0 }) {
         return Err(Code::TooLarge);
     }
     let outer = as_map(cbor::decode_prefix(data, data.len(), Window::Whole).and_then(whole(data.len()))?)?;
@@ -552,7 +562,7 @@ pub fn decode(kind: ObjectType, data: &[u8]) -> Result<Decoded> {
     let sig: [u8; 64] = outer.get("sig").and_then(Value::as_bytes).and_then(|sig| sig.try_into().ok()).ok_or(Code::InvalidObject)?;
     // The extra bytes of a passkey-signed object are room for `ad` and `cd` only: its body and signature fit the type's limit as a plain object.
     if let Some(assertion) = &assertion
-        && plain_len(data.len(), assertion)? > kind.limit()
+        && plain_len(data.len(), assertion)? > limit
     {
         return Err(Code::TooLarge);
     }
@@ -687,6 +697,7 @@ fn rules(kind: ObjectType) -> fn(&Map) -> Result<()> {
         ObjectType::ChatRemoval => crate::chat_message::check_removal,
         ObjectType::ChatCard => crate::chat_log::check_entry,
         ObjectType::ChatAlert => crate::alert::check_statement,
+        ObjectType::ChatMember => crate::group::check_member,
         ObjectType::WebJoin => check_web_join,
         ObjectType::WebUnlock => check_web_unlock,
         ObjectType::WebResume => check_web_resume,

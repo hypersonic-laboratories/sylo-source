@@ -4,6 +4,7 @@ import backendApi from "../../../../docs/specs/backend-api/v1.vectors.json?raw";
 import cryptoObjectsPart2 from "../../../../docs/specs/crypto-objects/v1.part2.vectors.json?raw";
 import cryptoObjectsPart3 from "../../../../docs/specs/crypto-objects/v1.part3.vectors.json?raw";
 import cryptoObjectsPart1 from "../../../../docs/specs/crypto-objects/v1.vectors.json?raw";
+import cryptoObjectsGroups from "../../../../docs/specs/crypto-objects-groups/v1.vectors.json?raw";
 import cryptoObjectsLock from "../../../../docs/specs/crypto-objects-lock/v1.vectors.json?raw";
 import cryptoObjectsMade from "../../../../docs/specs/crypto-objects-made/v1.vectors.json?raw";
 import cryptoObjectsPeers from "../../../../docs/specs/crypto-objects-peers/v1.vectors.json?raw";
@@ -89,6 +90,7 @@ defineVectorTests("workerd", "crypto-objects-peers", cryptoObjectsPeers, vectors
 defineVectorTests("workerd", "crypto-objects-made", cryptoObjectsMade, vectors, claims);
 defineVectorTests("workerd", "crypto-objects-server", cryptoObjectsServer, vectors, claims);
 defineVectorTests("workerd", "crypto-objects-talk", cryptoObjectsTalk, vectors, claims);
+defineVectorTests("workerd", "crypto-objects-groups", cryptoObjectsGroups, vectors, claims);
 defineVectorTests("workerd", "backend-api", backendApi, vectors, claims);
 defineVectorTests("workerd", "key-release", keyRelease, vectors, claims);
 defineVectorTests("workerd", "hub", hub, vectors, claims);

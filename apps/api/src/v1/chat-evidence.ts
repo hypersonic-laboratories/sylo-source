@@ -4,7 +4,7 @@
 // card by the account's line, and whether it is a card it stored. It holds no key: the crypto core checks a message against a card with none (crypto objects
 // rule 379). A mark is not a verdict. Nothing is refused for it, only the review page reads it (`get_evidence`), and no log line holds any of it.
 import { randomBytes } from "node:crypto";
-import { type chatEvidenceChecks, type chatEvidenceLines, PERSON_LIMITS } from "@sylo/protocol/api/routes";
+import { type chatEvidenceChecks, type chatEvidenceLines, isGroupName, PERSON_LIMITS } from "@sylo/protocol/api/routes";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
@@ -49,10 +49,13 @@ const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
  * card decodes as a talk card, and none comes twice; every message decodes as one of that chat, from one of the two, and names a card that is there, and none
  * comes twice; and every card is one a message names, so none is of a third account. Undefined when any isn't: the report is then `evidence_invalid`, and nothing of it is checked or stored. What a
  * message or a card names here is only decoded, which anyone can write; the marks below are what bear it out.
+ *
+ * From change `groups` (rule 243), `name` may be a group's, `g.` and 22 characters, which no two accounts make: the backend can't tell who is in one, so in
+ * place of the test of the name it holds every message to the same tests, of that group and from one of the two, with a card of one of the two. So no
+ * other member's words come in. A message signs its chat's name, so the reported person's messages can't be shown as words of a group they weren't in.
  */
 export function namedMessages(core: Core, reporter: Uint8Array, reported: Uint8Array, chat: ChatEvidenceBody): readonly NamedMessage[] | undefined {
-  const direct = core.directChat(reporter, reported);
-  if (!direct.ok || direct.chat !== chat.name) {
+  if (!isTheirs(core, reporter, reported, chat.name)) {
     return undefined;
   }
   const isOfTwo = (account: Uint8Array): boolean => same(account, reporter) || same(account, reported);
@@ -86,6 +89,15 @@ export function namedMessages(core: Core, reporter: Uint8Array, reported: Uint8A
     named.push({ message, seq, names, card, mine: same(names.from, reporter) });
   }
   return used.size === cards.size ? named : undefined;
+}
+
+/** Whether `name` may be the two accounts' chat: their direct chat, or a group's name (rule 243), whose messages are then held to the two alone. */
+function isTheirs(core: Core, reporter: Uint8Array, reported: Uint8Array, name: string): boolean {
+  if (isGroupName(name)) {
+    return true;
+  }
+  const direct = core.directChat(reporter, reported);
+  return direct.ok && direct.chat === name;
 }
 
 /** What one account's records say of its talk cards and its line, read once for a report. */

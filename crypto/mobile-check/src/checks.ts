@@ -7,6 +7,7 @@ import backendApi from "../../../docs/specs/backend-api/v1.vectors.json";
 import cryptoObjectsPart2 from "../../../docs/specs/crypto-objects/v1.part2.vectors.json";
 import cryptoObjectsPart3 from "../../../docs/specs/crypto-objects/v1.part3.vectors.json";
 import cryptoObjects from "../../../docs/specs/crypto-objects/v1.vectors.json";
+import cryptoObjectsGroups from "../../../docs/specs/crypto-objects-groups/v1.vectors.json";
 import cryptoObjectsLock from "../../../docs/specs/crypto-objects-lock/v1.vectors.json";
 import cryptoObjectsMade from "../../../docs/specs/crypto-objects-made/v1.vectors.json";
 import cryptoObjectsPeers from "../../../docs/specs/crypto-objects-peers/v1.vectors.json";
@@ -105,6 +106,7 @@ export function runVectors(): Report {
     ["crypto-objects-made", cryptoObjectsMade],
     ["crypto-objects-server", cryptoObjectsServer],
     ["crypto-objects-talk", cryptoObjectsTalk],
+    ["crypto-objects-groups", cryptoObjectsGroups],
     ["backend-api", backendApi],
   ] as const) {
     const ours: readonly string[] = OPERATIONS[spec];

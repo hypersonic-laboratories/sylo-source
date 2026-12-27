@@ -451,7 +451,13 @@ describe("the package", () => {
       new OwnChatStore(storage).make();
       for (const table of OWN_CHAT_TABLES) {
         const columns = storage.sql.exec(`SELECT name, type FROM pragma_table_info('${table}')`).toArray();
-        const values = columns.map(({ type }) => (type === "INTEGER" ? mark : `mark ${mark}`));
+        const values = columns.map(({ name, type }) => {
+          // own_chat_revs holds one row, id 1 (its CHECK), beside the highest rev let go
+          if (table === "own_chat_revs" && name === "id") {
+            return 1;
+          }
+          return type === "INTEGER" ? mark : `mark ${mark}`;
+        });
         storage.sql.exec(`INSERT INTO ${table} (${columns.map(({ name }) => name).join(", ")}) VALUES (${values.map(() => "?").join(", ")})`, ...values);
       }
       storage.kv.put("chats.pause", mark);

@@ -1,8 +1,9 @@
-// What a device reads of the answers and the frames of the chats spec (docs/specs/chats/v1.md, rules 5 to 7, 12, 24, 29 and 37). A member it doesn't know is
+// What a device reads of the answers and the frames of the chats spec (docs/specs/chats/v1.md, rules 5 to 7, 12, 24, 29 and 37, and for a group from 1.1
+// rules 38 to 53). A member it doesn't know is
 // left out, and a frame of a `type` it doesn't know is skipped, as a later minor version may add either. What isn't of the form the spec gives it is no answer:
 // a device asks again, and never goes by half of one. Bytes stay base64url text here, and whoever checks them reads them.
 import * as z from "zod";
-import type { ChatListRow, ChatPassGiven, ChatRow, ChatTaken } from "./chat.ts";
+import { type ChatGroupListRow, type ChatListRow, type ChatPassGiven, type ChatRow, type ChatTaken, chatAlerts } from "./chat.ts";
 
 const count = z.int().min(0);
 const number = z.int().min(1);
@@ -33,7 +34,18 @@ const row = z.object({
 });
 
 const removed = z.object({ n: count, id: z.string().exactOptional() });
-const now = z.object({ newest: place, log: entry, epoch: count, state, gone: z.boolean(), closed: z.boolean(), removals: removed });
+/** A gone mark in a group (rule 46): the account, and the epoch from whose next one on it counts. */
+const mark = z.object({ account: z.string(), epoch: count });
+const now = z.object({
+  newest: place,
+  log: entry,
+  epoch: count,
+  state,
+  gone: z.boolean(),
+  closed: z.boolean(),
+  removals: removed,
+  marks: z.array(mark).exactOptional(),
+});
 /** Where a chat stands, as its object says it: the newest of each thing, its newest removal by its number and its message's id among them. */
 export type ChatNowRead = z.infer<typeof now>;
 
@@ -68,6 +80,33 @@ const listRow = z.object({
   rev: count,
 }) satisfies z.ZodType<ChatListRow>;
 
+/** Where the person stands in a group, or `unknown` for a standing only a later version tells: such a row is kept and shown as nothing (rule 36). */
+const groupState = z
+  .string()
+  .transform((said) =>
+    said === "invited" || said === "member" || said === "left" || said === "removed" || said === "declined" || said === "ended" ? said : "unknown",
+  );
+export type ChatGroupStateRead = z.infer<typeof groupState>;
+
+const groupRow = z.object({
+  chat: z.string().regex(/^g\.[A-Za-z0-9_-]{22}$/),
+  kind: z.literal("group"),
+  newest: z.object({ seq: number, at: count, mine: z.boolean() }).nullable(),
+  read: count,
+  unread: count,
+  hidden: z.boolean(),
+  state: groupState,
+  by: z.string().exactOptional(),
+  // a setting only a later version knows is taken as the start
+  alerts: z.string().transform((said) => (chatAlerts.some((each) => each === said) ? (said as ChatGroupListRow["alerts"]) : "all")),
+  rev: count,
+});
+/** A group's row (rules 29 and 53), as a device that asked with `kinds=group` reads it. */
+export type ChatGroupRowRead = z.infer<typeof groupRow>;
+/** A row of either kind: a group's says so with `kind`, and a direct chat's has none. */
+const anyRow = z.union([groupRow, listRow]);
+export type ChatAnyRowRead = z.infer<typeof anyRow>;
+
 /** `POST /chats/{account}/pass`. */
 export const chatPassRead = z.object({
   chat: z.string(),
@@ -80,6 +119,14 @@ export const chatListRead = z.object({ chats: z.array(listRow), next: z.string()
 export type ChatListRead = z.infer<typeof chatListRead>;
 /** `POST /chats/{account}/set`. */
 export const chatRowSetRead = z.object({ row: listRow });
+/** `GET /chats/{account}/list?kinds=group`: the rows of either kind. */
+export const chatAnyListRead = z.object({ chats: z.array(anyRow), next: z.string().exactOptional() });
+export type ChatAnyListRead = z.infer<typeof chatAnyListRead>;
+/** `POST /chats/{account}/set` for a group: the row as it is now. */
+export const chatAnyRowSetRead = z.object({ row: anyRow });
+/** `GET /chat/{name}/notes` in a group (rule 44): each line note the object holds, its account and its statements. */
+export const chatNotesRead = z.object({ notes: z.array(z.object({ account: z.string(), statements: z.array(z.string()) })) });
+export type ChatNotesRead = z.infer<typeof chatNotesRead>;
 /**
  * Any refusal of either object's, with where the chat stands where it says so (`ChatRefused`): the sender's newest `count` and the `hash` of that message, the
  * newest entry's `n` and `id`, or the newest message's `seq` and `run`.
@@ -93,6 +140,8 @@ export const chatRefusedRead = z.object({
   id: z.string().exactOptional(),
   seq: count.exactOptional(),
   run: z.string().exactOptional(),
+  /** With `wrong_time` in a group: the object's clock (rule 39). */
+  at: count.exactOptional(),
 });
 /** `POST /chat/{name}/messages`: where the chat put the message (rule 10). */
 export const chatTakenRead = z.object({ seq: number, at: count, run: z.string() }) satisfies z.ZodType<ChatTaken>;
@@ -108,13 +157,19 @@ const chatFrames = {
   unopened: z.object({ type: z.literal("unopened"), epoch: number }),
   removal: removal.extend({ type: z.literal("removal") }),
   state: z.object({ type: z.literal("state"), state }),
-  gone: z.object({ type: z.literal("gone") }),
+  // in a group a gone mark names its account and epoch (rule 46)
+  gone: z.object({ type: z.literal("gone"), account: z.string().exactOptional(), epoch: count.exactOptional() }),
   closed: z.object({ type: z.literal("closed") }),
 } as const;
 export type ChatFrameRead = z.infer<(typeof chatFrames)[keyof typeof chatFrames]>;
+/** A group's socket adds `note`: the object holds a line note of that account (rule 44). */
+const groupFrames = { ...chatFrames, note: z.object({ type: z.literal("note"), account: z.string() }) } as const;
+export type GroupFrameRead = z.infer<(typeof groupFrames)[keyof typeof groupFrames]>;
 
 const listFrames = { row: listRow.extend({ type: z.literal("row") }) } as const;
 export type ChatListFrameRead = z.infer<(typeof listFrames)["row"]>;
+const anyListFrames = { row: z.union([groupRow.extend({ type: z.literal("row") }), listRow.extend({ type: z.literal("row") })]) } as const;
+export type ChatAnyListFrameRead = z.infer<(typeof anyListFrames)["row"]>;
 
 /** `skip`: a frame of a type this build doesn't know. None for one that isn't of its form. */
 type Read<T> = T | "skip" | undefined;
@@ -136,5 +191,9 @@ function frameOf<T>(schemas: Readonly<Record<string, z.ZodType<T>>>, text: strin
 
 /** One text of a chat's socket. */
 export const readChatFrame = (text: string): Read<ChatFrameRead> => frameOf<ChatFrameRead>(chatFrames, text);
+/** One text of a group's socket. */
+export const readGroupFrame = (text: string): Read<GroupFrameRead> => frameOf<GroupFrameRead>(groupFrames, text);
 /** One text of the list's socket. */
 export const readChatListFrame = (text: string): Read<ChatListFrameRead> => frameOf<ChatListFrameRead>(listFrames, text);
+/** One text of the list's socket opened with `kinds=group`. */
+export const readChatAnyListFrame = (text: string): Read<ChatAnyListFrameRead> => frameOf<ChatAnyListFrameRead>(anyListFrames, text);

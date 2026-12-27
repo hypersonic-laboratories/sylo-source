@@ -157,6 +157,46 @@ fn crypto_objects_talk_v1_vectors_pass() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn crypto_objects_groups_v1_vectors_pass() -> Result<(), Box<dyn Error>> {
+    let file = load("crypto-objects-groups", 1)?;
+    let ours =
+        VectorFile { cases: file.cases.iter().filter(|case| vectors::CRYPTO_OBJECTS_GROUPS.contains(&case.operation.as_str())).cloned().collect(), ..file };
+    run(&ours, |case| check("crypto-objects-groups", case))?;
+    Ok(())
+}
+
+/// A check of a group's log that goes on from an earlier one gives what one check of every entry gives, wherever the earlier one ended: the
+/// lines a group's invites vouch for are the same either way (crypto objects spec, rule 385).
+#[test]
+fn a_group_log_checked_from_an_earlier_check_gives_what_one_check_gives() -> Result<(), Box<dyn Error>> {
+    let file = load("crypto-objects-groups", 1)?;
+    let mut chained = 0_usize;
+    for case in file.cases.iter().filter(|case| case.operation == "verify_group_log") {
+        let (inputs, Outcome::Expected(expected)) = (members(&case.inputs), &case.outcome) else { continue };
+        let Some(Tree::Array(entries)) = inputs.get("entries").filter(|_| !inputs.contains_key("from")) else { continue };
+        for cut in 1..entries.len() {
+            let mut before = inputs.clone();
+            before.insert(String::from("entries"), Tree::Array(entries[..cut].to_vec()));
+            // A check may not end there: inside a run, or between an invite and its card.
+            let Ok(log) = vectors::run("crypto-objects-groups", "verify_group_log", &before) else { continue };
+            let mut after = inputs.clone();
+            after.insert(String::from("entries"), Tree::Array(entries[cut..].to_vec()));
+            after.insert(String::from("from"), Tree::Map(log));
+            let gave =
+                vectors::run("crypto-objects-groups", "verify_group_log", &after).map_err(|failure| format!("{}: from entry {cut}: {failure:?}", case.id))?;
+            if gave != members(expected) {
+                return Err(format!("{}: a check from entry {cut} gives another log than one check", case.id).into());
+            }
+            chained = chained.saturating_add(1);
+        }
+    }
+    if chained < 100 {
+        return Err(format!("only {chained} chained checks").into());
+    }
+    Ok(())
+}
+
+#[test]
 fn this_runner_claims_exactly_what_it_runs() {
     let claims = coverage::read(&coverage::rust_side()).expect("the Rust side's claims file reads");
     let runs = |operations: &[&str]| operations.iter().map(|operation| String::from(*operation)).collect::<BTreeSet<_>>();
@@ -167,6 +207,7 @@ fn this_runner_claims_exactly_what_it_runs() {
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "crypto-objects-made"), runs(&vectors::CRYPTO_OBJECTS_MADE));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "crypto-objects-server"), runs(&vectors::CRYPTO_OBJECTS_SERVER));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "crypto-objects-talk"), runs(&vectors::CRYPTO_OBJECTS_TALK));
+    assert_eq!(coverage::claimed(&claims, "core (Rust)", "crypto-objects-groups"), runs(&vectors::CRYPTO_OBJECTS_GROUPS));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "backend-api"), runs(&vectors::BACKEND_API));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "key-release"), runs(&vectors::KEY_RELEASE));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "hub"), runs(&vectors::HUB));

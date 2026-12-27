@@ -47,6 +47,7 @@ const cryptoObjectsPeers = read("crypto-objects-peers");
 const cryptoObjectsMade = read("crypto-objects-made");
 const cryptoObjectsServer = read("crypto-objects-server");
 const cryptoObjectsTalk = read("crypto-objects-talk");
+const cryptoObjectsGroups = read("crypto-objects-groups");
 const backendApi = read("backend-api");
 const keyRelease = read("key-release");
 const hub = read("hub");
@@ -89,6 +90,7 @@ defineVectorTests("Node", "crypto-objects-peers", cryptoObjectsPeers, vectors, c
 defineVectorTests("Node", "crypto-objects-made", cryptoObjectsMade, vectors, claims);
 defineVectorTests("Node", "crypto-objects-server", cryptoObjectsServer, vectors, claims);
 defineVectorTests("Node", "crypto-objects-talk", cryptoObjectsTalk, vectors, claims);
+defineVectorTests("Node", "crypto-objects-groups", cryptoObjectsGroups, vectors, claims);
 defineVectorTests("Node", "backend-api", backendApi, vectors, claims);
 defineVectorTests("Node", "key-release", keyRelease, vectors, claims);
 defineVectorTests("Node", "hub", hub, vectors, claims);

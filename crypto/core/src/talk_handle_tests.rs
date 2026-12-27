@@ -52,16 +52,16 @@ impl Friend {
         Newest { chain: &self.chain, card: &self.card }
     }
 
-    fn line(&self) -> Vec<&[u8]> {
+    pub(crate) fn line(&self) -> Vec<&[u8]> {
         self.account.line.iter().map(Vec::as_slice).collect()
     }
 
-    fn first(&self) -> [u8; HASH_LEN] {
+    pub(crate) fn first(&self) -> [u8; HASH_LEN] {
         Statement::decode(&self.account.line[0]).unwrap().id
     }
 
     /// Their line as their own device or a contact of theirs knows it, to its newest statement.
-    fn known(&self) -> KnownLine<'_> {
+    pub(crate) fn known(&self) -> KnownLine<'_> {
         let newest = Statement::decode(self.account.line.last().unwrap()).unwrap();
         KnownLine { account: self.id(), first: self.first(), statement: Some((newest.n, newest.id)), lead: Vec::new() }
     }
@@ -75,7 +75,7 @@ struct Pair {
     log: Log,
 }
 
-fn slices(entries: &[Vec<u8>]) -> Vec<&[u8]> {
+pub(crate) fn slices(entries: &[Vec<u8>]) -> Vec<&[u8]> {
     entries.iter().map(Vec::as_slice).collect()
 }
 
@@ -94,7 +94,7 @@ fn pair(random: &mut dyn Random) -> Pair {
 }
 
 fn saying<'a>(of: Epoch<'a>, words: &'a str, log: LogPlace) -> NewMessage<'a> {
-    NewMessage { of, id: [7; 16], count: 1, prev: [0; HASH_LEN], words, reply: None, seen: NONE, log, at: READY + 1 }
+    NewMessage { of, id: [7; 16], count: 1, prev: [0; HASH_LEN], words, reply: None, seen: NONE, log, at: READY + 1, mentions: &[] }
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn two_people_open_a_chat_write_take_back_and_alert() {
     assert_eq!(Log::of_map(&log.to_map().unwrap()).unwrap(), log, "what a device keeps of a log is all of it");
     let of = Epoch { chat: &chat, epoch: 1 };
 
-    let set = NewSet { of, others: &[&ben.card], log: log.newest, at: READY };
+    let set = NewSet { of, others: &[&ben.card], log: log.newest, at: READY, group: None };
     let set = ana.talk.make_key_set(&Newest { chain: &ana.chain, card: &ana.card }, &set, random).unwrap();
     let says = check_key_set(of, &set, &ana.card).unwrap();
     assert_eq!(says.get("epoch"), Some(&Value::Int(1)));
@@ -114,7 +114,7 @@ fn two_people_open_a_chat_write_take_back_and_alert() {
     let place = Place { of, from: ana.id(), id: [7; 16] };
     let sealed = ana.talk.seal_message(&ana.newest(), &saying(of, "See you at 7?", log.newest), random).unwrap();
     assert_eq!(ben.talk.open_message(&place, &sealed.envelope, &ana.card).err(), Some(Code::WrongRecipient), "before the set is opened");
-    ben.talk.open_key_set(of, &set, &ana.card).unwrap();
+    ben.talk.open_key_set(of, &set, &ana.card, &[]).unwrap();
     let message = ben.talk.open_message(&place, &sealed.envelope, &ana.card).unwrap();
     assert_eq!(message.said.get("words"), Some(&Value::text("See you at 7?")));
     assert_eq!(message.hash, sealed.hash);
@@ -140,7 +140,7 @@ fn a_handle_signs_and_seals_under_its_accounts_newest_card_alone() {
     let random = &mut Counter(9300);
     let Pair { mut ana, ben, chat, log } = pair(random);
     let of = Epoch { chat: &chat, epoch: 1 };
-    let set = NewSet { of, others: &[&ben.card], log: log.newest, at: READY };
+    let set = NewSet { of, others: &[&ben.card], log: log.newest, at: READY, group: None };
     let made = ana.talk.make_key_set(&Newest { chain: &ana.chain, card: &ana.card }, &set, random).unwrap();
     let sealed = ana.talk.seal_message(&ana.newest(), &saying(of, "K", log.newest), random).unwrap();
 
@@ -157,7 +157,7 @@ fn a_handle_signs_and_seals_under_its_accounts_newest_card_alone() {
             talk.make_removal(newest, &chat, &[7; 16], READY, random).err(),
             talk.make_entries(newest, &own, random).err(),
             talk.make_alert(newest, &alert, random).err(),
-            talk.seal_alert_keys(newest, &phone, &[], random).err(),
+            talk.seal_alert_keys(newest, &phone, &[], &[], random).err(),
         ]
     };
     let refused = |code: Code| [Some(code); 6];
@@ -166,7 +166,7 @@ fn a_handle_signs_and_seals_under_its_accounts_newest_card_alone() {
     assert_eq!(every(&mut ana.talk, &Newest { chain: &ben.chain, card: &ben.card }, random), refused(Code::UnknownKey), "another account's chain and card");
     let place = Place { of, from: ana.id(), id: [7; 16] };
     assert!(ana.talk.open_message(&place, &sealed.envelope, &ana.card).is_ok());
-    assert!(ana.talk.open_key_set(of, &made, &ana.card).is_ok());
+    assert!(ana.talk.open_key_set(of, &made, &ana.card, &[]).is_ok());
 
     // A lock-out ends every handle from before it, whatever card its device still has.
     let mut account = talker(random);
@@ -182,15 +182,15 @@ fn a_handle_keeps_one_secret_for_an_epoch_and_shows_none() {
     let Pair { mut ana, mut ben, chat, log } = pair(random);
     let of = Epoch { chat: &chat, epoch: 1 };
     // Both make the first set; the chat takes Ben's, and Ana's device opens it in the place of its own.
-    let hers = NewSet { of, others: &[&ben.card], log: log.newest, at: READY };
+    let hers = NewSet { of, others: &[&ben.card], log: log.newest, at: READY, group: None };
     let _lost = ana.talk.make_key_set(&Newest { chain: &ana.chain, card: &ana.card }, &hers, random).unwrap();
     let his = NewSet { others: &[&ana.card], ..hers };
     let taken = ben.talk.make_key_set(&Newest { chain: &ben.chain, card: &ben.card }, &his, random).unwrap();
-    ana.talk.open_key_set(of, &taken, &ben.card).unwrap();
+    ana.talk.open_key_set(of, &taken, &ben.card, &[]).unwrap();
     let sealed = ana.talk.seal_message(&ana.newest(), &saying(of, "K", log.newest), random).unwrap();
     assert!(ben.talk.open_message(&Place { of, from: ana.id(), id: [7; 16] }, &sealed.envelope, &ana.card).is_ok());
     // A set it can't open takes nothing away.
-    assert_eq!(ana.talk.open_key_set(Epoch { epoch: 2, ..of }, &taken, &ben.card).err(), Some(Code::WrongChat));
+    assert_eq!(ana.talk.open_key_set(Epoch { epoch: 2, ..of }, &taken, &ben.card, &[]).err(), Some(Code::WrongChat));
     assert!(ana.talk.seal_message(&ana.newest(), &saying(of, "K", log.newest), random).is_ok());
     let next = Epoch { epoch: 2, ..of };
     assert_eq!(ana.talk.seal_message(&ana.newest(), &saying(next, "K", log.newest), random).err(), Some(Code::WrongRecipient));
@@ -246,7 +246,9 @@ fn a_line_of_any_length_a_backend_keeps_fits_in_one_run() {
     for (len, count) in [(2048, 512), (300, 3495), (1435, 730)] {
         let statements = vec![vec![7_u8; len]; count];
         let line = slices(&statements);
-        let new = NewEntries { chat: "g.AAAAAAAAAAAAAAAAAAAAAA", newest: NO_ENTRY, brings: None, line: &line, cut: NONE, other: Some([9; 32]), at: READY };
+        // A direct chat's: from change `groups` an entry in a group gives no `other` (rule 385).
+        let chat = direct_chat(&ana.id(), &[1; HASH_LEN]).unwrap();
+        let new = NewEntries { chat: &chat, newest: NO_ENTRY, brings: None, line: &line, cut: NONE, other: Some([9; 32]), at: READY };
         let entries = ana.talk.make_entries(&ana.newest(), &new, random).unwrap();
         assert!(entries.len() <= 184, "{len}: {} entries", entries.len());
         let mut newest = NO_ENTRY;
@@ -274,7 +276,9 @@ fn a_run_of_192_entries_counts_and_one_of_193_does_not() {
     let random = &mut Counter(9700);
     let account = talker(random);
     let made = talk::make(account.phone.device.root(), &account.chain(), 1, READY, random).unwrap();
-    let chat = "g.AAAAAAAAAAAAAAAAAAAAAA";
+    // A direct chat's: from change `groups` a group's log is `verify_group_log`'s alone.
+    let named = direct_chat(account.chain().account(), &[1; HASH_LEN]).unwrap();
+    let chat = named.as_str();
     let mut entry = |newest: LogPlace, line: &[Vec<u8>], ends: bool| {
         let line = Value::Array(line.iter().map(|statement| Value::bytes(statement)).collect());
         let said = Map::new()

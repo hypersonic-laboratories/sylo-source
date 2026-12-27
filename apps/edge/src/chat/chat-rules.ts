@@ -4,6 +4,7 @@
 import type { ChatCard, ChatLine, ChatLog, ChatPerson, ObjectType, SyloCrypto, TapeMap } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { ChatRefusal, ChatRefused, ChatSend, ChatState, ChatTaken } from "@sylo/protocol/chat";
+import type { GroupView, OutLeft } from "./group-rules.ts";
 import type { AccountLine } from "./own-object.ts";
 
 /** Rule 33's numbers. */
@@ -25,10 +26,22 @@ const NOT_VOUCHED = "not_vouched";
 const ID_BYTES = 32;
 
 /** The hash or id of nothing: 32 zero bytes. */
-const nothing = (): Uint8Array => new Uint8Array(32);
+export const nothing = (): Uint8Array => new Uint8Array(32);
 
 /** The part of the core a chat's object uses. None of it takes a secret. */
-export type ChatCore = Pick<SyloCrypto, "chatRun" | "checkChatKeySet" | "decodeObject" | "directChat" | "verifyChatEntries" | "verifyChatRemoval">;
+export type ChatCore = Pick<
+  SyloCrypto,
+  | "chatRun"
+  | "checkChatKeySet"
+  | "decodeCbor"
+  | "decodeObject"
+  | "directChat"
+  | "encodeCbor"
+  | "verifyChatEntries"
+  | "verifyChatRemoval"
+  | "verifyGroupLog"
+  | "verifyPerson"
+>;
 
 /** One of the two people, as the object keeps them. */
 export interface Member {
@@ -72,12 +85,17 @@ export interface CheckedLog {
   readonly people: Readonly<Record<string, LoggedPerson>>;
 }
 
-/** The newest key set: whose it is, the cards it was sealed to, and whether the other person said it didn't open. */
+/**
+ * The newest key set: whose it is, the cards it was sealed to, and whether the other person said it didn't open. A group's also has the entry it names and whom it
+ * leaves out (rule 45).
+ */
 export interface NewestSet {
   readonly epoch: number;
   readonly maker: string;
   readonly to: readonly (CardNumber & { readonly account: string })[];
   readonly unopened: boolean;
+  readonly log?: number;
+  readonly out?: readonly OutLeft[];
 }
 
 /** What the decisions read of a chat. */
@@ -103,6 +121,8 @@ export interface ChatView {
   senderOf(id: string): string | undefined;
   /** The runs of entries about `account` of one of its identity keys, and their bytes, taken on a UTC day. Each count of lock-outs has one identity key. */
   entriesOn(account: string, rotations: number, day: number): { readonly runs: number; readonly bytes: number };
+  /** A group's, from 1.1: what rule 3 keeps of its people beside. */
+  readonly group?: GroupView;
 }
 
 /** A refusal: its code, what its answer says beside it, and when to try again. */
@@ -156,13 +176,13 @@ export function otherThan(view: ChatView, account: string): Member {
   return other;
 }
 
-function decoded(core: ChatCore, type: ObjectType, data: Uint8Array): { readonly object: TapeMap; readonly id: Uint8Array } | { readonly code: string } {
+export function decoded(core: ChatCore, type: ObjectType, data: Uint8Array): { readonly object: TapeMap; readonly id: Uint8Array } | { readonly code: string } {
   const outcome = core.decodeObject(type, data);
   return outcome.ok ? { object: outcome.object, id: outcome.id } : { code: outcome.code };
 }
 
 /** A member the core's decoding already holds to its form: another type here is a fault of ours. */
-function bytesIn(map: TapeMap, name: string): Uint8Array {
+export function bytesIn(map: TapeMap, name: string): Uint8Array {
   const value = map[name];
   if (!(value instanceof Uint8Array)) {
     throw new TypeError(`${name} isn't bytes`);
@@ -170,7 +190,7 @@ function bytesIn(map: TapeMap, name: string): Uint8Array {
   return value;
 }
 
-function numberIn(map: TapeMap, name: string): number {
+export function numberIn(map: TapeMap, name: string): number {
   const value = map[name];
   if (typeof value !== "number") {
     throw new TypeError(`${name} isn't a number`);
@@ -178,7 +198,7 @@ function numberIn(map: TapeMap, name: string): number {
   return value;
 }
 
-function mapIn(map: TapeMap, name: string): TapeMap {
+export function mapIn(map: TapeMap, name: string): TapeMap {
   const value = map[name];
   if (typeof value !== "object" || value === null || value instanceof Uint8Array || Array.isArray(value)) {
     throw new TypeError(`${name} isn't a map`);
@@ -186,10 +206,10 @@ function mapIn(map: TapeMap, name: string): TapeMap {
   return value as TapeMap;
 }
 
-const sameNumber = (a: CardNumber | undefined, b: CardNumber): boolean => a !== undefined && a.rotations === b.rotations && a.n === b.n;
+export const sameNumber = (a: CardNumber | undefined, b: CardNumber): boolean => a !== undefined && a.rotations === b.rotations && a.n === b.n;
 
 /** Rule 16: whether the newest entry about a person states fewer lock-outs than their own object did, or there is none yet (rule 14). */
-function needsCard(log: CheckedLog | undefined, member: Member): boolean {
+export function needsCard(log: CheckedLog | undefined, member: Member): boolean {
   const card = log?.people[member.account]?.card;
   return card === undefined || card.rotations < member.line.rotations;
 }
@@ -240,14 +260,14 @@ export interface LogDraft {
   readonly runs: readonly AddedRun[];
 }
 
-interface ReadEntry {
+export interface ReadEntry {
   readonly entry: Uint8Array;
   readonly object: TapeMap;
   readonly id: Uint8Array;
 }
 
 /** The log once a run is in, and where that leaves the line of the account it is about. */
-interface CheckedRun {
+export interface CheckedRun {
   readonly log: CheckedLog;
   readonly line: AccountLine;
 }
@@ -270,18 +290,29 @@ function checkRun(
   if (!checked.ok) {
     return checked.code;
   }
-  const account = encodeBase64url(of);
   const { log } = checked;
+  const read = lineIn(core, log, of);
+  if (read === undefined) {
+    return NOT_VOUCHED;
+  }
+  return {
+    log: { log: { ...log, accounts: log.accounts.map(newestCardAlone) }, people: { ...held?.people, [encodeBase64url(of)]: { card: read.card } } },
+    line: read.line,
+  };
+}
+
+/**
+ * Where a log the core checked leaves an account's line, and the number of its newest card, or nothing for a line nobody vouched for: what rule 13's step 3 holds
+ * against what its own object told.
+ */
+export function lineIn(core: ChatCore, log: ChatLog, of: Uint8Array): { readonly line: AccountLine; readonly card: CardNumber } | undefined {
   const line = log.accounts.find((each) => sameBytes(each.account, of))?.lines.at(-1);
   const newest = vouchedCards(line)?.at(-1);
   if (line === undefined || newest === undefined) {
-    return NOT_VOUCHED;
+    return undefined;
   }
   const card = cardNumber(core, newest.card);
-  return {
-    log: { log: { ...log, accounts: log.accounts.map(newestCardAlone) }, people: { ...held?.people, [account]: { card } } },
-    line: { first: line.ids.slice(0, ID_BYTES), rotations: card.rotations, tip: newest.statement },
-  };
+  return { line: { first: line.ids.slice(0, ID_BYTES), rotations: card.rotations, tip: newest.statement }, card };
 }
 
 /** The cards of a line in a checked log, oldest first, or nothing for a line nobody vouched for: the one place that reads them. */
@@ -290,7 +321,7 @@ function vouchedCards(line: ChatLine | undefined): readonly ChatCard[] | undefin
 }
 
 /** A person of a checked log with their lines whole and no card but their newest, which is the last of the line they have now. */
-function newestCardAlone(person: ChatPerson): ChatPerson {
+export function newestCardAlone(person: ChatPerson): ChatPerson {
   const now = person.lines.length - 1;
   const lines = person.lines.map((line, at) => {
     const cards = vouchedCards(line);
@@ -300,7 +331,7 @@ function newestCardAlone(person: ChatPerson): ChatPerson {
 }
 
 /** What the core took decodes: anything else is a fault of ours. */
-function mustDecode(core: ChatCore, type: ObjectType, data: Uint8Array): { readonly object: TapeMap; readonly id: Uint8Array } {
+export function mustDecode(core: ChatCore, type: ObjectType, data: Uint8Array): { readonly object: TapeMap; readonly id: Uint8Array } {
   const read = decoded(core, type, data);
   if ("code" in read) {
     throw new Error(`the core took a ${type} that doesn't decode`);
@@ -309,13 +340,13 @@ function mustDecode(core: ChatCore, type: ObjectType, data: Uint8Array): { reado
 }
 
 /** The number of a card the core took. */
-function cardNumber(core: ChatCore, card: Uint8Array): CardNumber {
+export function cardNumber(core: ChatCore, card: Uint8Array): CardNumber {
   const { object } = mustDecode(core, "talk-card", card);
   return { rotations: numberIn(object, "rotations"), n: numberIn(object, "n") };
 }
 
 /** Rule 13, step 3: whether an entry's line is the one its account's own object told, and ends at the statement told. Nobody vouches for what goes past it. */
-function sameLine(entry: AccountLine, told: AccountLine): boolean {
+export function sameLine(entry: AccountLine, told: AccountLine): boolean {
   return (
     told.tip !== undefined &&
     entry.rotations === told.rotations &&
@@ -326,12 +357,12 @@ function sameLine(entry: AccountLine, told: AccountLine): boolean {
 }
 
 /** The core's codes for a line that isn't the one told, which it gives last, once the entries passed by themselves: step 3's, not step 2's. */
-const LINE_CODES = ["contact_mismatch", "stale_line", NOT_VOUCHED] as const;
+export const LINE_CODES: readonly string[] = Object.freeze(["contact_mismatch", "stale_line", NOT_VOUCHED]);
 
-const placeOf = (log: CheckedLog | undefined): { readonly n: number; readonly id: Uint8Array } => log?.log ?? { n: 0, id: nothing() };
+export const placeOf = (log: CheckedLog | undefined): { readonly n: number; readonly id: Uint8Array } => log?.log ?? { n: 0, id: nothing() };
 
 /** Rule 13's answer when an entry isn't the log's next: where the stored log is. */
-function logMoved(view: ChatView): Refused {
+export function logMoved(view: ChatView): Refused {
   const { n, id } = placeOf(view.log);
   return new Refused("log_moved", { n, id: encodeBase64url(id) });
 }
@@ -349,7 +380,7 @@ export interface Asking {
 }
 
 /** Rule 13's step 3, with the codes of step 2 that are its own. When the line isn't the one told, `refusal` says what follows. */
-function checkLine(run: CheckedRun | string, member: Member, refusal: () => Error): CheckedRun {
+export function checkLine(run: CheckedRun | string, member: Pick<Member, "line">, refusal: () => Error): CheckedRun {
   if (typeof run === "string" && !LINE_CODES.some((code) => code === run)) {
     throw new Refused("bad_entry", { detail: run });
   }
@@ -363,7 +394,7 @@ function checkLine(run: CheckedRun | string, member: Member, refusal: () => Erro
  * What comes of an entry about `account` whose line isn't the one its own object told: that is asked once more first. The other person's entry asks nothing of an
  * own object that answered a moment ago, or failed to: a made-up line costs them nothing, least of all while theirs is in trouble.
  */
-function wrongLine(account: string, brought: boolean, { asked, fresh, failed }: Asking): Error {
+export function wrongLine(account: string, brought: boolean, { asked, fresh, failed }: Asking): Error {
   if (asked.has(account) || (brought && fresh.has(account))) {
     return new Refused("bad_entry", { detail: "wrong_line" });
   }
@@ -371,7 +402,7 @@ function wrongLine(account: string, brought: boolean, { asked, fresh, failed }: 
 }
 
 /** Rule 13's step 4: the cut of an entry that carries `card`. An entry leaves no message out: every reader hides what a later cut doesn't hold. */
-function checkCut(view: ChatView, member: Member, card: CardNumber, cut: TapeMap, brought: boolean): void {
+export function checkCut(view: ChatView, member: Pick<Member, "account">, card: CardNumber, cut: TapeMap, brought: boolean): void {
   const seq = numberIn(cut, "seq");
   if (!sameBytes(seq === 0 ? nothing() : view.runAt(seq), bytesIn(cut, "run"))) {
     throw new Refused("bad_entry", { detail: "wrong_cut" });
@@ -445,19 +476,19 @@ function admitRuns(core: ChatCore, view: ChatView, entries: readonly Uint8Array[
   return runsOf(core, entries).reduce((draft: LogDraft, run) => admitRun(core, view, draft, run, asking), { log: view.log, runs: [] });
 }
 
-const isNewest = (log: CheckedLog | undefined, account: string, card: CardNumber): boolean => sameNumber(log?.people[account]?.card, card);
+export const isNewest = (log: CheckedLog | undefined, account: string, card: CardNumber): boolean => sameNumber(log?.people[account]?.card, card);
 
 /** A card the log has of `account` once the entries of `draft` are in it, the newest or an older one. */
-function cardIn(view: ChatView, draft: LogDraft, account: string, card: CardNumber): Uint8Array | undefined {
+export function cardIn(view: ChatView, draft: LogDraft, account: string, card: CardNumber): Uint8Array | undefined {
   return draft.runs.find((run) => run.account === account && sameNumber(run.card, card))?.card.bytes ?? view.cardIn(account, card);
 }
 
-function entryId(view: ChatView, draft: LogDraft, n: number): Uint8Array | undefined {
+export function entryId(view: ChatView, draft: LogDraft, n: number): Uint8Array | undefined {
   return draft.runs.flatMap(({ entries }) => entries).find((entry) => entry.n === n)?.id ?? view.entryId(n);
 }
 
 /** Rule 11: whether the next message must bring a key set, with the log as the entries beside it leave it. */
-function setDue(view: ChatView, log: CheckedLog | undefined): boolean {
+export function setDue(view: ChatView, log: CheckedLog | undefined): boolean {
   const { set } = view;
   return set === undefined || set.unopened || set.to.some((card) => !isNewest(log, card.account, card));
 }
@@ -495,7 +526,7 @@ export function admitSet(core: ChatCore, view: ChatView, draft: LogDraft, set: U
 }
 
 /** Rule 33's counts of a person once a message of `size` bytes, its key set's among them, is taken; or the bound it is past. */
-function counted(view: ChatView, sender: Member, size: number, now: number): Pick<Member, "bytes" | "day" | "dayMessages" | "dayBytes" | "paceAt"> {
+export function counted(view: ChatView, sender: Member, size: number, now: number): Pick<Member, "bytes" | "day" | "dayMessages" | "dayBytes" | "paceAt"> {
   const burst = BURST_MESSAGES * MESSAGE_GAP_MS;
   // Further ahead than a whole burst is a clock that went back: it holds nobody.
   const paceAt = sender.paceAt > now + burst ? now : Math.max(sender.paceAt, now);
@@ -515,7 +546,7 @@ function counted(view: ChatView, sender: Member, size: number, now: number): Pic
 }
 
 /** Rule 9, step 1's last part: the envelope's form and its context, against the plain members and the pass's account. */
-export function checkEnvelope(core: ChatCore, chat: string, send: ChatSend, sender: string): void {
+export function checkEnvelope(core: ChatCore, chat: string, send: Pick<ChatSend, "envelope" | "epoch" | "id">, sender: string): void {
   const read = decoded(core, "envelope", send.envelope);
   if ("code" in read) {
     throw new Refused("invalid_request");

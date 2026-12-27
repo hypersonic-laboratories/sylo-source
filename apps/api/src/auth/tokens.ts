@@ -3,6 +3,7 @@
 import { createPublicKey, type KeyObject, randomBytes, sign, verify } from "node:crypto";
 import {
   type Audience,
+  CLOSE_TOKEN_LIFETIME_MS,
   checkSessionClaims,
   encodeSessionClaims,
   joinSessionToken,
@@ -66,6 +67,22 @@ export class SessionTokens {
     return this.#sign(subject, "purge", now, now + PURGE_TOKEN_LIFETIME_MS);
   }
 
+  /**
+   * A close token for the edge's `edge_close` (rule 242): the group a reviewer closed, for a minute, with a session id of its own, naming no user and
+   * no account. Only the edge takes it, and only there.
+   */
+  closeToken(chat: string, now: number): string {
+    const claims: SessionClaims = {
+      sid: encodeBase64url(randomBytes(16)),
+      chat,
+      aud: "close",
+      env: this.#env,
+      iat: now,
+      exp: now + CLOSE_TOKEN_LIFETIME_MS,
+    };
+    return this.#signed(claims);
+  }
+
   #sign(subject: TokenSubject, aud: Audience, now: number, expires: number): string {
     const account = subject.account === null ? {} : { acct: encodeBase64url(subject.account), slot: "main" as const };
     const grant = subject.grant === undefined || subject.grant === null ? {} : { grant: encodeBase64url(subject.grant) };
@@ -83,6 +100,10 @@ export class SessionTokens {
       iat: now,
       exp: expires,
     };
+    return this.#signed(claims);
+  }
+
+  #signed(claims: SessionClaims): string {
     const payload = encodeSessionClaims(claims);
     const signature = sign(null, sessionTokenInput(this.#config.kid, payload), this.#config.signingKey);
     return joinSessionToken(this.#config.kid, payload, signature);
@@ -92,13 +113,16 @@ export class SessionTokens {
    * The claims of a backend token this environment's backend signed that is valid at `now`, or undefined: an edge token is no credential
    * here. A companion session's is taken, for its one route to refuse the rest (rule 134). Its session's state is the caller's to check.
    */
-  check(token: string, now: number): SessionClaims | undefined {
+  check(token: string, now: number): (SessionClaims & { readonly sub: string }) | undefined {
     const parsed = parseSessionToken(token);
     const key = parsed.ok ? this.#publicKeys.get(parsed.kid) : undefined;
     if (!parsed.ok || key === undefined || !verify(null, parsed.input, key, parsed.signature)) {
       return undefined;
     }
-    return checkSessionClaims(parsed.claims, { env: this.#env, aud: "backend", companions: true, vault: true }, now).ok ? parsed.claims : undefined;
+    // A backend token names its user: only a close token names none, and its audience is refused here first.
+    const { claims } = parsed;
+    const checked = checkSessionClaims(claims, { env: this.#env, aud: "backend", companions: true, vault: true }, now);
+    return checked.ok && claims.sub !== undefined ? { ...claims, sub: claims.sub } : undefined;
   }
 }
 

@@ -1071,7 +1071,7 @@ fn between_people(operation: &str, args: Args<'_>, state: &mut State, random: &m
             Ok(results([]))
         }
         // the calls that put a chat's secret behind a talk handle, and the others (crypto objects rules 374 and 378 to 382)
-        ("talk", action @ ("open_key_set" | "make_key_set")) => chat::device::key_set(action, args, state, random),
+        ("talk", action @ ("open_key_set" | "make_key_set" | "make_group" | "open_invite")) => chat::device::key_set(action, args, state, random),
         ("talk", action) => chat::device::dispatch(action, args, state, random),
         // an alert opened with what a talk handle sealed for the phone's notification code (crypto objects rule 382)
         ("alert", _) => chat::device::alert(operation, args, state, random),
@@ -1268,7 +1268,7 @@ mod tests {
         let (_, after) = run(&mut state, &mut random, "version", vec![]);
         assert_eq!(member(&after, "core"), member(&before, "core"), "the same before and after: it is the build's, not the instance's");
         // A deliberate pin: the change that raises CORE_VERSION (a core that learns what an older one refuses) changes this line with it.
-        assert_eq!(CORE_VERSION, 5);
+        assert_eq!(CORE_VERSION, 6);
     }
 
     #[test]

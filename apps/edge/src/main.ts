@@ -9,6 +9,7 @@ import { Chat } from "./chat/chat-object.ts";
 import { ownChatRoute } from "./chat/own-routes.ts";
 import { isOwnChatRoute } from "./chat/own-wire.ts";
 import { chatRoute, isChatRoute } from "./chat/routes.ts";
+import { closeRoute, isCloseRoute } from "./close.ts";
 import {
   CHROME_HOST_SUBPROTOCOL,
   COUNTRY_HEADER,
@@ -950,6 +951,14 @@ function slackWebhook(request: Request, env: EdgeEnv, ctx?: ExecutionContext): P
   );
 }
 
+/** The routes only the backend calls, each with a token of its own: `edge_purge` (backend API spec, rule 122) and `edge_close` (rule 242). */
+function backendRoute(request: Request, env: EdgeEnv, pathname: string): Promise<Response> | undefined {
+  if (isPurgeRoute(pathname)) {
+    return purgeRoute(request, env, readDeployment(env.SYLO_ENV), (name) => wipeSylo(env, name));
+  }
+  return isCloseRoute(pathname) ? closeRoute(request, env, readDeployment(env.SYLO_ENV)) : undefined;
+}
+
 function route(request: Request, env: EdgeEnv, ctx?: ExecutionContext): Response | Promise<Response> {
   const { pathname } = new URL(request.url);
   const open = openRoute(request, env, pathname);
@@ -978,8 +987,9 @@ function route(request: Request, env: EdgeEnv, ctx?: ExecutionContext): Response
   if (pathname === CLIENT_DOCUMENT_PATH) {
     return clientDocument(request, env);
   }
-  if (isPurgeRoute(pathname)) {
-    return purgeRoute(request, env, readDeployment(env.SYLO_ENV), (name) => wipeSylo(env, name));
+  const fromBackend = backendRoute(request, env, pathname);
+  if (fromBackend !== undefined) {
+    return fromBackend;
   }
   if (isMapRoute(pathname)) {
     return mapRoute(request, env);

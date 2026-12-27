@@ -20,6 +20,7 @@ import { ed25519PrivateKey, isLenient, loadConfig } from "../config.ts";
 import type { Core } from "../core.ts";
 import { migrate, readMigrations } from "../db/migrate.ts";
 import { clientConfig } from "../db/pool.ts";
+import type { EdgeClose } from "../edge-close.ts";
 import { EDITION_NAMES, type Edition, type EditionName } from "../edition.ts";
 import { openEdition } from "../edition-open.ts";
 import type { LogEvent, LogFields } from "../log.ts";
@@ -117,6 +118,8 @@ export interface TestBackend {
   notices(): Promise<number>;
   /** One pass of the reminders (rule 213), as the hourly sweep runs it, at the test's clock. */
   nudges(): Promise<number>;
+  /** One pass of the asking to close groups (rule 242), as the minute's sweep runs it, at the test's clock. */
+  closes(): Promise<number>;
   /**
    * The backend's process started again on the same database, keys and clock, with nothing of its memory kept: its edition's counts among it. A
    * standalone one keeps its unlisted challenges' key, as its volume does, takes `allowedEmails` as its new list where given, and ends the sessions
@@ -160,6 +163,8 @@ export interface BackendOptions {
   readonly deletionWaitMs?: number;
   /** How the edge is asked to wipe a purged account's objects; none unless given, which leaves the wipes waiting. */
   readonly wipe?: EdgeWipe;
+  /** How the edge is asked to close a group (rule 242); none unless given, which leaves the closes waiting. */
+  readonly close?: EdgeClose;
   /** The pairing routes' limits: the spec's unless given, for a test that sends many. */
   readonly pairingLimits?: PairingLimits;
   /** Whether the backend holds the review page's key (rule 180): it does unless this is false, which leaves the deployment no review page. */
@@ -412,6 +417,7 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
     purge: () => backend.purge(),
     notices: () => backend.notices(),
     nudges: () => backend.nudges(),
+    closes: () => backend.closes(),
     async restart(restarted = {}) {
       await stop();
       const listed = restarted.allowedEmails === undefined ? options : { ...options, allowedEmails: restarted.allowedEmails };
@@ -496,8 +502,8 @@ function editionFetchOf(options: BackendOptions): { readonly editionFetch?: type
 }
 
 /** The edge's wipe a test gives the purge, if any. */
-function deletionDeps(options: BackendOptions): { readonly wipe?: EdgeWipe } {
-  return options.wipe === undefined ? {} : { wipe: options.wipe };
+function deletionDeps(options: BackendOptions): { readonly wipe?: EdgeWipe; readonly close?: EdgeClose } {
+  return { ...(options.wipe === undefined ? {} : { wipe: options.wipe }), ...(options.close === undefined ? {} : { close: options.close }) };
 }
 
 function send(port: number, request: RawRequest): Promise<RawAnswer> {

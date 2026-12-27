@@ -184,6 +184,11 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
         ["talk.make_entries", { entries: [envelope, other] }],
         ["talk.make_alert", { alert: envelope }],
         ["talk.seal_alert_keys", { sealed: envelope }],
+        ["talk.make_group", { entries: [envelope], set: envelope, salt: id, meSalt: id }],
+        ["talk.make_member_entry", { entry: envelope, salt: null }],
+        ["talk.open_invite", { name: "Book club", salt: id, n: 2 }],
+        ["talk.open_group_name", { name: "Book club", salt: id, n: 2, people: [{ account: hash, name: "Ben", salt: id, n: 5 }] }],
+        ["talk.open_member_name", { name: "Ben", salt: id }],
         ["chat.card_good", {}],
         ["drop", {}],
       ]);
@@ -213,23 +218,60 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
       const person = { account: hash, identity: prev, rotations: 0, n: 4, name: "Ana Ruiz" };
       const contact = { ...person, label: "friends" };
       expect(talk.sealAlertKeys({ ...newest, alertPk: other, people: [contact] })).toEqual({ ok: true, sealed: envelope });
+      // A group's calls (crypto objects rules 384 to 388).
+      const group = `g.${"A".repeat(22)}`;
+      const made = { ok: true, entries: [envelope], set: envelope, salt: id, meSalt: id };
+      expect(talk.makeGroup({ ...newest, chat: group, line: [envelope], name: "Book club", me: "Ana", at: T0 })).toEqual(made);
+      const inviting = { ...newest, chat: group, log, kind: "invite" as const, of: hash, epoch: 1, first: prev, card: other, at: T0 };
+      expect(talk.makeMemberEntry({ ...inviting, group: { name: "Book club", salt: id, n: 2 } })).toEqual({ ok: true, entry: envelope, salt: null });
+      const nameHash = { n: 2, hash: prev };
+      expect(talk.openInvite({ chat: group, invite: 3, box: envelope, named: nameHash })).toEqual({ ok: true, name: "Book club", salt: id, n: 2 });
+      const people = [{ account: hash, name: { n: 5, hash: prev } }];
+      const names = { name: "Book club", salt: id, n: 2, people: [{ account: hash, name: "Ben", salt: id, n: 5 }] };
+      expect(talk.openGroupName({ chat: group, epoch: 2, set: envelope, card: other, named: nameHash, people })).toEqual({ ok: true, ...names });
+      const own = { chat: group, account: hash, n: 5, sealed: envelope, me: prev, epoch: 1, invite: 3 };
+      expect(talk.openMemberName(own)).toEqual({ ok: true, name: "Ben", salt: id });
 
       const chainHandle = expect.any(Number);
       const signs = { handle: 900, chain: chainHandle, newest: card };
       const sealed = { ...signs, chat, epoch: 2, count: 3, prev, words: "See you at 7?", seen, log, at: T0 };
       const put = { ...signs, chat, log, line: [envelope], cut: seen, at: T0 };
       expect(asked).toEqual([
-        ["talk.open_key_set", { handle: 900, chat, epoch: 1, set: envelope, card: other }],
-        ["talk.make_key_set", { ...signs, chat, epoch: 2, others: [other], log, at: T0 }],
-        ["talk.seal_message", { ...sealed, id: null, reply: null }],
-        ["talk.seal_message", { ...sealed, id, reply: id }],
+        ["talk.open_key_set", { handle: 900, chat, epoch: 1, set: envelope, card: other, checks: [] }],
+        ["talk.make_key_set", { ...signs, chat, epoch: 2, others: [other], log, at: T0, group: null }],
+        ["talk.seal_message", { ...sealed, id: null, reply: null, mentions: [] }],
+        ["talk.seal_message", { ...sealed, id, reply: id, mentions: [] }],
         ["talk.open_message", { handle: 900, ...reading }],
         ["talk.make_removal", { ...signs, chat, id, at: T0 }],
         ["talk.make_entries", { ...put, brings: null, other: hash }],
         ["talk.make_entries", { ...put, brings: other, other: null }],
         ["talk.make_alert", { ...signs, chat, id, words: "K", to: other, at: T0 }],
         // what the item has of a person, and nothing else the caller keeps of them
-        ["talk.seal_alert_keys", { ...signs, alertPk: other, people: [person] }],
+        ["talk.seal_alert_keys", { ...signs, alertPk: other, people: [person], groups: [] }],
+        ["talk.make_group", { ...signs, chat: group, line: [envelope], name: "Book club", me: "Ana", at: T0 }],
+        [
+          "talk.make_member_entry",
+          {
+            ...signs,
+            chat: group,
+            log,
+            kind: "invite",
+            of: hash,
+            epoch: 1,
+            first: prev,
+            card: other,
+            group: { name: "Book club", salt: id, n: 2 },
+            me: null,
+            invite: null,
+            at: T0,
+          },
+        ],
+        ["talk.open_invite", { handle: 900, chat: group, invite: 3, box: envelope, named: { n: 2, named: prev } }],
+        [
+          "talk.open_group_name",
+          { handle: 900, chat: group, epoch: 2, set: envelope, card: other, named: { n: 2, named: prev }, people: [{ account: hash, n: 5, me: prev }] },
+        ],
+        ["talk.open_member_name", { handle: 900, ...own }],
       ]);
 
       // What a call must be told is never left to a default: a message signed again under a new id would be there twice.

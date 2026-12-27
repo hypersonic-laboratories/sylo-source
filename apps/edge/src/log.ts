@@ -141,6 +141,8 @@ export type LogEvent =
   | "package.refused"
   | "purge.refused"
   | "purge.wiped"
+  | "close.refused"
+  | "close.closed"
   | "place.answered"
   | "server_proof.answered"
   | "server_proof.refused"

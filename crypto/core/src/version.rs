@@ -19,4 +19,8 @@
 /// 5: its change `talk` (rules 371 to 383): the talk keys and card, a chat's key sets, messages, removals and card entries, the alert, and the
 /// next talk keys a rotation makes. An app opens a chat, and adds the first `talk-box` epoch, only on a core that reports this number or above.
 /// It asks nothing of the account's other devices: an older core keeps an epoch entry of that name and uses it for nothing (rule 64).
-pub const CORE_VERSION: u32 = 5;
+///
+/// 6: its change `groups` (rules 384 to 388): the member entry and the check of a group's log, a group's key set with `out`, `missed` and its
+/// names, the names sealed in an invite and an entry, mentions, and a group's alerts. An app lists groups (`kinds=group`, the chats spec's rule
+/// 53) only on a core that reports this number or above: an older one checks no group's log.
+pub const CORE_VERSION: u32 = 6;

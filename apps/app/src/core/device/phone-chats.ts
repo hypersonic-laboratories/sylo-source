@@ -1,6 +1,6 @@
 // A phone's part in its person's chats (core/chats), as an open device gives it: what it keeps of them sealed, its account's own line borne out by its
 // chain, the account's talk secrets opened in the crypto core, and the proofs its account's own object asks. No key and no secret leaves the core.
-import type { AlertPerson, ChatLogPlace, ChatMessage, ChatRunPlace, KnownLine, SyloCrypto } from "@sylo/crypto";
+import type { AlertGroup, AlertPerson, ChatLogPlace, ChatMessage, ChatRunPlace, GroupHash, GroupName, GroupNames, KnownLine, SyloCrypto } from "@sylo/crypto";
 import type { AlertCandidate } from "../notifications/alert-keys.ts";
 import type { PinnedLine } from "../people/pin-history.ts";
 import type { TalkNumber, TalkPublic } from "../people/talk-keys.ts";
@@ -12,7 +12,8 @@ type Answer<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly co
 export type ChatChecks = Pick<
   SyloCrypto,
   "chatCardGood" | "chatRun" | "checkChatKeySet" | "decodeObject" | "directChat" | "verifyChatEntries" | "verifyChatRemoval"
->;
+> &
+  Partial<Pick<SyloCrypto, "decodeCbor" | "verifyGroupLog" | "verifyPerson">>;
 
 /** The account's newest talk card, which shows the core that the keys it signs and seals with are still the account's (crypto objects spec, rule 374). */
 interface Newest {
@@ -66,7 +67,91 @@ export interface TalkSeals {
    * The alert secret of these keys with `people`, sealed to `alertPk`, the key the phone keeps for the code that draws alerts (rules 374 and 382): the one
    * form the secret leaves the core in (core/notifications/alert-keys.ts). `invalid_object` for someone there twice or a name no card has, `too_large` past 1,000.
    */
-  sealAlertKeys(input: Newest & { readonly alertPk: Uint8Array; readonly people: readonly AlertPerson[] }): Answer<{ readonly sealed: Uint8Array }>;
+  sealAlertKeys(
+    input: Newest & { readonly alertPk: Uint8Array; readonly people: readonly AlertPerson[]; readonly groups?: readonly AlertGroup[] },
+  ): Answer<{ readonly sealed: Uint8Array }>;
+}
+
+/** A group's set (rule 386): whom it leaves out, the earlier epochs' secrets it hands on, and the names it carries. */
+export interface GroupSetMaking {
+  readonly out: readonly { readonly account: Uint8Array; readonly n: number; readonly id: Uint8Array }[];
+  readonly missed: readonly { readonly account: Uint8Array; readonly epoch: number }[];
+  readonly names: GroupNames;
+}
+
+/**
+ * What a talk record's secrets do in a group (the crypto objects spec, rules 384 to 388), on a core of change `groups` (version 6) alone. The join key an invite's
+ * box gives, and each epoch's secret, stay in the core.
+ */
+export interface TalkGroupSeals {
+  makeGroup(
+    input: Newest & { readonly chat: string; readonly line: readonly Uint8Array[]; readonly name: string; readonly me: string; readonly at: number },
+  ): Answer<{ readonly entries: readonly Uint8Array[]; readonly set: Uint8Array; readonly salt: Uint8Array; readonly meSalt: Uint8Array }>;
+  makeMemberEntry(
+    input: Newest & {
+      readonly chat: string;
+      readonly log: ChatLogPlace;
+      readonly kind: "invite" | "join" | "decline" | "leave" | "remove" | "admin" | "rename" | "name";
+      readonly of: Uint8Array;
+      readonly epoch?: number;
+      readonly first?: Uint8Array;
+      readonly card?: Uint8Array;
+      readonly group?: { readonly name: string; readonly salt?: Uint8Array; readonly n: number };
+      readonly me?: string;
+      readonly invite?: number;
+      readonly at: number;
+    },
+  ): Answer<{ readonly entry: Uint8Array; readonly salt: Uint8Array | null }>;
+  makeGroupKeySet(
+    input: Newest & {
+      readonly chat: string;
+      readonly epoch: number;
+      readonly others: readonly Uint8Array[];
+      readonly log: ChatLogPlace;
+      readonly at: number;
+      readonly group: GroupSetMaking;
+    },
+  ): Answer<{ readonly set: Uint8Array }>;
+  openGroupKeySet(input: {
+    readonly chat: string;
+    readonly epoch: number;
+    readonly set: Uint8Array;
+    readonly card: Uint8Array;
+    readonly checks: readonly { readonly epoch: number; readonly check: Uint8Array }[];
+  }): Answer<object>;
+  sealGroupMessage(
+    input: Newest & {
+      readonly chat: string;
+      readonly epoch: number;
+      readonly id: Uint8Array;
+      readonly count: number;
+      readonly prev: Uint8Array;
+      readonly words: string;
+      readonly reply?: Uint8Array;
+      readonly seen: ChatRunPlace;
+      readonly log: ChatLogPlace;
+      readonly at: number;
+      readonly mentions?: readonly Uint8Array[];
+    },
+  ): Answer<{ readonly id: Uint8Array; readonly envelope: Uint8Array; readonly hash: Uint8Array }>;
+  openInvite(input: { readonly chat: string; readonly invite: number; readonly box: Uint8Array; readonly named: GroupHash }): Answer<GroupName>;
+  openGroupName(input: {
+    readonly chat: string;
+    readonly epoch: number;
+    readonly set: Uint8Array;
+    readonly card: Uint8Array;
+    readonly named: GroupHash;
+    readonly people: readonly { readonly account: Uint8Array; readonly name: GroupHash }[];
+  }): Answer<GroupNames>;
+  openMemberName(input: {
+    readonly chat: string;
+    readonly account: Uint8Array;
+    readonly n: number;
+    readonly sealed: Uint8Array;
+    readonly me: Uint8Array;
+    readonly epoch: number;
+    readonly invite?: number;
+  }): Answer<{ readonly name: string; readonly salt: Uint8Array }>;
 }
 
 /** The secrets of one talk record, open in the core until `drop`. */
@@ -81,6 +166,8 @@ export interface TalkSecretsOpen extends TalkSeals {
     readonly envelope: Uint8Array;
     readonly card: Uint8Array;
   }): Answer<{ readonly message: ChatMessage; readonly signed?: Uint8Array }>;
+  /** A group's calls, where the core knows groups. */
+  readonly group?: TalkGroupSeals;
   drop(): void;
 }
 
@@ -95,6 +182,8 @@ export interface PhoneChats {
   rotations(): number;
   /** The public keys of a talk card of the account's own, where its own chain bears the card out (`verify_own_talk_card`, rule 376). */
   checkOwnCard(card: Uint8Array): TalkPublic | undefined;
+  /** Whether the core knows groups (the crypto objects spec, change `groups`): a device lists them only then (the chats spec, rule 53). */
+  readonly groups?: boolean;
   /** Whether the account's own chain says that its Sylo lives on a computer of the person's. */
   livesAtHome(): boolean;
   /** How far the account's own chain bears `statements` out, a line from its statement 0 (./borne-out.ts). */

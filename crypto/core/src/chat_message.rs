@@ -41,7 +41,7 @@ pub(crate) fn check_card_number(value: Option<&Value>) -> Result<()> {
 
 /// Rule 379's members of a message's body.
 pub(crate) fn check_message(body: &Map) -> Result<()> {
-    members(body, &["v", "type", "chat", "epoch", "from", "card", "id", "count", "prev", "words", "seen", "log", "at"], &["reply", "ext"])?;
+    members(body, &["v", "type", "chat", "epoch", "from", "card", "id", "count", "prev", "words", "seen", "log", "at"], &["reply", "mentions", "ext"])?;
     invalid(is_name(body.get("chat")) && is_int(body.get("epoch"), 1, MAX_U32) && is_bytes(body.get("from"), HASH_LEN) && is_time(body.get("at")))?;
     check_card_number(body.get("card"))?;
     invalid(is_bytes(body.get("id"), ID_LEN) && (!body.contains("reply") || is_bytes(body.get("reply"), ID_LEN)))?;
@@ -50,6 +50,7 @@ pub(crate) fn check_message(body: &Map) -> Result<()> {
     invalid(is_text(body.get("words"), 1, WORDS_LIMIT) && body.get("words").and_then(Value::as_text).is_some_and(is_item_text))?;
     check_run_place(body.get("seen"))?;
     check_log_place(body.get("log"))?;
+    crate::group::check_mentions(body)?;
     check_ext(body)
 }
 
@@ -144,6 +145,8 @@ pub struct NewMessage<'a> {
     pub log: LogPlace,
     /// The device's clock.
     pub at: u64,
+    /// In a group, the accounts it mentions, in increasing order (rule 388); empty for none.
+    pub mentions: &'a [[u8; HASH_LEN]],
 }
 
 impl NewMessage<'_> {
@@ -158,7 +161,11 @@ impl NewMessage<'_> {
             .with("seen", self.seen.to_value()?)?
             .with("log", self.log.to_value()?)?
             .with("at", time_value(self.at)?)?;
-        self.reply.iter().try_fold(map, |map, reply| map.with("reply", Value::bytes(reply)))
+        let map = self.reply.iter().try_fold(map, |map, reply| map.with("reply", Value::bytes(reply)))?;
+        if self.mentions.is_empty() {
+            return Ok(map);
+        }
+        map.with("mentions", Value::Array(self.mentions.iter().map(|account| Value::bytes(account)).collect()))
     }
 }
 

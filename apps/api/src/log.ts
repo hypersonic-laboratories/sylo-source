@@ -66,6 +66,7 @@ export type LogEvent =
   | "request"
   | "request.failed"
   | "review.action"
+  | "review.close"
   | "server.listening"
   | "server.stopped"
   | "sweep.ended"

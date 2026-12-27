@@ -31,6 +31,7 @@ pub mod error;
 pub mod es256;
 pub mod fill;
 pub mod form;
+pub mod group;
 pub mod hash;
 pub mod held;
 pub mod home;
@@ -122,6 +123,8 @@ mod envelope_tests;
 mod file_list_tests;
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod group_tests;
 #[cfg(test)]
 mod held_tests;
 #[cfg(test)]

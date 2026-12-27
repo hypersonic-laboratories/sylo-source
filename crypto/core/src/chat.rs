@@ -15,6 +15,7 @@ use crate::check::{
 use crate::ed25519;
 use crate::envelope::{self, Authentication};
 use crate::error::{Code, Result};
+use crate::group::Names;
 use crate::hash::{self, HASH_LEN, Tag};
 use crate::kem::KEM_X25519;
 use crate::make::sign_object_of;
@@ -24,8 +25,12 @@ use crate::secret::Secret;
 use crate::sign::SigningKey;
 use crate::talk::{Card, Holder, Keys, Unchecked, is_number};
 
-/// The longest a key set may be (rule 49).
+/// The longest a direct chat's key set may be (rule 49).
 pub const SET_LIMIT: usize = 16_384;
+/// The longest a group's key set may be (rule 386).
+pub const GROUP_SET_LIMIT: usize = 196_608;
+/// The most `out` and `missed` a group's set may have (rule 386).
+pub const MISSED_MOST: usize = 128;
 /// The longest a message may be, as sealed (rules 49 and 379).
 pub const MESSAGE_LIMIT: usize = 20_480;
 /// The longest a key set's box may be (rule 378).
@@ -77,6 +82,11 @@ pub(crate) fn is_name(chat: Option<&Value>) -> bool {
         (_, Some(id)) => b64u::decode_exact::<16>(id).is_some(),
         _ => false,
     }
+}
+
+/// A group's name (rule 377): `g.` and the b64u of 16 bytes.
+pub(crate) fn is_group(chat: Option<&Value>) -> bool {
+    chat.and_then(Value::as_text).and_then(|chat| chat.strip_prefix(GROUP)).is_some_and(|id| b64u::decode_exact::<16>(id).is_some())
 }
 
 /// An entry of a chat's log as another object names it (rules 378 and 379): the newest one its device had.
@@ -139,11 +149,13 @@ pub(crate) fn check_log_place(value: Option<&Value>) -> Result<()> {
 
 /// Rule 378's members of a key set's body.
 pub(crate) fn check_set(body: &Map) -> Result<()> {
-    members(body, &["v", "type", "chat", "epoch", "by", "check", "to", "log", "at"], &["ext"])?;
+    members(body, &["v", "type", "chat", "epoch", "by", "check", "to", "log", "at"], &["out", "missed", "name", "ext"])?;
     invalid(is_name(body.get("chat")) && is_int(body.get("epoch"), 1, MAX_U32) && is_bytes(body.get("check"), HASH_LEN) && is_time(body.get("at")))?;
     let by = exact(body.get("by"), &["account", "rotations", "n"])?;
     invalid(is_bytes(by.get("account"), HASH_LEN) && is_number(by))?;
     let to = body.get("to").and_then(Value::as_array).filter(|to| !to.is_empty()).ok_or(Code::InvalidObject)?;
+    // A group's set is to its members, of whom there are at most 20 (rule 386).
+    invalid(!is_group(body.get("chat")) || to.len() <= crate::group::GROUP_MOST)?;
     let mut accounts = Vec::with_capacity(to.len());
     for entry in to {
         let entry = exact(Some(entry), &["account", "rotations", "n", "box"])?;
@@ -155,7 +167,43 @@ pub(crate) fn check_set(body: &Map) -> Result<()> {
     let chat = text_of(body, "chat")?;
     invalid(!chat.starts_with(DIRECT) || matches!(accounts.as_slice(), [a, b] if is_theirs(&chat, a, b)))?;
     check_log_place(body.get("log"))?;
+    if is_group(body.get("chat")) {
+        check_group_set(body, &accounts)?;
+    } else {
+        invalid(["out", "missed", "name"].iter().all(|name| !body.contains(name)))?;
+    }
     check_ext(body)
+}
+
+/// Rule 386's members of a group's set: `out` and `missed`, optional, and `name`. Whether they name the right people and epochs is the log's to
+/// say, which the chat's object and every device hold them to (the chats spec, rule 45).
+fn check_group_set(body: &Map, to: &[[u8; HASH_LEN]]) -> Result<()> {
+    let list = |name: &str| -> Result<&[Value]> {
+        match body.get(name) {
+            None => Ok(&[]),
+            Some(value) => value.as_array().filter(|list| (1..=MISSED_MOST).contains(&list.len())).ok_or(Code::InvalidObject),
+        }
+    };
+    let mut out = Vec::new();
+    for left in list("out")? {
+        let left = exact(Some(left), &["account", "n", "id"])?;
+        invalid(is_bytes(left.get("account"), HASH_LEN) && is_int(left.get("n"), 0, MAX_U32) && is_bytes(left.get("id"), HASH_LEN))?;
+        out.push(array_of::<HASH_LEN>(left, "account")?);
+    }
+    // Someone left out has no box: in `out` and `to` both, they would be in and out at once.
+    invalid(strictly_increasing(&out) && out.iter().all(|left| !to.contains(left)))?;
+    let epoch = u32_of(body, "epoch")?;
+    let mut missed = Vec::new();
+    for one in list("missed")? {
+        let one = exact(Some(one), &["account", "epoch", "box"])?;
+        invalid(is_bytes(one.get("account"), HASH_LEN) && is_int(one.get("epoch"), 1, MAX_U32) && is_bytes_in(one.get("box"), 1, BOX_LIMIT))?;
+        let account = array_of::<HASH_LEN>(one, "account")?;
+        // An earlier epoch's secret, sealed to the card `to` has for that account.
+        invalid(u32_of(one, "epoch")? < epoch && to.contains(&account))?;
+        missed.push((account, u32_of(one, "epoch")?));
+    }
+    invalid(strictly_increasing(&missed))?;
+    invalid(body.get("name").and_then(Value::as_bytes).is_some_and(|name| !name.is_empty()))
 }
 
 /// A chat and one of its epochs.
@@ -197,6 +245,71 @@ pub struct SetOf<'a> {
     pub log: LogPlace,
     /// The maker's clock.
     pub at: u64,
+    /// What a group's set has beside (rule 386); nothing for a direct chat's.
+    pub group: Option<GroupParts<'a>>,
+}
+
+/// A member a group's set leaves out, and the line statement of theirs on which it does (rule 386).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Left {
+    /// The member.
+    pub account: [u8; HASH_LEN],
+    /// The statement's number.
+    pub n: u32,
+    /// Its id.
+    pub id: [u8; HASH_LEN],
+}
+
+/// An earlier epoch's secret a group's set hands someone who missed it (rule 386).
+#[derive(Debug, Clone, Copy)]
+pub struct Missed<'a> {
+    /// The one it is for, whose card in the set's `to` it is sealed to.
+    pub account: [u8; HASH_LEN],
+    /// The epoch.
+    pub epoch: u32,
+    /// Its secret.
+    pub secret: &'a Secret<SECRET_LEN>,
+}
+
+/// What a group's set has beside a direct chat's (rule 386).
+#[derive(Debug, Clone, Copy)]
+pub struct GroupParts<'a> {
+    /// Those it leaves out.
+    pub out: &'a [Left],
+    /// The earlier secrets it hands on.
+    pub missed: &'a [Missed<'a>],
+    /// The group's name and its members' own, sealed under the set's secret.
+    pub names: &'a Names,
+}
+
+impl GroupParts<'_> {
+    /// The members a group's set has beside `to`, with `secret` the set's own.
+    fn write(&self, map: Map, of: Epoch<'_>, cards: &[&Card], secret: &Secret<SECRET_LEN>, random: &mut dyn Random) -> Result<Map> {
+        let mut out = self.out.to_vec();
+        out.sort_by_key(|left| left.account);
+        let out = out.iter().map(|left| {
+            let map = Map::new().with("account", Value::bytes(&left.account))?.with("n", Value::Int(i64::from(left.n)))?;
+            Ok(Value::Map(map.with("id", Value::bytes(&left.id))?))
+        });
+        let out: Vec<Value> = out.collect::<Result<_>>()?;
+        let mut missed = self.missed.to_vec();
+        missed.sort_by_key(|one| (one.account, one.epoch));
+        let mut boxes = Vec::with_capacity(missed.len());
+        for one in missed {
+            let card = cards.iter().find(|card| card.account == one.account).ok_or(Code::InvalidObject)?;
+            let earlier = Epoch { chat: of.chat, epoch: one.epoch };
+            let holder = card.holder();
+            let sealed = envelope::seal(KEM_X25519.into(), &card.public.pk, &earlier.box_context(&holder)?, one.secret.expose(), None, random)?;
+            let map = Map::new().with("account", Value::bytes(&one.account))?.with("epoch", Value::Int(i64::from(one.epoch)))?;
+            boxes.push(Value::Map(map.with("box", Value::Bytes(sealed))?));
+        }
+        // Names only of those the set is sealed to (rule 387).
+        invalid(self.names.people.iter().all(|person| cards.iter().any(|card| card.account == person.account)))?;
+        let names = crate::group::seal_set_names(secret.expose(), of.chat, of.epoch, self.names, random)?;
+        let map = if out.is_empty() { map } else { map.with("out", Value::Array(out))? };
+        let map = if boxes.is_empty() { map } else { map.with("missed", Value::Array(boxes))? };
+        map.with("name", Value::Bytes(names))
+    }
 }
 
 /// A chat's key set (rule 378, operation `make_key_set`): `secret` sealed to each card, signed with the talk signing key of `keys`.
@@ -216,6 +329,10 @@ pub(crate) fn make_set(keys: &Keys, secret: &Secret<SECRET_LEN>, set: &SetOf<'_>
         let sealed = envelope::seal(KEM_X25519.into(), &card.public.pk, &set.of.box_context(&holder)?, secret.expose(), None, random)?;
         to.push(Value::Map(holder.write(Map::new())?.with("box", Value::Bytes(sealed))?));
     }
+    // A group's set has its names; a direct chat's has none of a group's members.
+    if set.group.is_some() != set.of.chat.starts_with(GROUP) {
+        return Err(Code::InvalidObject);
+    }
     let members = Map::new()
         .with("chat", Value::text(set.of.chat))?
         .with("epoch", Value::Int(i64::from(set.of.epoch)))?
@@ -224,6 +341,10 @@ pub(crate) fn make_set(keys: &Keys, secret: &Secret<SECRET_LEN>, set: &SetOf<'_>
         .with("to", Value::Array(to))?
         .with("log", set.log.to_value()?)?
         .with("at", time_value(set.at)?)?;
+    let members = match &set.group {
+        Some(group) => group.write(members, set.of, &set.cards.iter().collect::<Vec<_>>(), secret, random)?,
+        None => members,
+    };
     sign_object_of(ObjectType::ChatKeys, &members, SigningKey::Ed25519(&keys.signing()?), random)
 }
 
@@ -234,7 +355,9 @@ pub(crate) fn check_signature(decoded: &Decoded, card: &Card) -> Result<()> {
 
 /// A decoded key set of `of`, whose signature the card it names vouches for: what a reader checks before it opens its box.
 fn signed_set(of: Epoch<'_>, set: &[u8], card: &[u8]) -> Result<Decoded> {
-    let decoded = object::decode(ObjectType::ChatKeys, set)?;
+    // A group's set has a limit of its own (rule 386): the chat asked for says which.
+    let limit = if of.chat.starts_with(GROUP) { GROUP_SET_LIMIT } else { SET_LIMIT };
+    let decoded = object::decode_within(ObjectType::ChatKeys, set, limit)?;
     if !of.is_of(&decoded.map) {
         return Err(Code::WrongChat);
     }
@@ -244,6 +367,19 @@ fn signed_set(of: Epoch<'_>, set: &[u8], card: &[u8]) -> Result<Decoded> {
     }
     check_signature(&decoded, &card)?;
     Ok(decoded)
+}
+
+/// A group's set's sealed names and the accounts of its `to`, once the set is checked as [`check_key_set`] checks it (rule 387): what a reader
+/// opens the names with.
+///
+/// # Errors
+/// [`check_key_set`]'s codes; [`Code::InvalidObject`] for a set with no names, a direct chat's.
+pub fn set_names(of: Epoch<'_>, set: &[u8], card: &[u8]) -> Result<(Vec<u8>, Vec<[u8; HASH_LEN]>)> {
+    let decoded = signed_set(of, set, card)?;
+    let name = decoded.map.get("name").and_then(Value::as_bytes).ok_or(Code::InvalidObject)?.to_vec();
+    let to = decoded.map.get("to").and_then(Value::as_array).ok_or(Code::Internal)?;
+    let accounts = to.iter().filter_map(Value::as_map).map(|entry| array_of::<HASH_LEN>(entry, "account")).collect::<Result<Vec<_>>>()?;
+    Ok((name, accounts))
 }
 
 /// Checks a key set of `of` as whoever carries it does, with no key (rule 378): its form and its signature under `card`, the talk card it names
@@ -263,7 +399,7 @@ pub fn check_key_set(of: Epoch<'_>, set: &[u8], card: &[u8]) -> Result<Map> {
 /// Rule 48's codes for the set; [`Code::WrongChat`] for another chat's or epoch's; [`Code::UnknownKey`] for one that names another card than
 /// `card`; [`Code::BadSignature`]; [`Code::WrongRecipient`] for one with nothing for the card of `keys`; rule 41's codes for the box; and
 /// [`Code::KeyMismatch`] for a secret that isn't the one the set's `check` is of.
-pub(crate) fn open_set(keys: &Keys, of: Epoch<'_>, set: &[u8], card: &[u8]) -> Result<Secret<SECRET_LEN>> {
+pub(crate) fn open_set(keys: &Keys, of: Epoch<'_>, set: &[u8], card: &[u8], checks: &[(u32, [u8; HASH_LEN])]) -> Result<OpenedSet> {
     let decoded = signed_set(of, set, card)?;
     let mine = keys.holder();
     let to = decoded.map.get("to").and_then(Value::as_array).ok_or(Code::Internal)?;
@@ -274,5 +410,35 @@ pub(crate) fn open_set(keys: &Keys, of: Epoch<'_>, set: &[u8], card: &[u8]) -> R
     if of.check(secret.expose())? != array_of::<HASH_LEN>(&decoded.map, "check")? {
         return Err(Code::KeyMismatch);
     }
-    Ok(secret)
+    // What a group's set hands on to the reader: each held to the `check` of its own epoch's set, which the reader was given beside it.
+    let mut missed = Vec::new();
+    for one in decoded.map.get("missed").and_then(Value::as_array).unwrap_or_default().iter().filter_map(Value::as_map) {
+        if array_of::<HASH_LEN>(one, "account")? != mine.account {
+            continue;
+        }
+        let earlier = Epoch { chat: of.chat, epoch: u32_of(one, "epoch")? };
+        let sealed = one.get("box").and_then(Value::as_bytes).ok_or(Code::Internal)?;
+        let opened = envelope::open_with(&keys.recipient()?, KEM_X25519.into(), &earlier.box_context(&mine)?, Authentication::Optional, sealed)?;
+        let secret = Secret::copy_from(&opened.plaintext).map_err(|_| Code::KeyMismatch)?;
+        let check = checks.iter().find(|(epoch, _)| *epoch == earlier.epoch).map(|(_, check)| *check);
+        if check != Some(earlier.check(secret.expose())?) {
+            return Err(Code::KeyMismatch);
+        }
+        missed.push((earlier.epoch, secret));
+    }
+    Ok(OpenedSet { secret, missed })
+}
+
+/// What a key set handed the reader: its own epoch's secret, and in a group's set the earlier ones it missed (rule 386).
+pub struct OpenedSet {
+    /// The set's own epoch's secret.
+    pub secret: Secret<SECRET_LEN>,
+    /// Earlier epochs' secrets, each with its epoch.
+    pub missed: Vec<(u32, Secret<SECRET_LEN>)>,
+}
+
+impl core::fmt::Debug for OpenedSet {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("OpenedSet").field("missed", &self.missed.len()).finish_non_exhaustive()
+    }
 }

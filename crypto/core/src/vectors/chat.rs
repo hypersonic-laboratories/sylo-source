@@ -5,12 +5,13 @@ use alloc::vec::Vec;
 
 use super::peers::u32_of;
 use super::{Failure, In, Out, Outcome, Steady, Tape, Tree, misuse, to_map};
-use crate::alert::{self, Alert, Known};
-use crate::alert_keys::{self, Person};
+use crate::alert::{self, Alert, GroupMember, Known, KnownGroup};
+use crate::alert_keys::{self, GroupItem, MemberItem, Person};
 use crate::cbor::Map;
-use crate::chat::{self, Epoch, LogPlace, RunPlace, SetOf};
+use crate::chat::{self, Epoch, GroupParts, Left, LogPlace, Missed, RunPlace, SetOf};
 use crate::chat_log::{self, KnownLine, Log};
 use crate::chat_message::{self, Place};
+use crate::group::{Named, Names, PersonName};
 use crate::secret::Secret;
 use crate::talk::{AlertKey, Holder, Keys, Number, Unchecked};
 
@@ -55,9 +56,30 @@ fn log_of(inputs: In<'_>) -> Result<LogPlace, Failure> {
     Ok(LogPlace { n: u32_of(log, "n")?, id: log.array_of("id")? })
 }
 
+/// A name, its salt and its entry's number, as a case gives them.
+fn named_of(inputs: In<'_>) -> Result<Named, Failure> {
+    Ok(Named { name: inputs.text("name")?.into(), salt: inputs.array_of("salt")?, n: u32_of(inputs, "n")? })
+}
+
 fn make_key_set(inputs: In<'_>) -> Outcome {
     let cards = inputs.byte_items("cards")?.into_iter().map(|card| Ok(Unchecked::decode(card)?.card)).collect::<Result<Vec<_>, Failure>>()?;
-    let set = SetOf { of: epoch_of(inputs)?, cards: &cards, log: log_of(inputs)?, at: inputs.uint("at")? };
+    // A group's: whom it leaves out, the earlier secrets it hands on, and the names (rule 386).
+    let names = if inputs.has("names") {
+        let names = inputs.object("names")?;
+        let people = names.items("people")?.into_iter().map(|person| Ok(PersonName { account: person.array_of("account")?, named: named_of(person)? }));
+        Some(Names { group: named_of(names)?, people: people.collect::<Result<Vec<_>, Failure>>()? })
+    } else {
+        None
+    };
+    let out = if inputs.has("out") { inputs.items("out")? } else { Vec::new() };
+    let out = out.into_iter().map(|left| Ok(Left { account: left.array_of("account")?, n: u32_of(left, "n")?, id: left.array_of("id")? }));
+    let out = out.collect::<Result<Vec<_>, Failure>>()?;
+    let given = if inputs.has("missed") { inputs.items("missed")? } else { Vec::new() };
+    let secrets = given.iter().map(|one| Ok(Secret::copy_from(one.bytes("secret")?)?)).collect::<Result<Vec<Secret<32>>, Failure>>()?;
+    let missed = given.iter().zip(&secrets).map(|(one, secret)| Ok(Missed { account: one.array_of("account")?, epoch: u32_of(*one, "epoch")?, secret }));
+    let missed = missed.collect::<Result<Vec<_>, Failure>>()?;
+    let group = names.as_ref().map(|names| GroupParts { out: &out, missed: &missed, names });
+    let set = SetOf { of: epoch_of(inputs)?, cards: &cards, log: log_of(inputs)?, at: inputs.uint("at")?, group };
     let keys = keys_of(inputs, &holder_of(inputs.object("by")?)?)?;
     let made = chat::make_set(&keys, &Secret::copy_from(inputs.bytes("secret")?)?, &set, &mut Tape(inputs.bytes("random")?, 0))?;
     Out::new().bytes("set", &made).done()
@@ -100,7 +122,7 @@ fn chat_log_of(log: In<'_>) -> Result<Log, Failure> {
 }
 
 /// The lines a case's reader knows.
-fn known_lines(inputs: In<'_>) -> Result<Vec<KnownLine<'_>>, Failure> {
+pub(super) fn known_lines(inputs: In<'_>) -> Result<Vec<KnownLine<'_>>, Failure> {
     let first = if inputs.has("first") { inputs.items("first")? } else { Vec::new() };
     let known = first.into_iter().map(|known| {
         let held = if known.has("statement") { Some(known.object("statement")?) } else { None };
@@ -146,16 +168,38 @@ fn known_of(person: In<'_>) -> Result<Known, Failure> {
     Ok(Known { account, identity: person.array_of("identity")?, number })
 }
 
+/// A group's member as a case gives them: an account, and for one who isn't among the people, their identity and card number.
+fn member_known(member: In<'_>) -> Result<Option<Known>, Failure> {
+    if member.has("identity") { known_of(member).map(Some) } else { Ok(None) }
+}
+
 fn open_alert(inputs: In<'_>) -> Outcome {
     let people = inputs.items("people")?.into_iter().map(known_of).collect::<Result<Vec<_>, _>>()?;
-    let said = alert::open(&alert_key_of(inputs)?, inputs.bytes("alert")?, &people, inputs.uint("now")?)?;
+    let given = if inputs.has("groups") { inputs.items("groups")? } else { Vec::new() };
+    let groups = given.into_iter().map(|group| {
+        let members = group.items("members")?.into_iter().map(|member| Ok(GroupMember { account: member.array_of("account")?, known: member_known(member)? }));
+        Ok(KnownGroup { chat: group.text("chat")?.into(), members: members.collect::<Result<Vec<_>, Failure>>()? })
+    });
+    let groups = groups.collect::<Result<Vec<_>, Failure>>()?;
+    let said = alert::open(&alert_key_of(inputs)?, inputs.bytes("alert")?, &people, &groups, inputs.uint("now")?)?;
     Out::new().text("words", &said.words).bytes("from", &said.from).text("chat", &said.chat).bytes("id", &said.id).int("at", said.at)?.done()
 }
 
 fn seal_alert_keys(inputs: In<'_>) -> Outcome {
     let people = inputs.items("people")?.into_iter().map(|person| Ok(Person { known: known_of(person)?, name: person.text("name")? }));
     let people = people.collect::<Result<Vec<_>, Failure>>()?;
-    let sealed = alert_keys::seal(&alert_key_of(inputs)?, inputs.bytes("pk")?, &people, &mut Tape(inputs.bytes("random")?, 0))?;
+    let given = if inputs.has("groups") { inputs.items("groups")? } else { Vec::new() };
+    let members = given.iter().map(|group| {
+        let each = group.items("members")?.into_iter().map(|member| {
+            let name = if member.has("name") { Some(member.text("name")?) } else { None };
+            Ok(MemberItem { account: member.array_of("account")?, known: member_known(member)?, name })
+        });
+        each.collect::<Result<Vec<_>, Failure>>()
+    });
+    let members = members.collect::<Result<Vec<_>, Failure>>()?;
+    let groups = given.iter().zip(&members).map(|(group, members)| Ok(GroupItem { chat: group.text("chat")?, name: group.text("name")?, members }));
+    let groups = groups.collect::<Result<Vec<_>, Failure>>()?;
+    let sealed = alert_keys::seal(&alert_key_of(inputs)?, inputs.bytes("pk")?, &people, &groups, &mut Tape(inputs.bytes("random")?, 0))?;
     Out::new().bytes("sealed", &sealed).done()
 }
 
@@ -172,7 +216,22 @@ fn open_alert_keys(inputs: In<'_>) -> Outcome {
     };
     let people = people.map(person).collect::<Result<Vec<_>, Failure>>()?;
     let out = Out::new().bytes("account", &account).int("rotations", number.rotations.into())?.int("n", number.n.into())?;
-    out.bytes("secret", key.expose()).tree("people", Tree::Array(people)).done()
+    let out = out.bytes("secret", key.expose()).tree("people", Tree::Array(people));
+    if keys.expose_groups().is_empty() {
+        return out.done();
+    }
+    let groups = keys.expose_groups().iter().map(|(group, name, names)| {
+        let members = group.members.iter().zip(names).map(|(member, own)| {
+            let mut one = Out::new().bytes("account", &member.account);
+            if let Some(known) = &member.known {
+                one = one.bytes("identity", &known.identity).int("rotations", known.number.rotations.into())?.int("n", known.number.n.into())?;
+            }
+            Ok(Tree::Map(own.iter().fold(one, |one, own| one.text("name", own)).0))
+        });
+        let members = members.collect::<Result<Vec<_>, Failure>>()?;
+        Ok(Tree::Map(Out::new().text("chat", &group.chat).text("name", name).tree("members", Tree::Array(members)).0))
+    });
+    out.tree("groups", Tree::Array(groups.collect::<Result<Vec<_>, Failure>>()?)).done()
 }
 
 pub(super) fn run(operation: &str, inputs: In<'_>) -> Outcome {
@@ -185,10 +244,23 @@ pub(super) fn run(operation: &str, inputs: In<'_>) -> Outcome {
         "make_key_set" => make_key_set(inputs),
         "open_key_set" => {
             let keys = keys_of(inputs, &holder_of(inputs)?)?;
-            let secret = chat::open_set(&keys, epoch_of(inputs)?, inputs.bytes("set")?, inputs.bytes("card")?)?;
-            Out::new().bytes("secret", secret.expose()).done()
+            let checks = if inputs.has("checks") { inputs.items("checks")? } else { Vec::new() };
+            let checks = checks.into_iter().map(|check| Ok((u32_of(check, "epoch")?, check.array_of("check")?))).collect::<Result<Vec<_>, Failure>>()?;
+            let opened = chat::open_set(&keys, epoch_of(inputs)?, inputs.bytes("set")?, inputs.bytes("card")?, &checks)?;
+            let out = Out::new().bytes("secret", opened.secret.expose());
+            if opened.missed.is_empty() {
+                return out.done();
+            }
+            let missed =
+                opened.missed.iter().map(|(epoch, secret)| Ok(Tree::Map(Out::new().int("epoch", (*epoch).into())?.bytes("secret", secret.expose()).0)));
+            out.tree("missed", Tree::Array(missed.collect::<Result<Vec<_>, Failure>>()?)).done()
         }
-        "check_key_set" => members_out(&chat::check_key_set(epoch_of(inputs)?, inputs.bytes("set")?, inputs.bytes("card")?)?).done(),
+        "check_key_set" => {
+            // A case near the limit gives zero bytes to put after the set, so it stays small.
+            let pad = if inputs.has("pad") { usize::try_from(inputs.uint("pad")?).map_err(|_| misuse("a pad that fits"))? } else { 0 };
+            let set = [inputs.bytes("set")?, &alloc::vec![0; pad]].concat();
+            members_out(&chat::check_key_set(epoch_of(inputs)?, &set, inputs.bytes("card")?)?).done()
+        }
         "seal_chat_message" => seal_chat_message(inputs),
         "open_chat_message" => open_chat_message(inputs),
         "check_chat_message" => check_chat_message(inputs),

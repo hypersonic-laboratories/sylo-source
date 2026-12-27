@@ -196,8 +196,12 @@ const KIB = 1024;
 // Holding a chat's log against the lines its reader knows (crypto objects spec, rule 381: a beginning nobody vouched for, a line that a device made
 // that was locked out, and the ids a later pin is compared with) takes it to 1692891 raw (1653.2 KiB, 3.8 KiB more) and 607905 gzipped (593.7 KiB,
 // 1.7 KiB more). The raw line is raised by 4 KiB and the gzip line by 2 KiB, to keep the margin a CI build has landed over a local one.
-const RELEASE_RAW = 1657 * KIB;
-const RELEASE_GZIP = 596 * KIB;
+const RELEASE_RAW = 1686 * KIB;
+const RELEASE_GZIP = 605 * KIB;
+// A group's log, which the chat's object checks before it stores an entry (crypto objects spec, rules 384 to 386: the member entry, who may sign
+// what at each place, the lines an invite vouches for, and the form of a group's key set), takes it from 1692793 raw (1653.1 KiB) to 1722435
+// (1682.1 KiB, 29.0 KiB more) and from 607774 gzipped (593.5 KiB) to 617821 (603.3 KiB, 9.8 KiB more). The raw line is raised
+// by 29 KiB and the gzip line by 9 KiB, to keep the margin a CI build has landed over a local one.
 // Every instance starts with its stack (128 KiB, tools/ci/rust.sh) and the module's data, the public suffix list's 150 KB of rules among it;
 // one per person's object, so this counts per person. The module's data, the Hub reader's included, crossed a 64 KiB page: 384 to 448 KiB.
 const INSTANCE_START = 448 * KIB;

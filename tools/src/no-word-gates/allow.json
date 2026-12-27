@@ -1638,6 +1638,18 @@
     "why": "`AppSchedules.tick`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(background))"
   },
   {
+    "file": "apps/edge/src/close.ts",
+    "symbol": "BEARER",
+    "class": "syntax",
+    "why": "`BEARER`: a format, header, route, id, file type or provider string, not a person's words (matches: Bearer)"
+  },
+  {
+    "file": "apps/edge/src/close.ts",
+    "symbol": "isCloseRoute",
+    "class": "syntax",
+    "why": "`isCloseRoute`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(/v1/close/))"
+  },
+  {
     "file": "apps/edge/src/purge.ts",
     "symbol": "BEARER",
     "class": "syntax",

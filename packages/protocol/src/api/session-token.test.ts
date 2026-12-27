@@ -145,6 +145,35 @@ describe("session tokens", () => {
     expect(checkSessionClaims(CLAIMS, { env: "staging", aud: "purge" }, NOW)).toEqual({ ok: false, code: "wrong_audience" });
   });
 
+  test("keep a close token apart from the others: it names a group and nobody, and only a close token names a group (rule 242)", () => {
+    const { sub, acct, slot, ...nobody } = CLAIMS;
+    const close: SessionClaims = { ...nobody, chat: "g.AAAAAAAAAAAAAAAAAAAAAA", aud: "close", exp: NOW + 60_000 };
+    expect(parseSessionToken(token(close))).toMatchObject({ ok: true, claims: close });
+    expect(encodeSessionClaims(close)).toBe(
+      token({ sid: close.sid, chat: close.chat, aud: "close", env: "staging", iat: NOW, exp: NOW + 60_000 }).split(".")[1],
+    );
+    expect(checkSessionClaims(close, { env: "staging", aud: "close" }, NOW)).toEqual({ ok: true });
+    for (const aud of ["edge", "backend", "purge"] as const) {
+      expect(checkSessionClaims(close, { env: "staging", aud }, NOW)).toEqual({ ok: false, code: "wrong_audience" });
+    }
+    expect(checkSessionClaims(CLAIMS, { env: "staging", aud: "close" }, NOW)).toEqual({ ok: false, code: "wrong_audience" });
+    for (const wrong of [
+      { ...close, sub },
+      { ...close, acct, slot },
+      { ...close, grant: encodeBase64url(new Uint8Array(32).fill(3)) },
+      { ...close, dev: true },
+      { ...close, vault: true },
+      { ...nobody, aud: "close" },
+      { ...close, chat: "d.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+      { ...close, chat: "g.AAAAAAAAAAAAAAAAAAAAAB" },
+      { ...close, chat: "g.AAAAAAAAAAAAAAAAAAAAA" },
+      { ...CLAIMS, chat: close.chat },
+      { ...nobody, aud: "edge" },
+    ]) {
+      expect(parseSessionToken(token(wrong)), JSON.stringify(wrong)).toEqual({ ok: false, code: "malformed" });
+    }
+  });
+
   test("encode the members in one order, the dev mark only when there is one", () => {
     const decoded = (claims: SessionClaims) => new TextDecoder().decode(Buffer.from(encodeSessionClaims(claims), "base64url"));
     expect(decoded(CLAIMS)).toBe(

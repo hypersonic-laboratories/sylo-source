@@ -188,7 +188,8 @@ fn needs_presence(kind: ObjectType, decoded: &object::Decoded) -> Result<bool> {
         | ObjectType::ChatMessage
         | ObjectType::ChatRemoval
         | ObjectType::ChatCard
-        | ObjectType::ChatAlert => false,
+        | ObjectType::ChatAlert
+        | ObjectType::ChatMember => false,
     })
 }
 

@@ -734,9 +734,21 @@ def reviewer_query(text: str) -> Value:
     return reviewer_member(spelled) if spelled is not None else None
 
 
+def group_name(value: Value) -> Value:
+    """The chats spec, rule 38: a group's name, `g.` and b64u of 16 bytes."""
+    if not (is_text(value) and value.startswith("g.")):
+        return None
+    data = from_b64u(value[2:])
+    return value if data is not None and len(data) == 16 else None
+
+
 def review_body(body: Value) -> dict[str, Value]:
-    """Rule 182: the action, a person reason, the reviewer and optionally the reviewer's own words."""
-    members = {"action": one_of("dismiss", "warn", "restrict", "escalate"), "reason": one_of(*PERSON_REASONS), "reviewer": reviewer_member}
+    """Rule 182: the action, a person reason, the reviewer and optionally the reviewer's own words; from change `groups`, a `close` names the group
+    the reviewer saw (rule 242), and no other action names one."""
+    actions = ("dismiss", "warn", "restrict", "escalate", "close")
+    members = {"action": one_of(*actions), "reason": one_of(*PERSON_REASONS), "reviewer": reviewer_member}
+    if isinstance(body, dict) and body.get("action") == "close":
+        members["chat"] = group_name
     return exactly_with(body, members, {"note": words(1000)})
 
 
@@ -2932,6 +2944,18 @@ def people_cases(cases: Cases) -> None:
     for action in ("dismiss", "warn", "restrict", "escalate"):
         add(f"decode-post-review-{action}", f"A reviewer's {action} of a report (rule 182)", credentials=review, method="POST", target=review_target,
             body=json_text({"action": action, "reason": "spam", "reviewer": "reviewer@example.com"}))
+    group = "g." + b64u(bytes([5]) * 16)
+    add("decode-post-review-close", "A reviewer's close of a report's group, naming the group they saw (rule 242)", credentials=review, method="POST",
+        target=review_target, body=json_text({"action": "close", "reason": "harassment", "reviewer": "reviewer@example.com", "chat": group}))
+    for name, description, body in [
+        ("close-no-chat", "A close that names no group (rule 242)", {"action": "close", "reason": "harassment", "reviewer": "r@x"}),
+        ("close-direct-chat", "A close that names a direct chat (rule 242)",
+         {"action": "close", "reason": "harassment", "reviewer": "r@x", "chat": "d." + "A" * 43}),
+        ("warn-chat", "A warning that names a group: only close names one (rule 242)",
+         {"action": "warn", "reason": "harassment", "reviewer": "r@x", "chat": group}),
+    ]:
+        add(f"decode-post-review-{name}", description, "invalid_request", None, credentials=review, method="POST", target=review_target,
+            body=json_text(body))
     action = {"action": "warn", "reason": "self_harm", "reviewer": "r@x"}
     add("decode-post-review-note", "A review with the reviewer's own words of 1000 code points, and a reviewer of 3 (rule 182)", credentials=review,
         method="POST", target=review_target, body=json_text({**action, "note": "n" * 1000}))

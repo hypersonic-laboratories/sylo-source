@@ -3,10 +3,10 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { decodeBase64url } from "@sylo/protocol/base64url";
-import { CHAT_PASS_MS, type ChatListRow } from "@sylo/protocol/chat";
+import { CHAT_PASS_MS, type ChatGroupListRow, type ChatListRow } from "@sylo/protocol/chat";
 import type { BackendAnswer } from "../sylo-backend.ts";
 import { OwnChats, type OwnChatsHost } from "./own-chats.ts";
-import type { ChatApi, ChatBell, ChatHeard, PlacedPass } from "./own-object.ts";
+import type { ChatApi, ChatBell, ChatHeard, GroupStanding, PlacedPass } from "./own-object.ts";
 import type { SelfBody } from "./own-self.ts";
 import { b64u, random } from "./test-chat.ts";
 import type { TestOwnObject } from "./test-own-object.ts";
@@ -96,6 +96,10 @@ export class OwnRig {
     tip: { n: 0, id: random(32) },
   };
   selfFails: boolean = false;
+  /** The account's own line as the backend serves it to the account (`get_person`): its statements from number 0, or an answer that fails with this status. */
+  line: Uint8Array[] | number = [random(40)];
+  /** Each `n` the account's own record was asked from. */
+  readonly lineAsks: number[] = [];
   /** The device whose proof passes, whatever is sent for one; undefined for a proof that doesn't. */
   proves: string | undefined;
   /** When the backend was asked about the account. */
@@ -155,7 +159,7 @@ export class OwnRig {
           return device === undefined ? { ok: false, code: "no_chain" } : { ok: true, device, role: "background", at: this.now, nonce: random(16) };
         },
       },
-      backend: { peopleSelf: () => this.#peopleSelf(), notifyChat: (alert) => this.#notify(alert) },
+      backend: { peopleSelf: () => this.#peopleSelf(), notifyChat: (alert) => this.#notify(alert), person: (_account, n) => this.#person(n) },
       heads: () => () => Promise.resolve([]),
       chat: (name) => this.chat(name),
       relay: this.relay,
@@ -203,6 +207,18 @@ export class OwnRig {
       return { ok: false, status: 404, code: "unknown_account" };
     }
     return failed ? { ok: false, status: 503, code: "unavailable" } : { ok: true, body };
+  }
+
+  /** The account's own record, from statement `n`, two statements a page, as the backend serves at most 256. */
+  #person(n: number): ReturnType<NonNullable<OwnChatsHost["backend"]>["person"]> {
+    this.lineAsks.push(n);
+    const { line } = this;
+    if (typeof line === "number") {
+      return Promise.resolve({ ok: false, status: line, code: line === 404 ? "person_unknown" : "unavailable" });
+    }
+    const page = line.slice(n, n + 2).map(b64u);
+    const more = n + 2 < line.length ? { more: true as const } : {};
+    return Promise.resolve({ ok: true, body: { account: this.id, ...(line.length === 0 ? {} : { first: b64u(line[0] ?? random(1)), line: page }), ...more } });
   }
 
   async #notify(alert: string): ReturnType<NonNullable<OwnChatsHost["backend"]>["notifyChat"]> {
@@ -285,7 +301,76 @@ export class OwnRig {
   }
 
   rows(): readonly ChatListRow[] {
-    return this.own.list(undefined)?.chats ?? [];
+    return (this.own.list(undefined)?.chats ?? []) as readonly ChatListRow[];
+  }
+
+  // Groups.
+
+  /** A group's name, of 16 random bytes. */
+  group(): string {
+    return `g.${b64u(random(16))}`;
+  }
+
+  /** The log number of the newest invite to each group the test told of, which a group's object tells with every word, and the last number given. */
+  readonly #invites = new Map<string, number>();
+  #logged = 0;
+
+  /** The log number of the newest invite to the group that the test told of. */
+  inviteOf(chat: string): number | undefined {
+    return this.#invites.get(chat);
+  }
+
+  /**
+   * What a group's object tells: where the person stands in it now, by the newest invite the test told of unless `word` names one. `invited` with no number is a
+   * new invite, with the next number, at now and by somebody unless `word` says.
+   */
+  async stands(
+    chat: string,
+    standing: GroupStanding,
+    word: { readonly by?: string; readonly at?: number; readonly invite?: number | undefined } = {},
+  ): Promise<void> {
+    const fresh = standing === "invited" && word.invite === undefined;
+    if (fresh) {
+      this.#logged += 1;
+    }
+    const invite = fresh ? this.#logged : (word.invite ?? this.#invites.get(chat));
+    if (invite !== undefined && invite > (this.#invites.get(chat) ?? 0)) {
+      this.#invites.set(chat, invite);
+    }
+    const invited = standing === "invited" ? { by: word.by ?? b64u(random(32)), at: word.at ?? this.now } : {};
+    await this.own.groupStands({ chat, account: this.id, standing, ...invited, ...(invite === undefined ? {} : { invite }) });
+    await this.settled();
+  }
+
+  /** The person invited to a group by `by` now, and with `join` a member of it. */
+  async inGroup(join = true, by = b64u(random(32))): Promise<string> {
+    const chat = this.group();
+    await this.stands(chat, "invited", { by, at: this.now });
+    if (join) {
+      await this.stands(chat, "member");
+    }
+    return chat;
+  }
+
+  groupPass(device: string, chat: string, make = false): ReturnType<OwnChats["groupPass"]> {
+    return this.own.groupPass({ device, rotations: this.chain?.rotations }, chat, make);
+  }
+
+  joins(chat: string): ReturnType<OwnChats["groupJoins"]> {
+    return this.own.groupJoins({ chat, account: this.id });
+  }
+
+  /** A bell of a group's, for the `seq`th message, from `sender`. */
+  async ringsIn(chat: string, seq: number, changes: Partial<ChatBell> = {}): Promise<void> {
+    const sender = b64u(random(32));
+    await this.own.chatRings({ chat, account: this.id, seq, sender, id: b64u(random(16)), at: this.now, alert: random(32), open: false, count: 1, ...changes });
+    await this.settled();
+  }
+
+  /** The group's row, as a device that knows groups reads it; undefined for none. */
+  groupRow(chat: string): ChatGroupListRow | undefined {
+    const rows = this.own.list(undefined, true)?.chats ?? [];
+    return rows.find((row): row is ChatGroupListRow => row.chat === chat && "kind" in row);
   }
 
   /** Waits for everything the object began, and what that began. */

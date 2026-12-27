@@ -1,9 +1,9 @@
-// What a person's own object keeps of their chats (docs/specs/chats/v1.md, rules 5, 6, 8, 25 and 29 to 32), and the only SQL of it: a plain row for each chat, the
-// passes it gave, and what it still has to tell. No word, no sealed byte and no pass: a pass's bytes are the device's alone. It decides nothing. The tables are
-// made with the first chat, pass or change of a contact, so a Sylo without any has none of them.
-import type { ChatListRow } from "@sylo/protocol/chat";
-import type { PassKind } from "./own-object.ts";
-import { type Place, type Span, unreadOf } from "./own-rules.ts";
+// What a person's own object keeps of their chats (docs/specs/chats/v1.md, rules 5, 6, 8, 25 and 29 to 32, and for a group rules 29, 50, 52 and 53), and the only SQL
+// of it: a plain row for each chat, the passes it gave, and what it still has to tell. No word, no sealed byte and no pass: a pass's bytes are the device's alone. It
+// decides nothing. The tables are made with the first chat, pass or change of a contact, so a Sylo without any has none of them.
+import { type ChatAlerts, type ChatGroupListRow, type ChatListRow, chatAlerts } from "@sylo/protocol/chat";
+import type { GroupStanding, PassKind } from "./own-object.ts";
+import { groupUnread, type Place, type Span, unreadOf } from "./own-rules.ts";
 
 /** The tables, and the prefix of the keys beside them: the object's own, which no export or move takes along and a reset of a dev user leaves. */
 export const OWN_CHAT_TABLES: readonly string[] = Object.freeze([
@@ -16,6 +16,9 @@ export const OWN_CHAT_TABLES: readonly string[] = Object.freeze([
   "own_chat_asks",
   "own_chat_alerts",
   "own_chat_left",
+  "own_groups",
+  "own_group_places",
+  "own_chat_revs",
 ]);
 export const OWN_CHAT_KEY_PREFIX = "chats.";
 
@@ -85,6 +88,62 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS own_chat_left (chat TEXT PRIMARY KEY);
 `;
 
+/**
+ * What a group's row has beside a direct chat's (rules 29, 50 and 53), and the places kept for groups being joined or made (rule 52). A group's row in `own_chats`
+ * names the group itself as `other`: it has no other person, and the column stays unique. Made with the other tables, and beside them where those were made before
+ * groups were.
+ */
+const GROUP_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS own_groups (
+    chat TEXT PRIMARY KEY,
+    standing TEXT NOT NULL,
+    invited_by TEXT,
+    invite_at INTEGER,
+    alerts TEXT NOT NULL DEFAULT 'all',
+    fresh INTEGER NOT NULL DEFAULT 1,
+    changed_at INTEGER NOT NULL DEFAULT 0,
+    invite_n INTEGER,
+    ended_here INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS own_group_places (chat TEXT PRIMARY KEY, until INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS own_chat_revs (id INTEGER PRIMARY KEY CHECK (id = 1), high INTEGER NOT NULL);
+`;
+
+/** The group rows whose person is no longer in the group: their chat's object has nothing more to hear of them (rules 15, 17 and 26). */
+const OUT_OF = "(SELECT chat FROM own_groups WHERE standing NOT IN ('invited', 'member'))";
+
+/** Every row with what a group's has beside it. */
+const ROWS = `SELECT own_chats.*, g.standing, g.invited_by, g.invite_at, g.alerts, g.fresh, g.invite_n, g.ended_here FROM own_chats LEFT JOIN own_groups g USING (chat)`;
+
+/**
+ * What a group's row has beside: where the person stands, the log number of their newest invite, who invited them and when, their alerts, whether the next bell is
+ * their first since they joined, and whether this object ended the invite itself (`OPEN_INVITES`).
+ */
+export interface OwnGroup {
+  readonly standing: GroupStanding;
+  readonly invite: number | undefined;
+  readonly by: string | undefined;
+  readonly inviteAt: number | undefined;
+  readonly alerts: ChatAlerts;
+  readonly fresh: boolean;
+  readonly endedHere: boolean;
+}
+
+/** What a word of a group's says beside where the person stands: the log number of their newest invite, and while invited, who invited them and when. */
+export interface GroupWord {
+  readonly invite?: number | undefined;
+  readonly by?: string | undefined;
+  readonly at?: number | undefined;
+}
+
+/** An open invite in the list, as `OPEN_INVITES` weighs it: who invited the person, when, and whether a join of it holds a place. */
+export interface OpenInvite {
+  readonly chat: string;
+  readonly by: string | undefined;
+  readonly at: number;
+  readonly placed: boolean;
+}
+
 /** A chat's row as the object works with it. */
 export interface OwnRow {
   readonly chat: string;
@@ -104,6 +163,8 @@ export interface OwnRow {
   /** Set while the two aren't linked: where the chat was when it left the list, and the newest place the backend's "no contact" is known to be later than. */
   readonly away: Span | undefined;
   readonly gone: boolean;
+  /** A group's, from 1.1. */
+  readonly group: OwnGroup | undefined;
 }
 
 /** What a device, or the computer's Sylo, said of an account, and when. */
@@ -140,6 +201,24 @@ function placeOf(seq: SqlStorageValue | undefined, count: SqlStorageValue | unde
   return { seq: Number(seq), count: Number(count) };
 }
 
+const STANDINGS: readonly string[] = ["invited", "member", "left", "removed", "declined", "ended"] as const satisfies readonly GroupStanding[];
+const ALERTS: readonly string[] = chatAlerts;
+
+function groupOf(row: Row): OwnGroup | undefined {
+  if (!STANDINGS.includes(String(row.standing))) {
+    return undefined;
+  }
+  return {
+    standing: String(row.standing) as GroupStanding,
+    by: row.invited_by === null || row.invited_by === undefined ? undefined : String(row.invited_by),
+    inviteAt: optional(row.invite_at),
+    alerts: (ALERTS.includes(String(row.alerts)) ? String(row.alerts) : "all") as ChatAlerts,
+    fresh: row.fresh === 1,
+    invite: optional(row.invite_n),
+    endedHere: row.ended_here === 1,
+  };
+}
+
 function rowOf(row: Row): OwnRow {
   return {
     chat: String(row.chat),
@@ -155,6 +234,7 @@ function rowOf(row: Row): OwnRow {
     kept: row.kept === 1,
     away: row.away_seq === null ? undefined : { from: placeOf(row.away_seq, row.away_count), to: placeOf(row.back_seq, row.back_count) },
     gone: row.gone === 1,
+    group: groupOf(row),
   };
 }
 
@@ -174,8 +254,10 @@ function endOf(row: Row): Extract<OwnOwed, { readonly what: "end" }> {
   return { what: "end", chat: String(row.chat), device: String(row.device), times: Number(row.times), tries: Number(row.tries) };
 }
 
-const NEXT_REV = "(SELECT COALESCE(MAX(rev), 0) + 1 FROM own_chats)";
-const CURSOR = /^(0|[1-9][0-9]{0,15})\.(d\.[A-Za-z0-9_-]{43})$/;
+/** The next `rev`: above every row's, and above every row's that was let go (`pruneGroups`), so no number is given twice. */
+const LET_GO_REV = "COALESCE((SELECT high FROM own_chat_revs), 0)";
+const NEXT_REV = `(SELECT max(COALESCE(MAX(rev), 0), ${LET_GO_REV}) + 1 FROM own_chats)`;
+const CURSOR = /^(0|[1-9][0-9]{0,15})\.(d\.[A-Za-z0-9_-]{43}|g\.[A-Za-z0-9_-]{22})$/;
 
 export class OwnChatStore {
   readonly #storage: DurableObjectStorage;
@@ -184,6 +266,27 @@ export class OwnChatStore {
   constructor(storage: DurableObjectStorage) {
     this.#storage = storage;
     this.#made = this.#rows("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'own_chats'").length > 0;
+    if (this.#made) {
+      this.#addLater();
+    }
+  }
+
+  /**
+   * What was added to the tables after a list could first be made, added to a list made before it: the groups' tables up to the last one added (`own_chat_revs`),
+   * and each column added to a table that was there already. Every later table or column goes here the same way, or a list made before it breaks on it.
+   */
+  #addLater(): void {
+    if (this.#rows("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'own_chat_revs'").length === 0) {
+      this.#storage.sql.exec(GROUP_SCHEMA);
+    }
+    for (const [table, column, type] of [
+      ["own_groups", "invite_n", "INTEGER"],
+      ["own_groups", "ended_here", "INTEGER NOT NULL DEFAULT 0"],
+    ] as const) {
+      if (this.#rows(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`, column).length === 0) {
+        this.#storage.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      }
+    }
   }
 
   /** Whether the tables are here, so whether there is anything at all. */
@@ -193,7 +296,7 @@ export class OwnChatStore {
 
   make(): void {
     if (!this.#made) {
-      this.#storage.sql.exec(SCHEMA);
+      this.#storage.sql.exec(SCHEMA + GROUP_SCHEMA);
       this.#made = true;
     }
   }
@@ -228,24 +331,25 @@ export class OwnChatStore {
   // The rows.
 
   row(chat: string): OwnRow | undefined {
-    const [row] = this.#made ? this.#rows("SELECT * FROM own_chats WHERE chat = ?", chat) : [];
+    const [row] = this.#made ? this.#rows(`${ROWS} WHERE chat = ?`, chat) : [];
     return row === undefined ? undefined : rowOf(row);
   }
 
   /** The person's chat with this account. */
   rowWith(other: string): OwnRow | undefined {
-    const [row] = this.#made ? this.#rows("SELECT * FROM own_chats WHERE other = ?", other) : [];
+    const [row] = this.#made ? this.#rows(`${ROWS} WHERE other = ?`, other) : [];
     return row === undefined ? undefined : rowOf(row);
   }
 
   /** The chats in the list with any of these accounts. */
   shownWith(others: ReadonlySet<string>): OwnRow[] {
-    const listed = "SELECT * FROM own_chats WHERE away_seq IS NULL AND other IN (SELECT value FROM json_each(?))";
+    const listed = `${ROWS} WHERE away_seq IS NULL AND other IN (SELECT value FROM json_each(?))`;
     return this.#made && others.size > 0 ? this.#rows(listed, JSON.stringify([...others])).map(rowOf) : [];
   }
 
+  /** The rows that count toward rule 29's bound: those of groups the person is out of don't, and go by themselves (`pruneGroups`). */
   count(): number {
-    return this.#made ? Number(this.#rows("SELECT COUNT(*) AS n FROM own_chats")[0]?.n) : 0;
+    return this.#made ? Number(this.#rows(`SELECT COUNT(*) AS n FROM own_chats WHERE chat NOT IN ${OUT_OF}`)[0]?.n) : 0;
   }
 
   /** A chat's row, made as its object first asks; `away` when the two aren't linked, so that it starts off the list. It was told of `line` and `pause` with the answer. */
@@ -330,7 +434,7 @@ export class OwnChatStore {
   }
 
   away(): OwnRow[] {
-    return this.#rows("SELECT * FROM own_chats WHERE away_seq NOT NULL").map(rowOf);
+    return this.#rows(`${ROWS} WHERE away_seq NOT NULL`).map(rowOf);
   }
 
   spans(chat: string): Span[] {
@@ -355,8 +459,24 @@ export class OwnChatStore {
     };
   }
 
-  /** A page of the rows, newest first, after the one a cursor names; undefined for a cursor of another form. */
-  page(after: string | undefined, limit: number): { readonly rows: readonly OwnRow[]; readonly next: string | undefined } | undefined {
+  /** A group's row as a device that knows groups reads it (rule 53). */
+  listedGroup(row: OwnRow, group: OwnGroup): ChatGroupListRow {
+    return {
+      chat: row.chat,
+      kind: "group",
+      newest: row.seq === 0 ? null : { seq: row.seq, at: row.at, mine: row.mine },
+      read: row.read.seq,
+      unread: groupUnread(row.heard, row.read.seq),
+      hidden: row.hidden,
+      state: group.standing,
+      ...(group.standing === "invited" && group.by !== undefined ? { by: group.by } : {}),
+      alerts: group.alerts,
+      rev: row.rev,
+    };
+  }
+
+  /** A page of the rows, newest first, after the one a cursor names, the groups' among them or not; undefined for a cursor of another form. */
+  page(after: string | undefined, limit: number, groups: boolean): { readonly rows: readonly OwnRow[]; readonly next: string | undefined } | undefined {
     const [, at, chat] = after === undefined ? [] : (after.match(CURSOR) ?? []);
     if (after !== undefined && (at === undefined || chat === undefined)) {
       return undefined;
@@ -365,10 +485,127 @@ export class OwnChatStore {
       return { rows: [], next: undefined };
     }
     const from = at === undefined || chat === undefined ? [] : [Number(at), chat];
-    const where = from.length === 0 ? "" : "WHERE (at, chat) < (?, ?)";
-    const rows = this.#rows(`SELECT * FROM own_chats ${where} ORDER BY at DESC, chat DESC LIMIT ?`, ...from, limit + 1).map(rowOf);
+    const where = [...(from.length === 0 ? [] : ["(at, chat) < (?, ?)"]), ...(groups ? [] : ["other <> chat"])];
+    const sql = `${ROWS}${where.length === 0 ? "" : ` WHERE ${where.join(" AND ")}`} ORDER BY at DESC, chat DESC LIMIT ?`;
+    const rows = this.#rows(sql, ...from, limit + 1).map(rowOf);
     const last = rows.length > limit ? rows[limit - 1] : undefined;
     return { rows: rows.slice(0, limit), next: last === undefined ? undefined : `${last.at}.${last.chat}` };
+  }
+
+  // A group's row, and the places kept for groups (rules 29, 50, 52 and 53).
+
+  /**
+   * A group's row, made where the person stands now: told of the line and the pause once at once, since the group's object asked before the row was made, and a
+   * lock-out may have come between.
+   */
+  addGroup(chat: string, standing: GroupStanding, word: GroupWord, now: number): void {
+    this.#run(`INSERT INTO own_chats (chat, other, rev, at, line, pause) VALUES (?1, ?1, ${NEXT_REV}, ?2, 0, 0)`, chat, now);
+    this.#run(
+      "INSERT INTO own_groups (chat, standing, invited_by, invite_at, invite_n, changed_at) VALUES (?, ?, ?, ?, ?, ?)",
+      chat,
+      standing,
+      word.by ?? null,
+      word.at ?? null,
+      word.invite ?? null,
+      now,
+    );
+  }
+
+  /**
+   * Where the person stands now, by a word of the invite numbered `invite`, and while invited who invited them and when. A member who wasn't one before counts
+   * their next bell as their first. A word of the group's own takes the place of an end this object set.
+   */
+  setStanding(chat: string, standing: GroupStanding, word: GroupWord, now: number): void {
+    this.#run(
+      `UPDATE own_groups SET fresh = CASE WHEN ?1 = 'member' AND standing <> 'member' THEN 1 ELSE fresh END,
+        changed_at = CASE WHEN standing <> ?1 THEN ?4 ELSE changed_at END, standing = ?1, ended_here = 0,
+        invited_by = COALESCE(?2, invited_by), invite_at = COALESCE(?3, invite_at), invite_n = COALESCE(?6, invite_n) WHERE chat = ?5`,
+      standing,
+      word.by ?? null,
+      word.at ?? null,
+      now,
+      chat,
+      word.invite ?? null,
+    );
+    this.touch(chat);
+  }
+
+  /** The invite counts as ended here, past `OPEN_INVITES`, until a word of the group's says otherwise; its place goes with it. */
+  endHere(chat: string, now: number): void {
+    this.#run("UPDATE own_groups SET standing = 'ended', ended_here = 1, changed_at = ? WHERE chat = ?", now, chat);
+    this.dropPlace(chat);
+    this.touch(chat);
+  }
+
+  /** The open invites in the list. */
+  openInvites(now: number): OpenInvite[] {
+    return this.#rows(
+      `SELECT chat, invited_by, invite_at, EXISTS (SELECT 1 FROM own_group_places p WHERE p.chat = own_groups.chat AND p.until > ?) AS placed
+        FROM own_groups WHERE standing = 'invited'`,
+      now,
+    ).map((row) => ({
+      chat: String(row.chat),
+      by: row.invited_by === null ? undefined : String(row.invited_by),
+      at: Number(row.invite_at ?? 0),
+      placed: row.placed === 1,
+    }));
+  }
+
+  /**
+   * Lets go of the rows of groups the person was out of since `before` or earlier, but `keep`'s, which a word is about to change, and what was kept beside them. The
+   * highest `rev` among them is kept, so none is given again.
+   */
+  pruneGroups(before: number, keep: string): void {
+    const old = `(SELECT chat FROM own_groups WHERE standing NOT IN ('invited', 'member') AND changed_at <= ?1 AND chat <> ?2)`;
+    this.#run(
+      `INSERT INTO own_chat_revs (id, high) SELECT 1, MAX(rev) FROM own_chats WHERE chat IN ${old} HAVING MAX(rev) IS NOT NULL
+        ON CONFLICT DO UPDATE SET high = max(high, excluded.high)`,
+      before,
+      keep,
+    );
+    this.#run(`DELETE FROM own_chats WHERE chat IN ${old}`, before, keep);
+    this.#run(`DELETE FROM own_chat_spans WHERE chat IN ${old}`, before, keep);
+    this.#run("DELETE FROM own_groups WHERE standing NOT IN ('invited', 'member') AND changed_at <= ?1 AND chat <> ?2", before, keep);
+  }
+
+  setAlerts(chat: string, alerts: ChatAlerts): void {
+    this.#run("UPDATE own_groups SET alerts = ? WHERE chat = ?", alerts, chat);
+    this.touch(chat);
+  }
+
+  /** A group's first bell since its person joined was heard: what came before it counts as read. */
+  heardFirst(chat: string): void {
+    this.#run("UPDATE own_groups SET fresh = 0 WHERE chat = ?", chat);
+  }
+
+  /**
+   * Keeps a place for a group being joined or made, until `until`, unless the person is in `most` groups already: those they are a member of, and the places kept
+   * that haven't ended (rule 52). `had` for a group they are a member of or had a place for, whose place now stands until `until` at least.
+   */
+  keepPlace(chat: string, until: number, now: number, most: number): "kept" | "had" | "full" {
+    this.#run("DELETE FROM own_group_places WHERE until <= ?", now);
+    if (this.#rows("SELECT 1 FROM own_groups WHERE chat = ? AND standing = 'member'", chat).length > 0) {
+      return "had";
+    }
+    if (this.#run("UPDATE own_group_places SET until = max(until, ?) WHERE chat = ?", until, chat)) {
+      return "had";
+    }
+    const [counted] = this.#rows(
+      `SELECT (SELECT COUNT(*) FROM own_groups WHERE standing = 'member')
+        + (SELECT COUNT(*) FROM own_group_places WHERE chat NOT IN (SELECT chat FROM own_groups WHERE standing = 'member')) AS n`,
+    );
+    if (Number(counted?.n) >= most) {
+      return "full";
+    }
+    this.#run("INSERT INTO own_group_places (chat, until) VALUES (?, ?)", chat, until);
+    return "kept";
+  }
+
+  /** Lets a kept place go. */
+  dropPlace(chat: string): void {
+    if (this.#made) {
+      this.#run("DELETE FROM own_group_places WHERE chat = ?", chat);
+    }
   }
 
   // What was said of an account.
@@ -488,7 +725,7 @@ export class OwnChatStore {
     this.#run("DELETE FROM own_chat_ends WHERE until <= ?", now);
     const ends = this.#rows("SELECT * FROM own_chat_ends WHERE due <= ? LIMIT ?", now, most).map(endOf);
     const rows = this.#rows(
-      "SELECT chat, tries, line < ?1 AS line, pause < ?2 AS pause FROM own_chats WHERE (line < ?1 OR pause < ?2) AND due <= ?3 LIMIT ?4",
+      `SELECT chat, tries, line < ?1 AS line, pause < ?2 AS pause FROM own_chats WHERE (line < ?1 OR pause < ?2) AND due <= ?3 AND chat NOT IN ${OUT_OF} LIMIT ?4`,
       line,
       pause,
       now,
@@ -503,7 +740,7 @@ export class OwnChatStore {
       return undefined;
     }
     const [next] = this.#rows(
-      "SELECT MIN(due) AS due FROM (SELECT due FROM own_chat_ends UNION ALL SELECT due FROM own_chats WHERE line < ? OR pause < ?)",
+      `SELECT MIN(due) AS due FROM (SELECT due FROM own_chat_ends UNION ALL SELECT due FROM own_chats WHERE (line < ? OR pause < ?) AND chat NOT IN ${OUT_OF})`,
       line,
       pause,
     );
@@ -539,10 +776,13 @@ export class OwnChatStore {
     this.#run("UPDATE own_chats SET tries = 0, due = 0 WHERE tries > 0");
   }
 
-  /** Chats the account is in that weren't told yet that it is gone (rule 26), `most` of them: those in the list, and those a pass was only just placed in. */
+  /**
+   * Chats the account is in that weren't told yet that it is gone (rule 26), `most` of them: those in the list, but groups it is no longer in, and those a pass was
+   * only just placed in.
+   */
   untoldGone(most: number): string[] {
     const chats = this.#rows(
-      `SELECT chat FROM (SELECT chat FROM own_chats UNION SELECT chat FROM own_chat_passes UNION SELECT chat FROM own_chat_ends)
+      `SELECT chat FROM (SELECT chat FROM own_chats WHERE chat NOT IN ${OUT_OF} UNION SELECT chat FROM own_chat_passes UNION SELECT chat FROM own_chat_ends)
         WHERE chat NOT IN (SELECT chat FROM own_chat_left) LIMIT ?`,
       most,
     );
@@ -570,9 +810,11 @@ export class OwnChatStore {
 export function ownChatsAcrossReset(storage: DurableObjectStorage): () => void {
   const named = JSON.stringify(OWN_CHAT_TABLES);
   const made = storage.sql
-    .exec("SELECT sql FROM sqlite_master WHERE sql NOT NULL AND tbl_name IN (SELECT value FROM json_each(?)) ORDER BY type DESC", named)
+    .exec("SELECT tbl_name, sql FROM sqlite_master WHERE sql NOT NULL AND tbl_name IN (SELECT value FROM json_each(?)) ORDER BY type DESC", named)
     .toArray();
-  const tables = OWN_CHAT_TABLES.map((name) => ({ name, rows: made.length === 0 ? [] : [...storage.sql.exec(`SELECT * FROM ${name}`).raw()] }));
+  // (a list made before groups were has no tables of theirs)
+  const present = new Set(made.map((row) => String(row.tbl_name)));
+  const tables = OWN_CHAT_TABLES.map((name) => ({ name, rows: present.has(name) ? [...storage.sql.exec(`SELECT * FROM ${name}`).raw()] : [] }));
   const keys = [...storage.kv.list({ prefix: OWN_CHAT_KEY_PREFIX })];
   return () =>
     storage.transactionSync(() => {

@@ -352,8 +352,8 @@ describe("step 6: an app request's session token (rule 18)", () => {
     const kid = options.kid ?? "session-1";
     const tokens = new SessionTokens({ kid, signingKey: key.privateKey, keys: new Map([[kid, key.publicKey]]) }, options.env ?? "local");
     const claims = parseSessionToken(enrolled.token);
-    if (!claims.ok) {
-      throw new Error("the token didn't parse");
+    if (!claims.ok || claims.claims.sub === undefined) {
+      throw new Error("the token didn't parse, or names no user");
     }
     const subject = {
       session: Buffer.from(claims.claims.sid, "base64url"),

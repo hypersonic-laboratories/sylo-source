@@ -6,12 +6,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::cbor::{self, Map, Value};
-use crate::chat::{LogPlace, RunPlace, check_run_place, check_signature, exact, is_name, is_theirs, run_after};
+use crate::chat::{LogPlace, RunPlace, check_run_place, check_signature, exact, is_group, is_name, is_theirs, run_after};
 use crate::check::{
     MAX_U32, array_of, bytes_of, check_ext, invalid, is_bytes, is_bytes_in, is_int, is_time, members, optional_array_of, strictly_increasing, text_of,
     time_value, u32_of,
 };
 use crate::error::{Code, Result};
+use crate::group::{GROUP_MOST, Group, Hashed, INVITE_LASTS, Invited, Kind, Member};
 use crate::hash::HASH_LEN;
 use crate::line::Statement;
 use crate::make::sign_object_of;
@@ -49,7 +50,7 @@ pub(crate) fn check_entry(body: &Map) -> Result<()> {
         let by = exact(body.get("by"), &["account", "rotations", "n"])?;
         invalid(is_bytes(by.get("account"), HASH_LEN) && is_number(by) && by.get("account") != body.get("of"))?;
     }
-    invalid(!body.contains("other") || (!brought && !more && is_bytes(body.get("other"), HASH_LEN)))?;
+    invalid(!body.contains("other") || (!brought && !more && is_bytes(body.get("other"), HASH_LEN) && !is_group(body.get("chat"))))?;
     check_ext(body)
 }
 
@@ -130,12 +131,14 @@ pub struct Log {
     pub newest: LogPlace,
     /// The people with an entry here, in the order of their account ids.
     pub people: Vec<Person>,
+    /// A group's: who is in it at the newest entry (rule 385). None for a direct chat, and for a group's log with no entry yet.
+    pub group: Option<Group>,
 }
 
 impl Log {
     /// The log of a chat with no entry yet.
     fn empty(chat: &str) -> Self {
-        Self { chat: String::from(chat), newest: LogPlace { n: 0, id: [0; HASH_LEN] }, people: Vec::new() }
+        Self { chat: String::from(chat), newest: LogPlace { n: 0, id: [0; HASH_LEN] }, people: Vec::new(), group: None }
     }
 
     fn person(&self, account: &[u8; HASH_LEN]) -> Option<&Person> {
@@ -163,11 +166,15 @@ impl Log {
                 .with("lines", Value::Array(person.lines.iter().map(Line::to_value).collect::<Result<_>>()?))?;
             Ok(Value::Map(person.other.iter().try_fold(map, |map, other| map.with("other", Value::bytes(other)))?))
         });
-        Map::new()
+        let map = Map::new()
             .with("chat", Value::text(&self.chat))?
             .with("n", Value::Int(i64::from(self.newest.n)))?
             .with("id", Value::bytes(&self.newest.id))?
-            .with("accounts", Value::Array(people.collect::<Result<_>>()?))
+            .with("accounts", Value::Array(people.collect::<Result<_>>()?))?;
+        match &self.group {
+            Some(group) => map.with("group", group.to_value()?),
+            None => Ok(map),
+        }
     }
 
     /// The log a reader kept as [`Log::to_map`] gave it. It was checked then, so only its form is read here.
@@ -180,11 +187,12 @@ impl Log {
 
     /// The same, with whichever code its members are refused with.
     fn read(map: &Map) -> Result<Self> {
-        members(map, &["chat", "n", "id", "accounts"], &[])?;
-        invalid(is_name(map.get("chat")))?;
+        members(map, &["chat", "n", "id", "accounts"], &["group"])?;
+        invalid(is_name(map.get("chat")) && (!map.contains("group") || is_group(map.get("chat"))))?;
         let people = items(map, "accounts", Person::of)?;
         invalid(strictly_increasing(&people.iter().map(|person| person.account).collect::<Vec<_>>()))?;
-        Ok(Self { chat: text_of(map, "chat")?, newest: LogPlace::of(map)?, people })
+        let group = map.get("group").map(Group::of_value).transpose()?;
+        Ok(Self { chat: text_of(map, "chat")?, newest: LogPlace::of(map)?, people, group })
     }
 
     /// Whether a message of `chat` was signed while the card it names was its sender's (rule 381, operation `card_good`), for a reader that knows
@@ -363,6 +371,7 @@ pub struct KnownLine<'a> {
 }
 
 /// What a known line tells: the ids of its number 0 and of others, and the count of rotations of its last statement given.
+#[derive(Clone)]
 struct Told {
     account: [u8; HASH_LEN],
     ids: Vec<(u32, [u8; HASH_LEN])>,
@@ -433,6 +442,10 @@ struct Reader {
     /// The entries of a run that no card has ended yet, and the last statement of their person's line.
     run: Vec<Entry>,
     reached: Option<Statement>,
+    /// A group's, while its log is read.
+    groups: Option<Groups>,
+    /// The lines the reader knows.
+    known: Vec<Told>,
 }
 
 #[expect(clippy::fn_params_excessive_bools, reason = "the one parameter is the condition rule 381 states; no enum would say more")]
@@ -454,14 +467,116 @@ const fn broken(follows: bool) -> Result<()> {
 /// own signature [`Code::UnknownKey`] and [`Code::BadSignature`]. Then, for a person of whom the reader knows a line, [`Code::ContactMismatch`] where
 /// theirs now isn't the last one known, or has another statement at a number, and [`Code::StaleLine`] where it ends before the statement held.
 pub fn verify_entries(chat: &str, entries: &[&[u8]], from: Option<Log>, known: &[KnownLine<'_>]) -> Result<Log> {
-    let entries = entries.iter().map(|entry| Entry::decode(entry)).collect::<Result<Vec<_>>>()?;
+    // A group's log is `verify_group_log`'s: its name makes no test of who is in it (rule 385).
+    if is_group(Some(&Value::text(chat))) {
+        return Err(Code::WrongChat);
+    }
+    let entries = entries.iter().map(|entry| Entry::decode(entry).map(Item::Card)).collect::<Result<Vec<_>>>()?;
+    verify(chat, entries, from, known, None)
+}
+
+/// Checks a group's log (rule 385, operation `verify_group_log`): [`verify_entries`] for a chat whose name is a `g.` one, with member entries among
+/// the card entries. Who may sign what, at each place, is the log's own: entry 1 is its maker's card, entry 2 their `make`, and each member entry is
+/// checked against who is in at the entry before it. The line of someone with no line in `known` is held to the first id their newest invite names,
+/// or for the maker to their first line's, as if the reader had given it with no statement.
+///
+/// # Errors
+/// [`verify_entries`]'s codes, and [`Code::WrongChat`] for a direct chat's name; [`Code::EntryBroken`] for a log that doesn't begin with its maker's
+/// card and `make`, and for an invite whose card doesn't follow it; [`Code::WrongChat`] for a card entry about someone neither in the group nor invited;
+/// [`Code::NotAllowed`] for an entry its signer may not sign there; [`Code::GroupFull`] for an invite past 20; [`Code::ContactMismatch`] for an
+/// invite whose first id isn't one of the reader's lines of that person, and for card entries after an invite on another line than it names.
+pub fn verify_group_log(chat: &str, entries: &[&[u8]], from: Option<Log>, known: &[KnownLine<'_>]) -> Result<Log> {
+    if !is_group(Some(&Value::text(chat))) {
+        return Err(Code::WrongChat);
+    }
+    let entries = entries.iter().map(|entry| Item::decode(entry)).collect::<Result<Vec<_>>>()?;
+    let vouched = from.as_ref().and_then(|log| log.group.as_ref()).map_or_else(Vec::new, |group| {
+        let members = group.members.iter().map(|member| (member.account, alloc::vec![member.first]));
+        members.chain(group.invited.iter().map(|invited| (invited.account, alloc::vec![invited.first]))).collect()
+    });
+    if from.as_ref().is_some_and(|log| log.group.is_none() && log.newest.n != 0) {
+        return Err(Code::EntryBroken);
+    }
+    verify(chat, entries, from, known, Some(Groups { vouched, due: None }))
+}
+
+/// A decoded entry of either kind.
+enum Item {
+    Card(Entry),
+    Member(MemberEntry),
+}
+
+impl Item {
+    /// A card entry, or else a member entry: a group's log holds both in one numbering.
+    fn decode(entry: &[u8]) -> Result<Self> {
+        match Entry::decode(entry) {
+            Err(Code::WrongType) => MemberEntry::decode(entry).map(Self::Member),
+            other => other.map(Self::Card),
+        }
+    }
+}
+
+/// A decoded member entry, whose signature nobody checked yet.
+struct MemberEntry {
+    decoded: Decoded,
+    place: LogPlace,
+    kind: Kind,
+    by: Holder,
+    of: [u8; HASH_LEN],
+    at: u64,
+}
+
+impl MemberEntry {
+    fn decode(entry: &[u8]) -> Result<Self> {
+        let decoded = object::decode(ObjectType::ChatMember, entry)?;
+        let body = &decoded.map;
+        let place = LogPlace { n: u32_of(body, "n")?, id: decoded.id()? };
+        let by = Holder::of(body.get("by").and_then(Value::as_map).ok_or(Code::Internal)?)?;
+        Ok(Self { place, kind: Kind::named(body)?, by, of: array_of(body, "of")?, at: crate::check::u64_of(body, "at")?, decoded })
+    }
+
+    fn hashed(&self, name: &str) -> Result<Hashed> {
+        Ok(Hashed { n: self.place.n, hash: array_of(&self.decoded.map, name)? })
+    }
+}
+
+/// What a check of a group's log keeps beside the log while it reads it.
+struct Groups {
+    /// For each account, the first ids the log vouches for, in order: the maker's first line's, and each invite's.
+    vouched: Vec<([u8; HASH_LEN], Vec<[u8; HASH_LEN]>)>,
+    /// An invite whose `brought` card entry is to come next: the one invited and the admin.
+    due: Option<([u8; HASH_LEN], [u8; HASH_LEN])>,
+}
+
+impl Groups {
+    fn vouch(&mut self, account: [u8; HASH_LEN], first: [u8; HASH_LEN]) {
+        match self.vouched.iter_mut().find(|(one, _)| *one == account) {
+            Some((_, firsts)) if firsts.last() == Some(&first) => {}
+            Some((_, firsts)) => firsts.push(first),
+            None => self.vouched.push((account, alloc::vec![first])),
+        }
+    }
+}
+
+fn verify(chat: &str, entries: Vec<Item>, from: Option<Log>, known: &[KnownLine<'_>], groups: Option<Groups>) -> Result<Log> {
     let log = from.unwrap_or_else(|| Log::empty(chat));
     if log.chat != chat {
         return Err(Code::WrongChat);
     }
-    let told = known.iter().map(Told::of).collect::<Result<Vec<_>>>()?;
-    let mut reader = Reader { log, run: Vec::new(), reached: None };
-    for entry in entries {
+    let mut told = known.iter().map(Told::of).collect::<Result<Vec<_>>>()?;
+    // How far each line reached in the log the reader kept: taken then, under the same trust as now.
+    let kept: Vec<([u8; HASH_LEN], [u8; HASH_LEN], usize)> =
+        log.people.iter().flat_map(|person| person.lines.iter().filter_map(|line| Some((person.account, *line.ids.first()?, line.ids.len())))).collect();
+    let mut reader = Reader { log, run: Vec::new(), reached: None, groups, known: told.clone() };
+    for item in entries {
+        let entry = match item {
+            Item::Card(entry) => entry,
+            Item::Member(entry) => {
+                reader.member(&entry)?;
+                reader.log.newest = entry.place;
+                continue;
+            }
+        };
         reader.follows(&entry)?;
         reader.walk(&entry)?;
         let (place, ends) = (entry.place, entry.decoded.map.contains("card"));
@@ -473,9 +588,45 @@ pub fn verify_entries(chat: &str, entries: &[&[u8]], from: Option<Log>, known: &
         reader.log.newest = place;
     }
     broken(reader.run.is_empty())?;
+    let grouped = reader.groups.is_some();
+    if let Some(groups) = reader.groups.take() {
+        // An invite still waiting for its card, and a group with no `make`, are begun and not ended, as a run with no end is.
+        broken(groups.due.is_none() && (reader.log.group.is_some() || reader.log.newest.n == 0))?;
+        // Whom the reader knows no line of, the log vouches for: by the first ids its invites name, and the maker's first line.
+        for (account, firsts) in groups.vouched {
+            if !told.iter().any(|told| told.account == account) {
+                told.extend(firsts.into_iter().map(|first| Told { account, ids: alloc::vec![(0, first)], rotations: 0 }));
+            }
+        }
+    }
     for person in &mut reader.log.people {
-        let (refused, rotations) = person.bear_out(&told);
+        // In a group the line the log vouches for governs: a reader who already knows a newer line of a member (an admin about to invite them
+        // again on it) holds the log to the lines it gives up to the one the log has now, as long as that one is among them (rule 385, step 6).
+        let current = person.lines.last().and_then(|line| line.ids.first());
+        let mine: Vec<&Told> = told.iter().filter(|told| told.account == person.account).collect();
+        let upto = mine.iter().position(|told| told.ids.first().map(|(_, id)| id) == current).filter(|_| grouped);
+        let dropped = upto.is_some_and(|at| at.saturating_add(1) < mine.len());
+        if let Some(at) = upto.filter(|_| dropped) {
+            // No going back: a line the reader knows came after the log's is one the account had, and left.
+            let later = mine.iter().skip(at.saturating_add(1)).filter_map(|told| told.ids.first().map(|(_, id)| id));
+            if later.clone().any(|id| person.lines.iter().any(|line| line.ids.first() == Some(id))) {
+                return Err(Code::ContactMismatch);
+            }
+        }
+        let theirs: Vec<Told> = mine.iter().take(upto.map_or(mine.len(), |at| at.saturating_add(1))).map(|told| (*told).clone()).collect();
+        let (refused, rotations) = person.bear_out(&theirs);
         refused.map_or(Ok(()), Err)?;
+        // A line its owner left is frozen where the reader last bore it out, or where the log it kept reached: whoever still holds a key of its
+        // trusted set could go on with it, so this call's entries take no statement and no card on it past that (rule 385, step 6).
+        let frozen = |line: &Line| {
+            let first = line.ids.first();
+            let held = line.held.and_then(|held| usize::try_from(held).ok()?.checked_add(1)).unwrap_or(0);
+            let reached = kept.iter().find(|(account, id, _)| *account == person.account && Some(id) == first).map_or(0, |(.., len)| *len);
+            line.ids.len() <= held.max(reached)
+        };
+        if dropped && !person.lines.last().is_some_and(frozen) {
+            return Err(Code::ContactMismatch);
+        }
         // A device that was locked out still signs for the count it knew, and could name anyone.
         let newest = person.lines.last().filter(|line| line.held.is_some()).and_then(|line| line.cards.last());
         if newest.is_none_or(|newest| newest.card.number.rotations < rotations) {
@@ -487,15 +638,139 @@ pub fn verify_entries(chat: &str, entries: &[&[u8]], from: Option<Log>, known: &
 
 impl Reader {
     /// Refuses an entry of another chat, or one that isn't the next.
-    fn follows(&self, entry: &Entry) -> Result<()> {
+    fn follows(&mut self, entry: &Entry) -> Result<()> {
         let body = &entry.decoded.map;
         let mut others = self.log.people.iter().map(|person| &person.account).chain(entry.by.iter().map(|by| &by.account)).filter(|other| **other != entry.of);
         if body.get("chat").and_then(Value::as_text) != Some(&self.log.chat) || !others.all(|other| is_theirs(&self.log.chat, &entry.of, other)) {
             return Err(Code::WrongChat);
         }
+        // In a group, by who is in at that place, which a group's name can't say (rule 385).
+        if let Some(group) = &self.log.group
+            && group.member(&entry.of).is_none()
+            && group.invited(&entry.of).is_none()
+        {
+            return Err(Code::WrongChat);
+        }
         let newest = &self.log.newest;
         broken(newest.n.checked_add(1) == Some(entry.place.n) && array_of::<HASH_LEN>(body, "prev")? == newest.id)?;
-        broken(self.run.first().is_none_or(|first| entry.goes_on(first)) && self.run.len() < RUN_LIMIT)
+        broken(self.run.first().is_none_or(|first| entry.goes_on(first)) && self.run.len() < RUN_LIMIT)?;
+        let Some(groups) = &mut self.groups else {
+            return Ok(());
+        };
+        let Some(group) = &self.log.group else {
+            // Before `make`, only the maker's own card, from entry 1.
+            return broken(entry.step.is_own() && (self.log.newest.n == 0 || !self.run.is_empty()));
+        };
+        if self.run.is_empty()
+            && let Some((invited, admin)) = groups.due.take()
+        {
+            let begins = entry.line().next().map(Statement::decode).transpose()?.is_some_and(|first| first.n == 0);
+            broken(!entry.step.is_own() && entry.of == invited && entry.by.is_some_and(|by| by.account == admin) && begins)?;
+        }
+        // A card is brought by a member; an invited account puts only its own.
+        match &entry.by {
+            Some(by) if group.member(&by.account).is_none() => Err(Code::NotAllowed),
+            _ => Ok(()),
+        }
+    }
+
+    /// Checks a member entry against who is in at the entry before it, and takes it in (rule 385).
+    fn member(&mut self, entry: &MemberEntry) -> Result<()> {
+        let body = &entry.decoded.map;
+        if body.get("chat").and_then(Value::as_text) != Some(&self.log.chat) {
+            return Err(Code::WrongChat);
+        }
+        let Some(groups) = &mut self.groups else {
+            return Err(Code::Internal);
+        };
+        let newest = &self.log.newest;
+        broken(newest.n.checked_add(1) == Some(entry.place.n) && array_of::<HASH_LEN>(body, "prev")? == newest.id && self.run.is_empty())?;
+        let signer = entry.by.account;
+        let Some(group) = &mut self.log.group else {
+            // Entry 1's card, then its account's `make`: any other start is broken.
+            let maker = match self.log.people.as_slice() {
+                [maker] if maker.newest().is_some() => maker,
+                _ => return Err(Code::EntryBroken),
+            };
+            broken(entry.kind == Kind::Make && signer == maker.account)?;
+            broken(entry.of == signer)?;
+            let first = *maker.lines.last().and_then(|line| line.ids.first()).ok_or(Code::Internal)?;
+            self.check_signer(entry)?;
+            let member = Member { account: signer, admin: true, since: entry.place.n, invite: None, first, name: entry.hashed("me")? };
+            self.log.group = Some(Group { maker: signer, members: alloc::vec![member], invited: Vec::new(), named: entry.hashed("named")? });
+            if let Some(groups) = &mut self.groups {
+                groups.vouch(signer, first);
+            }
+            return Ok(());
+        };
+        broken(groups.due.is_none())?;
+        // An invite ends at the first member entry 30 days past it, as if declined.
+        group.invited.retain(|invited| invited.at.saturating_add(INVITE_LASTS) > entry.at);
+        let (of, admin) = (entry.of, group.is_admin(&signer));
+        let allowed = match entry.kind {
+            Kind::Make => false,
+            Kind::Invite => admin && group.member(&of).is_none() && group.invited(&of).is_none(),
+            Kind::Join | Kind::Decline => group.invited(&signer).is_some(),
+            Kind::Leave | Kind::Name => group.member(&signer).is_some(),
+            Kind::Remove => admin && of != signer && (group.member(&of).is_some() || group.invited(&of).is_some()),
+            Kind::Admin => admin && group.member(&of).is_some_and(|member| !member.admin),
+            Kind::Rename => admin,
+        };
+        if !allowed || entry.kind.is_own() != (of == signer) {
+            return Err(Code::NotAllowed);
+        }
+        if entry.kind == Kind::Invite && group.members.len().saturating_add(group.invited.len()) >= GROUP_MOST {
+            return Err(Code::GroupFull);
+        }
+        self.check_signer(entry)?;
+        let first = optional_array_of::<HASH_LEN>(body, "first")?;
+        if let Some(first) = first {
+            // The reader's own word on whose line it is goes before an admin's.
+            let lines = self.known.iter().filter(|told| told.account == of).collect::<Vec<_>>();
+            if !lines.is_empty() && !lines.iter().any(|told| told.ids.first().map(|(_, id)| id) == Some(&first)) {
+                return Err(Code::ContactMismatch);
+            }
+        }
+        let group = self.log.group.as_mut().ok_or(Code::Internal)?;
+        let groups = self.groups.as_mut().ok_or(Code::Internal)?;
+        match entry.kind {
+            Kind::Make => return Err(Code::Internal),
+            Kind::Invite => {
+                let first = first.ok_or(Code::Internal)?;
+                group.add_invited(Invited { account: of, invite: entry.place.n, by: signer, first, at: entry.at });
+                groups.vouch(of, first);
+                // A first invite, or one on a line the log hasn't got yet, brings the card of that line with it (rule 385, step 5).
+                let person = self.log.people.iter().find(|person| person.account == of);
+                let carded = person.is_some_and(|person| person.newest().is_some());
+                let on = person.and_then(|person| person.lines.last()).and_then(|line| line.ids.first());
+                if !carded || on != Some(&first) {
+                    groups.due = Some((of, signer));
+                }
+            }
+            Kind::Join => {
+                let invited = group.invited.iter().position(|invited| invited.account == of).map(|at| group.invited.remove(at)).ok_or(Code::Internal)?;
+                let name = entry.hashed("me")?;
+                group.add_member(Member { account: of, admin: false, since: entry.place.n, invite: Some(invited.invite), first: invited.first, name });
+            }
+            Kind::Decline | Kind::Leave | Kind::Remove => {
+                group.invited.retain(|invited| invited.account != of);
+                group.members.retain(|member| member.account != of);
+            }
+            Kind::Admin => group.members.iter_mut().filter(|member| member.account == of).for_each(|member| member.admin = true),
+            Kind::Rename => group.named = entry.hashed("named")?,
+            Kind::Name => {
+                let name = entry.hashed("me")?;
+                group.members.iter_mut().filter(|member| member.account == of).for_each(|member| member.name = name);
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a member entry that isn't signed under its signer's newest card in the log.
+    fn check_signer(&self, entry: &MemberEntry) -> Result<()> {
+        let newest = self.log.person(&entry.by.account).and_then(Person::newest).map(|newest| newest.card);
+        let card = newest.filter(|card| card.holder() == entry.by).ok_or(Code::UnknownKey)?;
+        check_signature(&entry.decoded, &card)
     }
 
     /// Walks the entry's statements from the last one its person's entries reached.
@@ -562,6 +837,12 @@ impl Reader {
             }
         };
         self.run.iter().try_for_each(|entry| check_signature(&entry.decoded, &signer))?;
+        // In a group, after an invite, the line its first id names, and no other (rule 385).
+        let vouched = self.log.group.as_ref().and_then(|group| group.first_of(&entry.of));
+        let line = self.log.person(&entry.of).and_then(|person| person.lines.last()).and_then(|line| line.ids.first());
+        if vouched.is_some_and(|vouched| Some(&vouched) != line) {
+            return Err(Code::ContactMismatch);
+        }
         let person = self.log.person_mut(&entry.of)?;
         // What was said of the other person stays while the line and its identity do.
         let same = |before: &Taken| before.card.number.rotations == card.number.rotations;

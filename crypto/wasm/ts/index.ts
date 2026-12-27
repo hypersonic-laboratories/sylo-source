@@ -498,10 +498,59 @@ export interface ChatPerson {
   readonly other?: Uint8Array;
 }
 
-/** A chat's checked log up to its entry `n`, whose id is `id`: what `verifyChatEntries` gives, and takes back to check what comes next. */
+/** A hash a group's log holds (crypto objects spec, rule 387), and the number of the entry that holds it. */
+export interface GroupHash {
+  readonly n: number;
+  readonly hash: Uint8Array;
+}
+
+/** A member of a group at the newest entry of its log (crypto objects spec, rule 385): whether an admin; the number of their `join`, or of
+ * `make`; of their newest `invite`, absent for the maker; the first id of their line that the log vouches for; and their newest `make`, `join` or
+ * `name`, whose `me` the name they gave themselves is held to. */
+export interface GroupMember {
+  readonly account: Uint8Array;
+  readonly admin: boolean;
+  readonly since: number;
+  readonly invite?: number;
+  readonly first: Uint8Array;
+  readonly name: GroupHash;
+}
+
+/** An open invite: its number, the admin who signed it, the first id it names, and its time, from which its 30 days count. */
+export interface GroupInvited {
+  readonly account: Uint8Array;
+  readonly invite: number;
+  readonly by: Uint8Array;
+  readonly first: Uint8Array;
+  readonly at: number;
+}
+
+/** Who is in a group at the newest entry of its log, and the hash of its name (crypto objects spec, rule 385). */
+export interface ChatGroup {
+  readonly maker: Uint8Array;
+  readonly members: readonly GroupMember[];
+  readonly invited: readonly GroupInvited[];
+  readonly named: GroupHash;
+}
+
+/** A chat's checked log up to its entry `n`, whose id is `id`: what `verifyChatEntries` gives, and takes back to check what comes next. A group's,
+ * from `verifyGroupLog`, also says who is in it. */
 export interface ChatLog extends ChatLogPlace {
   readonly chat: string;
   readonly accounts: readonly ChatPerson[];
+  readonly group?: ChatGroup;
+}
+
+/** A name and the salt made with it (crypto objects spec, rule 387), and the number of the entry whose hash it goes with. */
+export interface GroupName {
+  readonly name: string;
+  readonly salt: Uint8Array;
+  readonly n: number;
+}
+
+/** The names a group's key set carries (crypto objects spec, rule 387): the group's, and its members' own, in increasing order of their accounts. */
+export interface GroupNames extends GroupName {
+  readonly people: readonly (GroupName & { readonly account: Uint8Array })[];
 }
 
 /** Someone a phone draws a chat's alerts from (crypto objects spec, rule 382): the identity key and the number of the newest card that their
@@ -511,10 +560,26 @@ export interface AlertPerson extends TalkCardName {
   readonly name: string;
 }
 
+/** A group a phone draws alerts from (crypto objects spec, rule 388): its name as the phone last opened it, and its members, each with, for one
+ * who isn't among the people, their identity key and card number as the phone last checked them in the group's log, and the name they gave
+ * themselves. */
+export interface AlertGroup {
+  readonly chat: string;
+  readonly name: string;
+  readonly members: readonly {
+    readonly account: Uint8Array;
+    readonly known?: { readonly identity: Uint8Array; readonly rotations: number; readonly n: number };
+    readonly name?: string;
+  }[];
+}
+
 /** What a chat's alert says (crypto objects spec, rule 382): the first `words` of the message `id` in `chat`, written at `at` by the sender's
- * clock. `name` isn't from the alert: it is the one this person's own device kept for `from`. */
+ * clock. `name` isn't from the alert: it is the one this person's own device kept for `from`. A group's alert (rule 388) also has `group`: the
+ * group's name, and `own`, true when `name` is one a member who isn't a contact gave themselves, which the phone marks as their own word. For
+ * such a member whose name the phone hasn't got, `name` is empty: draw them with no name. A direct chat's alert is as it was before groups. */
 export interface ChatAlert {
   readonly name: string;
+  readonly group?: { readonly name: string; readonly own: boolean };
   readonly words: string;
   readonly from: Uint8Array;
   readonly chat: string;
@@ -532,6 +597,12 @@ export interface ChatKeySet {
   readonly to: readonly (TalkCardName & { readonly box: Uint8Array })[];
   readonly log: ChatLogPlace;
   readonly at: number;
+  /** A group's alone (rule 386): members it leaves out, each on a line statement of theirs. */
+  readonly out?: readonly { readonly account: Uint8Array; readonly n: number; readonly id: Uint8Array }[];
+  /** A group's alone: earlier epochs' secrets it hands on, each sealed to that account's card in `to`. */
+  readonly missed?: readonly { readonly account: Uint8Array; readonly epoch: number; readonly box: Uint8Array }[];
+  /** A group's alone: its names, sealed under the set's secret. */
+  readonly name?: Uint8Array;
 }
 
 /** What a chat's message says (crypto objects spec, rule 379). `card` is the number of its sender's card whose key signed it. */
@@ -548,6 +619,8 @@ export interface ChatMessage {
   readonly seen: ChatRunPlace;
   readonly log: ChatLogPlace;
   readonly at: number;
+  /** In a group, the accounts it mentions (rule 388). */
+  readonly mentions?: readonly Uint8Array[];
 }
 
 /** A bundle chain to check: the heads from the genesis, and the verifier's pin, or null when it has none: always given, so every caller says
@@ -941,6 +1014,7 @@ export type ObjectType =
   | "chat-message"
   | "chat-removal"
   | "chat-card"
+  | "chat-member"
   | "chat-alert";
 
 /** A verified lock statement (crypto objects spec, rule 306): its id, the device and role that signed it and its window. */
@@ -3096,6 +3170,30 @@ export class SyloCrypto {
     return result(this.#call("chat.verify_entries", args), (results) => ({ log: chatLog(results.log) }));
   }
 
+  /** Checks entries of a group's log (crypto objects spec, rule 385): `verifyChatEntries` for a chat whose name is a `g.` one, with member entries
+   * among the card entries. The log begins with its maker's card and `make`, and each member entry is checked against who is in at the entry
+   * before it. `first` has the lines the caller knows: its own, and its contacts' by their pins; whom it knows no line of is held to the first id
+   * their newest invite names. Beside `verifyChatEntries`'s codes: `wrong_chat` for a direct chat's name, and for a card entry about someone
+   * neither in the group nor invited; `entry_broken` for a log that doesn't begin so, and for an invite whose card doesn't follow it;
+   * `not_allowed` for an entry its signer may not sign there; `group_full` for an invite past 20; and `contact_mismatch` for an invite whose
+   * first id isn't one of the caller's lines of that person, and for card entries after an invite on another line. The log it gives says who is
+   * in, as `group`. */
+  verifyGroupLog(input: {
+    readonly chat: string;
+    readonly entries: readonly Uint8Array[];
+    readonly from: ChatLog | null;
+    readonly first: readonly KnownLine[];
+  }): Result<{ readonly log: ChatLog }> {
+    const from = required(input, "from", "the log an earlier check gave, or null for a check from the first entry");
+    const args = {
+      chat: input.chat,
+      entries: [...input.entries],
+      from: from === null ? null : chatLogArguments(from),
+      first: input.first.map(knownLineArguments),
+    };
+    return result(this.#call("chat.verify_group_log", args), (results) => ({ log: chatLog(results.log) }));
+  }
+
   /** Whether a message was signed while the card it names was its sender's (crypto objects spec, rule 381). `message` is its place in the chat, and
    * `after` has the SHA-256 of each envelope from the message after it to the furthest cut of the cards that came later, those of lines nobody
    * vouched for left out; where none came later none are read. `first` has every line the caller knows today, a new one that the log hasn't got yet
@@ -4124,7 +4222,8 @@ export class SyloCrypto {
     const { sealed, shared, alert, now } = input;
     try {
       return result(this.#call("alert.open", { request: handleOf(input.request, this.#link), sealed, shared, alert, now }), (results) => ({
-        name: text(results.name),
+        name: results.name === null ? "" : text(results.name),
+        ...(results.group === undefined ? {} : { group: { name: text(results.group), own: results.own === true } }),
         words: text(results.words),
         from: bytes(results.from),
         chat: text(results.chat),
@@ -4412,6 +4511,46 @@ function chatLine(value: TapeValue): ChatLine {
   return held === undefined ? { ids: bytes(ids), held: null, unvouched: taken } : { ids: bytes(ids), held: number(held), cards: taken };
 }
 
+function groupHash(value: TapeValue | undefined, name: string): GroupHash {
+  const hashed = map(value);
+  return { n: number(hashed.n), hash: bytes(hashed[name]) };
+}
+
+function chatGroup(value: TapeValue | undefined): ChatGroup {
+  const group = map(value);
+  const members = list(group.members).map((one): GroupMember => {
+    const member = map(one);
+    const said = {
+      account: bytes(member.account),
+      admin: member.admin === true,
+      since: number(member.since),
+      first: bytes(member.first),
+      name: groupHash(member.name, "me"),
+    };
+    return member.invite === undefined ? said : { ...said, invite: number(member.invite) };
+  });
+  const invited = list(group.invited).map((one): GroupInvited => {
+    const { account, invite, by, first, at } = map(one);
+    return { account: bytes(account), invite: number(invite), by: bytes(by), first: bytes(first), at: number(at) };
+  });
+  return { maker: bytes(group.maker), members, invited, named: groupHash(group.named, "named") };
+}
+
+function chatGroupArguments(group: ChatGroup): TapeMap {
+  const members = group.members.map(
+    ({ account, admin, since, invite, first, name }): TapeMap => ({
+      account,
+      admin,
+      since,
+      invite,
+      first,
+      name: { n: name.n, me: name.hash },
+    }),
+  );
+  const invited = group.invited.map(({ account, invite, by, first, at }): TapeMap => ({ account, invite, by, first, at }));
+  return { maker: group.maker, members, invited, named: { n: group.named.n, named: group.named.hash } };
+}
+
 function chatLog(value: TapeValue | undefined): ChatLog {
   const log = map(value);
   const accounts = list(log.accounts).map((person): ChatPerson => {
@@ -4419,7 +4558,8 @@ function chatLog(value: TapeValue | undefined): ChatLog {
     const said = { account: bytes(account), last: bytes(last), lines: list(lines).map(chatLine) };
     return other === undefined ? said : { ...said, other: bytes(other) };
   });
-  return { chat: text(log.chat), ...logPlace(value), accounts };
+  const said = { chat: text(log.chat), ...logPlace(value), accounts };
+  return log.group === undefined ? said : { ...said, group: chatGroup(log.group) };
 }
 
 /** A chat's log as the core's operations take it. */
@@ -4433,7 +4573,7 @@ function chatLogArguments(log: ChatLog): TapeMap {
     });
     return { account, last, lines: kept, other };
   });
-  return { chat: log.chat, ...logPlaceArguments(log), accounts };
+  return { chat: log.chat, ...logPlaceArguments(log), accounts, group: log.group === undefined ? undefined : chatGroupArguments(log.group) };
 }
 
 function knownLineArguments(known: KnownLine): TapeMap {
@@ -4453,7 +4593,14 @@ function chatKeySet(value: TapeValue | undefined): ChatKeySet {
   const set = map(value);
   const to = list(set.to).map((one) => ({ ...talkCardName(map(one)), box: bytes(map(one).box) }));
   const [chat, epoch, by, check] = [text(set.chat), number(set.epoch), talkCardName(map(set.by)), bytes(set.check)];
-  return { chat, epoch, by, check, to, log: logPlace(set.log), at: number(set.at) };
+  const said: ChatKeySet = { chat, epoch, by, check, to, log: logPlace(set.log), at: number(set.at) };
+  const out =
+    set.out === undefined ? {} : { out: list(set.out).map((one) => ({ account: bytes(map(one).account), n: number(map(one).n), id: bytes(map(one).id) })) };
+  const missed =
+    set.missed === undefined
+      ? {}
+      : { missed: list(set.missed).map((one) => ({ account: bytes(map(one).account), epoch: number(map(one).epoch), box: bytes(map(one).box) })) };
+  return { ...said, ...out, ...missed, ...(set.name === undefined ? {} : { name: bytes(set.name) }) };
 }
 
 function chatMessage(value: TapeValue | undefined): ChatMessage {
@@ -4471,6 +4618,7 @@ function chatMessage(value: TapeValue | undefined): ChatMessage {
     seen: runPlace(said.seen),
     log: logPlace(said.log),
     at: number(said.at),
+    ...(said.mentions === undefined ? {} : { mentions: list(said.mentions).map(bytes) }),
   };
   return said.reply === undefined ? message : { ...message, reply: bytes(said.reply) };
 }
@@ -8086,8 +8234,16 @@ export class Talk extends Held {
   /** Opens a chat's key set and keeps its secret, in the place of one it had for that epoch (rule 378): `checkChatKeySet`'s codes, `card` being
    * its maker's; `wrong_recipient` for a set that isn't for this card; the codes of its box; and `key_mismatch` for a secret that isn't the
    * one the set names. The caller opens a set only once the chat holds it. */
-  openKeySet(input: { readonly chat: string; readonly epoch: number; readonly set: Uint8Array; readonly card: Uint8Array }): Result<Empty> {
-    const args = { chat: input.chat, epoch: input.epoch, set: input.set, card: input.card };
+  openKeySet(input: {
+    readonly chat: string;
+    readonly epoch: number;
+    readonly set: Uint8Array;
+    readonly card: Uint8Array;
+    /** For a group's set (rule 386): the `check` of each earlier epoch's set whose secret it may hand on, which each secret is held to. */
+    readonly checks?: readonly { readonly epoch: number; readonly check: Uint8Array }[];
+  }): Result<Empty> {
+    const checks = (own(input, "checks") ?? []).map(({ epoch, check }) => ({ epoch, check }));
+    const args = { chat: input.chat, epoch: input.epoch, set: input.set, card: input.card, checks };
     return result(callOn(this, "talk.open_key_set", args), () => ({}));
   }
 
@@ -8101,10 +8257,26 @@ export class Talk extends Held {
       readonly others: readonly Uint8Array[];
       readonly log: ChatLogPlace;
       readonly at: number;
+      /** A group's set (rule 386): the members it leaves out, each on a line statement of theirs; each account and earlier epoch whose secret,
+       * kept here, it hands on; and the names, which it seals under its own secret. */
+      readonly group?: {
+        readonly out: readonly { readonly account: Uint8Array; readonly n: number; readonly id: Uint8Array }[];
+        readonly missed: readonly { readonly account: Uint8Array; readonly epoch: number }[];
+        readonly names: GroupNames;
+      };
     },
   ): Result<{ readonly set: Uint8Array }> {
     const log = logPlaceArguments(input.log);
-    const args = { ...newestCard(this, input), chat: input.chat, epoch: input.epoch, others: [...input.others], log, at: input.at };
+    const group = own(input, "group");
+    const groupArgs =
+      group === undefined
+        ? null
+        : {
+            out: group.out.map(({ account, n, id }) => ({ account, n, id })),
+            missed: group.missed.map(({ account, epoch }) => ({ account, epoch })),
+            names: groupNamesArguments(group.names),
+          };
+    const args = { ...newestCard(this, input), chat: input.chat, epoch: input.epoch, others: [...input.others], log, at: input.at, group: groupArgs };
     return result(callOn(this, "talk.make_key_set", args), (results) => ({ set: bytes(results.set) }));
   }
 
@@ -8124,6 +8296,8 @@ export class Talk extends Held {
       readonly seen: ChatRunPlace;
       readonly log: ChatLogPlace;
       readonly at: number;
+      /** In a group, 1 to 19 accounts it mentions, in increasing order of their bytes, none the sender's (rule 388). */
+      readonly mentions?: readonly Uint8Array[];
     },
   ): Result<{ readonly id: Uint8Array; readonly envelope: Uint8Array; readonly hash: Uint8Array }> {
     const args = {
@@ -8138,6 +8312,7 @@ export class Talk extends Held {
       seen: runPlaceArguments(input.seen),
       log: logPlaceArguments(input.log),
       at: input.at,
+      mentions: [...(own(input, "mentions") ?? [])],
     };
     return result(sealOn(this, "talk.seal_message", args), (results) => ({
       id: bytes(results.id),
@@ -8219,11 +8394,141 @@ export class Talk extends Held {
    * the one form it leaves the core in. The phone opens alerts with it and no message. Each of `people` is a contact as this device checked them
    * itself: their identity key and the number of their newest card, never one an alert brought. `invalid_object` for someone who is there twice
    * or a name no contact card has; `too_large` for more than 1000; `invalid_key` for the key. */
-  sealAlertKeys(input: NewestTalkCard & { readonly alertPk: Uint8Array; readonly people: readonly AlertPerson[] }): Result<{ readonly sealed: Uint8Array }> {
+  sealAlertKeys(
+    input: NewestTalkCard & {
+      readonly alertPk: Uint8Array;
+      readonly people: readonly AlertPerson[];
+      /** At most 50 groups (rule 388); `too_large` past them, or for an item past 393216 bytes, which the app answers by leaving out the
+       * members of the groups least recently active first. */
+      readonly groups?: readonly AlertGroup[];
+    },
+  ): Result<{ readonly sealed: Uint8Array }> {
     const people = input.people.map(({ account, identity, rotations, n, name }) => ({ account, identity, rotations, n, name }));
-    const args = { ...newestCard(this, input), alertPk: input.alertPk, people };
+    const groups = (own(input, "groups") ?? []).map(({ chat, name, members }) => ({
+      chat,
+      name,
+      members: members.map(({ account, known, name: given }) => ({
+        account,
+        identity: known?.identity ?? null,
+        rotations: known?.rotations ?? null,
+        n: known?.n ?? null,
+        name: given ?? null,
+      })),
+    }));
+    const args = { ...newestCard(this, input), alertPk: input.alertPk, people, groups };
     return result(callOn(this, "talk.seal_alert_keys", args), (results) => ({ sealed: bytes(results.sealed) }));
   }
+
+  /** Makes a group (crypto objects spec, rules 384 and 387): this account's own card entries from its `line`, then `make` with the hash of the
+   * group's `name` and the person's own name `me`, sealed under epoch 1, and the key set of epoch 1, sealed to this card alone, whose secret it
+   * keeps. Both salts are drawn here and given back, so later sets carry the names forward. `chat` is `g.` and 16 random bytes. */
+  makeGroup(
+    input: NewestTalkCard & { readonly chat: string; readonly line: readonly Uint8Array[]; readonly name: string; readonly me: string; readonly at: number },
+  ): Result<{ readonly entries: readonly Uint8Array[]; readonly set: Uint8Array; readonly salt: Uint8Array; readonly meSalt: Uint8Array }> {
+    const args = { ...newestCard(this, input), chat: input.chat, line: [...input.line], name: input.name, me: input.me, at: input.at };
+    return result(callOn(this, "talk.make_group", args), (results) => ({
+      entries: list(results.entries).map(bytes),
+      set: bytes(results.set),
+      salt: bytes(results.salt),
+      meSalt: bytes(results.meSalt),
+    }));
+  }
+
+  /** A member entry but `make` (rule 384), at the time of the chat's object's clock (the chats spec, rule 39). `of` is whom it is about: this
+   * account for its own kinds. An `invite` takes `epoch`, the group's newest, whose secret is kept here; `first`, the first id the person's pin
+   * has; `card`, the card of theirs the log holds once the invite is in; and `group`, the group's name with its salt, which it must give, and its
+   * entry's number. A
+   * `rename` takes `group` with the new name and no salt; a `join` takes `me` and `invite`, whose join key `openInvite` kept here; a `name`
+   * takes `me` and `epoch`. A new name's salt is drawn here and given back as `salt`. */
+  makeMemberEntry(
+    input: NewestTalkCard & {
+      readonly chat: string;
+      readonly log: ChatLogPlace;
+      readonly kind: "invite" | "join" | "decline" | "leave" | "remove" | "admin" | "rename" | "name";
+      readonly of: Uint8Array;
+      readonly epoch?: number;
+      readonly first?: Uint8Array;
+      readonly card?: Uint8Array;
+      readonly group?: { readonly name: string; readonly salt?: Uint8Array; readonly n: number };
+      readonly me?: string;
+      readonly invite?: number;
+      readonly at: number;
+    },
+  ): Result<{ readonly entry: Uint8Array; readonly salt: Uint8Array | null }> {
+    const group = own(input, "group");
+    const args = {
+      ...newestCard(this, input),
+      chat: input.chat,
+      log: logPlaceArguments(input.log),
+      kind: input.kind,
+      of: input.of,
+      epoch: own(input, "epoch") ?? null,
+      first: own(input, "first") ?? null,
+      card: own(input, "card") ?? null,
+      group: group === undefined ? null : { name: group.name, salt: group.salt ?? null, n: group.n },
+      me: own(input, "me") ?? null,
+      invite: own(input, "invite") ?? null,
+      at: input.at,
+    };
+    return result(callOn(this, "talk.make_member_entry", args), (results) => ({
+      entry: bytes(results.entry),
+      salt: results.salt === null ? null : bytes(results.salt),
+    }));
+  }
+
+  /** Opens the box of an invite of this person (rule 387): the group's name, held to `named`, the hash of the newest `make` or `rename` before
+   * the invite. It keeps the invite's join key, which a `join` seals the person's own name to: up to 50, the oldest dropped first, so past 50 open
+   * invites at once an older one is opened again before its join (a join without its key is `wrong_recipient`). The box's codes;
+   * `invalid_object`; `wrong_name`. */
+  openInvite(input: { readonly chat: string; readonly invite: number; readonly box: Uint8Array; readonly named: GroupHash }): Result<GroupName> {
+    const args = { chat: input.chat, invite: input.invite, box: input.box, named: { n: input.named.n, named: input.named.hash } };
+    return result(callOn(this, "talk.open_invite", args), (results) => groupName(results));
+  }
+
+  /** Opens a group's key set's names (rule 387) with the secret of its epoch, kept here, each held to its hash in the log: `named` the group's
+   * newest `make` or `rename` at the entry the set names, `people` each member's newest `make`, `join` or `name` there. `card` is the set's
+   * maker's, from the log, and only names of the set's own `to` count. `checkChatKeySet`'s codes; `wrong_recipient` for an epoch not kept here;
+   * the envelope's codes; `invalid_object`; and `wrong_name`. */
+  openGroupName(input: {
+    readonly chat: string;
+    readonly epoch: number;
+    readonly set: Uint8Array;
+    readonly card: Uint8Array;
+    readonly named: GroupHash;
+    readonly people: readonly { readonly account: Uint8Array; readonly name: GroupHash }[];
+  }): Result<GroupNames> {
+    const people = input.people.map(({ account, name }) => ({ account, n: name.n, me: name.hash }));
+    const args = { chat: input.chat, epoch: input.epoch, set: input.set, card: input.card, named: { n: input.named.n, named: input.named.hash }, people };
+    return result(callOn(this, "talk.open_group_name", args), (results) => ({
+      ...groupName(results),
+      people: list(results.people).map((one) => ({ ...groupName(map(one)), account: bytes(map(one).account) })),
+    }));
+  }
+
+  /** Opens the name a member gave themselves in their entry `n` about `account` (rule 387), held to that entry's `me`: under epoch `epoch`'s
+   * secret for a `make` (epoch 1) and a `name`, or for a `join` under the join key of its `invite`, whose epoch `epoch` is. */
+  openMemberName(input: {
+    readonly chat: string;
+    readonly account: Uint8Array;
+    readonly n: number;
+    readonly sealed: Uint8Array;
+    readonly me: Uint8Array;
+    readonly epoch: number;
+    readonly invite?: number;
+  }): Result<{ readonly name: string; readonly salt: Uint8Array }> {
+    const { chat, account, n, sealed, me, epoch } = input;
+    const args = { chat, account, n, sealed, me, epoch, invite: own(input, "invite") ?? null };
+    return result(callOn(this, "talk.open_member_name", args), (results) => ({ name: text(results.name), salt: bytes(results.salt) }));
+  }
+}
+
+function groupName(results: TapeMap): GroupName {
+  return { name: text(results.name), salt: bytes(results.salt), n: number(results.n) };
+}
+
+function groupNamesArguments(names: GroupNames): TapeMap {
+  const people = names.people.map(({ account, name, salt, n }) => ({ account, name, salt, n }));
+  return { name: names.name, salt: names.salt, n: names.n, people };
 }
 
 /** A head that changes the trusted set, held in the instance until its line statement is signed (crypto objects spec, rule 357). Dropping

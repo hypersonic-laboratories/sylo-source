@@ -251,6 +251,12 @@ pub enum Code {
     EntryBroken,
     /// A message past the last one its card signed, or one that isn't among those the card's cut is of (rule 381).
     CardVoid,
+    /// A member entry its signer may not sign at that place in a group's log (rule 385).
+    NotAllowed,
+    /// An invite that would make a group's members and invited accounts more than 20 (rule 385).
+    GroupFull,
+    /// A group's name, or a member's own, whose hash isn't the `named` or `me` of the newest entry it goes with (rule 387).
+    WrongName,
     /// A contact pin signed before a rotation of the reader's own account, or behind the one the reader holds (rule 349).
     StalePin,
     /// No statement 0 served, a line that doesn't go on from number 1, or one that doesn't reach the pinned statement (rule 350); no
@@ -422,6 +428,9 @@ impl Code {
             Self::WrongChat => "wrong_chat",
             Self::EntryBroken => "entry_broken",
             Self::CardVoid => "card_void",
+            Self::NotAllowed => "not_allowed",
+            Self::GroupFull => "group_full",
+            Self::WrongName => "wrong_name",
             Self::StalePin => "stale_pin",
             Self::StaleLine => "stale_line",
             Self::LineBroken => "line_broken",
@@ -447,7 +456,7 @@ impl Code {
     }
 
     /// Every code, in the order of the enum: the specs' tables, then [`Code::Internal`].
-    pub const ALL: [Self; 132] = [
+    pub const ALL: [Self; 135] = [
         Self::TooLarge,
         Self::Malformed,
         Self::NonCanonical,
@@ -559,6 +568,9 @@ impl Code {
         Self::WrongChat,
         Self::EntryBroken,
         Self::CardVoid,
+        Self::NotAllowed,
+        Self::GroupFull,
+        Self::WrongName,
         Self::StalePin,
         Self::StaleLine,
         Self::LineBroken,

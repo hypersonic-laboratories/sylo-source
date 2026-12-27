@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 use zeroize::Zeroizing;
 
 use crate::cbor::{self, Map, Value};
-use crate::chat::{check_signature, direct_chat, exact, is_name};
+use crate::chat::{check_signature, direct_chat, exact, is_group, is_name};
 use crate::chat_message::{ID_LEN, check_card_number, named};
 use crate::check::{array_of, bytes_of, check_ext, invalid, is_bytes, is_int, is_text, is_time, members, text_of, time_value, u64_of};
 use crate::ed25519;
@@ -147,6 +147,24 @@ pub struct Known {
     pub number: Number,
 }
 
+/// A group a phone draws alerts from (rule 388): its name and its members, as the phone last checked them in the group's log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownGroup {
+    /// The group's name in the chat sense: `g.` and 22 characters.
+    pub chat: String,
+    /// Its members: each account, and for one who isn't among the phone's people, their identity and card number from the group's log.
+    pub members: Vec<GroupMember>,
+}
+
+/// A member of a group a phone draws alerts from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupMember {
+    /// The account.
+    pub account: [u8; HASH_LEN],
+    /// For one who isn't among the phone's people: what the group's log gave of them.
+    pub known: Option<Known>,
+}
+
 /// What an alert that passed says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Said {
@@ -178,7 +196,7 @@ fn inside(data: &[u8], names: &[&str]) -> Result<Map> {
 /// else; [`Code::BadSignature`] for one the identity kept didn't sign; [`Code::StaleCard`] for one older than the number kept;
 /// [`Code::UnknownKey`] and [`Code::BadSignature`] for a statement not signed under that card; [`Code::WrongChat`] for a chat that isn't the two
 /// people's; [`Code::StaleItem`] for a time more than 75 minutes from `now`.
-pub fn open(key: &AlertKey, alert: &[u8], people: &[Known], now: u64) -> Result<Said> {
+pub fn open(key: &AlertKey, alert: &[u8], people: &[Known], groups: &[KnownGroup], now: u64) -> Result<Said> {
     invalid(alert.len() == ALERT_LEN)?;
     let whole = inside(alert, &["v", "part", "body", "pad"])?;
     let bytes = |name: &str| whole.get(name).and_then(Value::as_bytes).ok_or(Code::InvalidObject);
@@ -196,7 +214,11 @@ pub fn open(key: &AlertKey, alert: &[u8], people: &[Known], now: u64) -> Result<
         return Err(Code::WrongAccount);
     }
     let sender = named(said)?;
-    let known = people.iter().find(|known| known.account == sender.account).ok_or(Code::UnknownKey)?;
+    // A group's member who isn't among the people is checked by what the group's log gave of them (rule 388).
+    let group = groups.iter().find(|group| said.get("chat").and_then(Value::as_text) == Some(group.chat.as_str()));
+    let member = |account: &[u8; HASH_LEN]| group.and_then(|group| group.members.iter().find(|member| member.account == *account));
+    let known = people.iter().find(|known| known.account == sender.account).or_else(|| member(&sender.account).and_then(|member| member.known.as_ref()));
+    let known = known.ok_or(Code::UnknownKey)?;
     if array_of(said, "body")? != hash::sha256(body) {
         return Err(Code::WrongContext);
     }
@@ -220,7 +242,12 @@ pub fn open(key: &AlertKey, alert: &[u8], people: &[Known], now: u64) -> Result<
     }
     check_signature(&statement, &card.card)?;
     let chat = text_of(said, "chat")?;
-    if direct_chat(&key.holder().account, &sender.account).as_ref() != Ok(&chat) {
+    let theirs = if is_group(said.get("chat")) {
+        member(&key.holder().account).is_some() && member(&sender.account).is_some()
+    } else {
+        direct_chat(&key.holder().account, &sender.account).as_ref() == Ok(&chat)
+    };
+    if !theirs {
         return Err(Code::WrongChat);
     }
     let at = u64_of(said, "at")?;

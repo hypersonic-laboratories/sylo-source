@@ -111,7 +111,7 @@ class Deployment {
       });
     }
     const signedIn = parseSessionToken((headers.authorization ?? "").replace("Bearer ", ""));
-    const user = signedIn.ok ? signedIn.claims.sub : "";
+    const user = signedIn.ok ? (signedIn.claims.sub ?? "") : "";
     if (pathname === "/v1/bundle" && init?.method === "POST" && !this.#accounts.has(user)) {
       this.#accounts.set(user, this.people.enroll(`token-${user}`, new Uint8Array(Buffer.from(body.head ?? "", "base64url"))));
       return Response.json({ seq: 0, id: encodeBase64url(new Uint8Array(32)) });

@@ -50,21 +50,21 @@ fn the_notification_code_opens_an_alert_and_gives_the_name_its_person_knows_the_
     let (ana, ben, cy) = (Friend::new(random), Friend::new(random), Friend::new(random));
     let key = ExtensionKey::new(random);
     let people = [named(&cy, "Cy"), named(&ana, "Ana Ruiz")];
-    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &people, random).unwrap();
+    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &people, &[], random).unwrap();
     let keys = opened(&key, &sealed, random).unwrap();
     let shown = keys.open_alert(&alert(&ana, &ben, "See you at 7?", random), READY).unwrap();
     let chat = direct_chat(&ana.id(), &ben.id()).unwrap();
-    assert_eq!(shown.name, "Ana Ruiz");
+    assert_eq!(shown.name.as_deref(), Some("Ana Ruiz"));
     assert_eq!(shown.said, Said { words: String::from("See you at 7?"), from: ana.id(), chat, id: [7; 16], at: READY });
 
     // What `alert::open` refuses, it refuses: one sealed to someone else, one too old, and one from somebody who isn't in the item.
     assert_eq!(keys.open_alert(&alert(&ana, &cy, "K", random), READY).err(), Some(Code::WrongRecipient));
     assert_eq!(keys.open_alert(&alert(&ana, &ben, "K", random), READY + 4_500_001).err(), Some(Code::StaleItem));
-    let without = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[named(&cy, "Cy")], random).unwrap();
+    let without = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[named(&cy, "Cy")], &[], random).unwrap();
     assert_eq!(opened(&key, &without, random).unwrap().open_alert(&alert(&ana, &ben, "K", random), READY).err(), Some(Code::UnknownKey));
     // The number kept is the one its app checked: a card before it draws nothing.
     let newer = Person { known: Known { number: Number { rotations: 0, n: 2 }, ..named(&ana, "Ana").known }, name: "Ana" };
-    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[newer], random).unwrap();
+    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[newer], &[], random).unwrap();
     assert_eq!(opened(&key, &sealed, random).unwrap().open_alert(&alert(&ana, &ben, "K", random), READY).err(), Some(Code::StaleCard));
 }
 
@@ -73,7 +73,7 @@ fn the_item_opens_with_that_codes_key_alone_and_as_no_other_kind_of_storage() {
     let random = &mut Counter(10_100);
     let ben = Friend::new(random);
     let (key, other) = (ExtensionKey::new(random), ExtensionKey::new(random));
-    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[], random).unwrap();
+    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[], &[], random).unwrap();
     assert!(opened(&key, &sealed, random).is_ok());
     assert_eq!(opened(&other, &sealed, random).err(), Some(Code::OpenFailed));
     let mut changed = sealed.clone();
@@ -87,7 +87,7 @@ fn the_item_opens_with_that_codes_key_alone_and_as_no_other_kind_of_storage() {
     assert_eq!(alert_keys::request(&kept, random).err(), Some(Code::InvalidObject));
     let renamed = cbor::decode(&kept, kept.len()).unwrap().as_map().unwrap().without(&["type"]).with("type", Value::text("alert-vault")).unwrap();
     assert_eq!(opened(&key, &cbor::encode(&Value::Map(renamed)).unwrap(), random).err(), Some(Code::OpenFailed), "the key comes from the kind too");
-    assert_eq!(ben.talk.seal_alert_keys(&ben.newest(), &[4; 65], &[], random).err(), Some(Code::InvalidKey));
+    assert_eq!(ben.talk.seal_alert_keys(&ben.newest(), &[4; 65], &[], &[], random).err(), Some(Code::InvalidKey));
 }
 
 #[test]
@@ -101,11 +101,11 @@ fn it_holds_a_thousand_people_with_the_longest_names_and_no_more() {
         person.known.number = Number { rotations: u32::MAX, n: u32::MAX };
     }
     people.push(named(&ana, "Ana"));
-    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &people, random).unwrap();
+    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &people, &[], random).unwrap();
     let shown = opened(&key, &sealed, random).unwrap().open_alert(&alert(&ana, &ben, "K", random), READY).unwrap();
-    assert_eq!((shown.name.as_str(), shown.said.words.as_str()), ("Ana", "K"));
+    assert_eq!((shown.name.as_deref().unwrap_or_default(), shown.said.words.as_str()), ("Ana", "K"));
     people.push(stranger(MAX_PEOPLE, "One more"));
-    assert_eq!(ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &people, random).err(), Some(Code::TooLarge));
+    assert_eq!(ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &people, &[], random).err(), Some(Code::TooLarge));
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn a_person_is_in_it_once_with_a_name_a_contact_card_may_have() {
     let random = &mut Counter(10_300);
     let (ana, ben) = (Friend::new(random), Friend::new(random));
     let phone = ExtensionKey::new(random).public();
-    let mut sealing = |people: &[Person<'_>]| ben.talk.seal_alert_keys(&ben.newest(), &phone, people, random).err();
+    let mut sealing = |people: &[Person<'_>]| ben.talk.seal_alert_keys(&ben.newest(), &phone, people, &[], random).err();
     let long = "a".repeat(65);
     // A direction override would draw a name as another one.
     for name in ["", " Ana", "Ana\n", "\u{202e}anA", long.as_str()] {
@@ -130,7 +130,7 @@ fn a_payload_of_another_form_opens_nothing() {
     let random = &mut Counter(10_400);
     let (ana, ben) = (Friend::new(random), Friend::new(random));
     let key = ExtensionKey::new(random);
-    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[named(&ana, "Ana")], random).unwrap();
+    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[named(&ana, "Ana")], &[], random).unwrap();
     let (blind, point) = alert_keys::request(&sealed, random).unwrap();
     let payload = vault::open_as(vault::ALERT, &blind, &sealed, &key.agree(&point)).unwrap();
     let whole = cbor::decode(&payload, payload.len()).unwrap().as_map().unwrap().clone();
@@ -182,7 +182,7 @@ fn it_shows_nothing_of_what_it_holds() {
     let random = &mut Counter(10_500);
     let (ana, ben) = (Friend::new(random), Friend::new(random));
     let key = ExtensionKey::new(random);
-    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[named(&ana, "Ana")], random).unwrap();
+    let sealed = ben.talk.seal_alert_keys(&ben.newest(), &key.public(), &[named(&ana, "Ana")], &[], random).unwrap();
     assert_eq!(format!("{:?}", opened(&key, &sealed, random).unwrap()), "AlertKeys { number: Number { rotations: 0, n: 1 }, people: 1, .. }");
     assert!(!format!("{:?}", named(&ana, "Ana")).contains("Ana"));
 }

@@ -12585,7 +12585,7 @@
                         "properties": {
                           "name": {
                             "type": "string",
-                            "pattern": "^d\\.[A-Za-z0-9_-]{43}$"
+                            "pattern": "^(d\\.[A-Za-z0-9_-]{43}|g\\.[A-Za-z0-9_-]{22})$"
                           },
                           "messages": {
                             "minItems": 1,
@@ -17701,7 +17701,7 @@
     "/v1/ops/reports/{report}/review": {
       "post": {
         "operationId": "post_review",
-        "summary": "Dismiss, warn, restrict or escalate a person report, recorded with the reviewer",
+        "summary": "Dismiss, warn, restrict, escalate or close the group of a person report, recorded with the reviewer",
         "security": [
           {
             "review": []
@@ -17785,7 +17785,7 @@
                 "properties": {
                   "action": {
                     "type": "string",
-                    "enum": ["dismiss", "warn", "restrict", "escalate"]
+                    "enum": ["dismiss", "warn", "restrict", "escalate", "close"]
                   },
                   "reason": {
                     "type": "string",
@@ -17796,6 +17796,10 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "chat": {
+                    "type": "string",
+                    "pattern": "^g\\.[A-Za-z0-9_-]{22}$"
                   }
                 },
                 "required": ["action", "reason", "reviewer"],

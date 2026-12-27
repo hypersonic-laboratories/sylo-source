@@ -5,6 +5,15 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **Groups** (crypto objects spec, change `groups`, rules 384 to 388). The core's version is 6. New on `SyloCrypto`, in the module too:
+  `verifyGroupLog({ chat, entries, from, first })`, a group's log, whose `ChatLog` has `group` (`ChatGroup`: the maker, the members, the open
+  invites and the hash of the group's name); `checkChatKeySet` gives a group's set's `out`, `missed` and `name`; and `decodeObject` takes
+  `"chat-member"`. On a native instance alone, on `Talk`: `makeGroup`, `makeMemberEntry`, `openInvite`, `openGroupName` and `openMemberName`;
+  `openKeySet` takes `checks`, which the earlier secrets a group's set hands on are held to; `makeKeySet` takes `group`; `sealMessage` takes
+  `mentions`; and `sealAlertKeys` takes `groups`. A group's `ChatAlert` has `group` (its name, and `own`, whether `name` is one a member gave
+  themselves), and an empty `name` for a member whose own name the phone hasn't got; a direct chat's is as it was. The new codes are
+  `not_allowed`, `group_full` and `wrong_name`. No caller has to change. The module grew by 29.0 KiB raw (9.8 KiB compressed) to 1682.1 KiB
+  and 603.3 KiB by a local build; its budgets are 1686 and 605 KiB.
 - **A chat's alert on a phone** (crypto objects spec, change `talk`, rules 374 and 382). On a native instance alone: `Talk.sealAlertKeys({ chain,
   newest, alertPk, people })`, the one way the alert secret leaves the core, sealed to the key the phone keeps for its notification code; and
   `requestAlert(sealed)` and `openAlert({ request, sealed, shared, alert, now })`, which open that item and an alert in one step and give a
