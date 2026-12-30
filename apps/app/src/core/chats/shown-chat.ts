@@ -18,6 +18,7 @@ const WRITING: Readonly<Record<ChatStand, Writing>> = {
   closed: no("closed"),
   link_again: no("link_again"),
   read_only: no("not_connected"),
+  elsewhere: no("elsewhere"),
   paused: { may: true, waits: "for_computer" },
   card_needed: YES,
   waiting: { may: true, waits: "for_them" },
@@ -48,12 +49,20 @@ export class ShownChat {
   #from = 0;
   #view: OneChatView | undefined;
   #places: ReadonlyMap<string, number> = new Map();
+  /** Only a quiet read holds it, which opens no socket (./open-chat.ts `quiet`), until a screen does. */
+  #quiet: boolean;
 
-  constructor(account: string, other: Uint8Array, stand: ChatStand, onUnused: () => void) {
+  constructor(account: string, other: Uint8Array, stand: ChatStand, onUnused: () => void, quiet = false) {
     this.account = account;
     this.other = other;
     this.#stand = stand;
     this.#onUnused = onUnused;
+    this.#quiet = quiet;
+  }
+
+  /** Whether only a quiet read holds it: the chat it is over is opened quiet. */
+  get isQuiet(): boolean {
+    return this.#quiet;
   }
 
   get chat(): OpenChat | undefined {
@@ -74,10 +83,14 @@ export class ShownChat {
     this.#tell();
   }
 
-  /** What one screen holds of it. */
-  forScreen(): OneChat {
+  /** What one screen holds of it. A screen wakes a chat only a quiet read held; `quietly`, for another such read, doesn't. */
+  forScreen(quietly = false): OneChat {
     const view = (): OneChatView => this.#now();
     this.#users += 1;
+    if (!quietly && this.#quiet) {
+      this.#quiet = false;
+      this.#chat?.wake();
+    }
     let isOpen = true;
     return {
       get view() {
@@ -87,7 +100,7 @@ export class ShownChat {
         this.#listeners.add(listener);
         return () => this.#listeners.delete(listener);
       },
-      send: (words, answers) => this.#send(words, answers),
+      send: (words, answers, onLost) => this.#send(words, answers, onLost),
       retry: (key) => {
         const id = this.#idOf(key);
         if (id !== undefined) {
@@ -118,17 +131,17 @@ export class ShownChat {
     return this.#chat?.owes === true;
   }
 
-  #send(words: string, answers: string | undefined): boolean {
+  #send(words: string, answers: string | undefined, onLost: (() => void) | undefined): boolean {
     const chat = this.#chat;
     if (chat === undefined || !WRITING[chat.view.stand].may) {
       return false;
     }
     if (answers === undefined) {
-      return chat.send(words);
+      return chat.send(words, undefined, onLost);
     }
     // a message it answers is named by its id, and never by a place a server gave
     const reply = this.#idOf(answers);
-    return reply !== undefined && chat.send(words, reply);
+    return reply !== undefined && chat.send(words, reply, onLost);
   }
 
   /** The id of the message a row stands for: its own key, or the message in its place. */

@@ -1,5 +1,6 @@
 //! Talk (crypto objects spec, rules 371 to 376) over the vectors' values: the keys two secrets give, the box of a talk record and the record it
-//! is opened from, the talk card, and its check on the account's own chain and as a contact's.
+//! is opened from, the talk card, and its check on the account's own chain and as a contact's. From change `web-talk` (rule 389), the talk wrap
+//! that hands a web device the talk secret alone, and the keys that secret gives by itself.
 
 use super::peers::{chain_of, pinned_of, u32_of};
 use super::{Failure, In, Out, Outcome, Steady, misuse};
@@ -8,13 +9,40 @@ use crate::peers::Served;
 use crate::root::Root;
 use crate::secret::Secret;
 use crate::talk::{self, Card, Keys, Number, Public, Reader, ServedRecord};
+use crate::web_talk::{self, WrapOf};
 
 /// The operations this file runs.
-pub(super) const OPERATIONS: [&str; 6] = ["derive_talk_keys", "seal_talk", "open_talk", "make_talk_card", "verify_own_talk_card", "verify_talk_card"];
+pub(super) const OPERATIONS: [&str; 8] =
+    ["derive_talk_keys", "seal_talk", "open_talk", "make_talk_card", "verify_own_talk_card", "verify_talk_card", "seal_talk_wrap", "open_talk_wrap"];
+
+fn number_of(inputs: In<'_>) -> Result<Number, Failure> {
+    Ok(Number { rotations: u32_of(inputs, "rotations")?, n: u32_of(inputs, "n")? })
+}
 
 fn keys_of(inputs: In<'_>) -> Result<Keys, Failure> {
-    let number = Number { rotations: u32_of(inputs, "rotations")?, n: u32_of(inputs, "n")? };
-    Ok(Keys::new(inputs.array_of("account")?, number, Secret::copy_from(inputs.bytes("talk")?)?, Secret::copy_from(inputs.bytes("alert")?)?)?)
+    Ok(Keys::new(inputs.array_of("account")?, number_of(inputs)?, Secret::copy_from(inputs.bytes("talk")?)?, Secret::copy_from(inputs.bytes("alert")?)?)?)
+}
+
+/// `derive_talk_keys`: the three keys, or, from change `web-talk`, with no `alert`, the two the talk secret alone gives (rule 389).
+fn derive_talk_keys(inputs: In<'_>) -> Outcome {
+    if inputs.has("alert") {
+        return public_out(Out::new(), &keys_of(inputs)?.public()?).done();
+    }
+    let keys = Keys::talk_only(inputs.array_of("account")?, number_of(inputs)?, Secret::copy_from(inputs.bytes("talk")?)?)?;
+    let public = keys.talk_public()?;
+    Out::new().bytes("pk", &public.pk).bytes("spk", &public.spk).done()
+}
+
+fn seal_talk_wrap(inputs: In<'_>) -> Outcome {
+    let (account, device) = (inputs.array_of("account")?, inputs.array_of("device")?);
+    let of = WrapOf { talk: inputs.bytes("talk")?, account: &account, device: &device, pk: inputs.bytes("pk")?, number: number_of(inputs)? };
+    Out::new().bytes("envelope", &web_talk::seal_with(&of, inputs.bytes("file_key")?, inputs.bytes("ikm_e")?)?).done()
+}
+
+fn open_talk_wrap(inputs: In<'_>) -> Outcome {
+    let secret = Secret::copy_from(inputs.bytes("secret")?)?;
+    let keys = web_talk::open(&secret, &inputs.array_of("account")?, &inputs.array_of("device")?, number_of(inputs)?, inputs.bytes("envelope")?)?;
+    Out::new().bytes("talk", keys.expose().0).done()
 }
 
 fn root_of(inputs: In<'_>) -> Result<Root, Failure> {
@@ -55,7 +83,7 @@ fn verify_talk_card(inputs: In<'_>) -> Outcome {
 
 pub(super) fn run(operation: &str, inputs: In<'_>) -> Outcome {
     match operation {
-        "derive_talk_keys" => public_out(Out::new(), &keys_of(inputs)?.public()?).done(),
+        "derive_talk_keys" => derive_talk_keys(inputs),
         "seal_talk" => {
             let (secret, item) = (inputs.bytes("secret")?, inputs.text("item")?);
             let sealed = talk::seal_box_with(secret, item, &keys_of(inputs)?, inputs.bytes("file_key")?, inputs.bytes("ikm_e")?)?;
@@ -63,11 +91,14 @@ pub(super) fn run(operation: &str, inputs: In<'_>) -> Outcome {
         }
         "open_talk" => open_talk(inputs),
         "make_talk_card" => {
-            let card = talk::make_card(&root_of(inputs)?, &keys_of(inputs)?, inputs.uint("at")?, &mut Steady)?;
+            // Rule 375's inputs, which hold no `head`: the card a build of change `talk` made (rule 391).
+            let card = talk::make_card(&root_of(inputs)?, &keys_of(inputs)?, None, inputs.uint("at")?, &mut Steady)?;
             Out::new().bytes("card", &card).done()
         }
         "verify_own_talk_card" => card_out(&talk::verify_own_card(&chain_of(inputs)?, inputs.bytes("card")?)?),
         "verify_talk_card" => verify_talk_card(inputs),
+        "seal_talk_wrap" => seal_talk_wrap(inputs),
+        "open_talk_wrap" => open_talk_wrap(inputs),
         _ => Err(misuse(alloc::format!("no talk operation `{operation}`"))),
     }
 }

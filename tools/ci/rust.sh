@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs the Rust checks in crypto/: the crate gates (the allowlist and release age, the reviewed proc macros, cargo-deny, cargo-vet and its
 # policy and store), the release guard's own test, the shipped build's and the refusals' own tests, rustfmt, the Clippy bans' escapes, Clippy
-# (no warning, and every ban flagged where it's called on purpose), Clippy as the module ships, the tests, the docs, Clippy for wasm32, then
-# the WebAssembly module: its two builds, that neither release build turns on the test-only inputs, that neither holds a path of this machine,
-# that the release module builds again to the same bytes, and its tests in Node and workerd.
+# (no warning, and every ban flagged where it's called on purpose), Clippy as the modules ship, the tests, the docs, Clippy for wasm32, then
+# the WebAssembly module: its three builds (the Workers' release module, the key page's and the test build), that no release build turns on the
+# test-only inputs, that none holds a path of this machine, that both release modules build again to the same bytes, and its tests in Node and
+# workerd.
 # Every run first refuses an environment, a toolchain pin or a workspace that would change it. None of our
 # graph compiles unless the gates passed; after that every check runs even when one before it failed. It needs bash, Node, Python 3.11 or
 # later, rustup and the toolchain crypto/rust-toolchain.toml pins (`rustup toolchain install` in crypto/), and no git checkout. Usage:
@@ -12,8 +13,8 @@
 #                                       which only `guard` and the run of all of it make, so a run's many jobs don't all ask at once); a pass
 #                                       writes the stamp every build of the module requires
 #   tools/ci/rust.sh guard              all the crate gates, then the release guard, which a production deploy runs first
-#   tools/ci/rust.sh wasm [<which>]     the module, once the gates passed on these inputs: `all` (the default) its two builds, `shipped` the
-#                                       release module alone, `release` the release guard and then the release module alone
+#   tools/ci/rust.sh wasm [<which>]     the module, once the gates passed on these inputs: `all` (the default) its three builds, `shipped` the
+#                                       two release modules alone (the Workers' and the key page's), `release` the release guard and then them
 #   tools/ci/rust.sh mobile <platform> <which>
 #                                       the mobile binding for `android` or `ios`, once the gates passed on these inputs: `release` or
 #                                       `vectors` (the test build) its static libraries, `tests` its tests for the emulator or the simulator
@@ -486,9 +487,11 @@ module_paths() {
   py paths "$1" "$(native_path "${root}")" "$(native_path "$(cargo_home)")" "$(native_path "$(rustup_home)")" "$(native_path "${HOME:-}")"
 }
 
-# The WebAssembly module's builds, into crypto/wasm/dist/wasm: the release module, and with `all` the test build with the core's vector
-# dispatcher and test-only inputs. A cdylib alone, so LTO applies; a 128 KiB stack, as every instance's memory starts with it and the core
-# recurses at most 32 deep (crypto/wasm/src/tape.rs).
+# The WebAssembly module's builds, into crypto/wasm/dist/wasm: the release module every Worker, the web app and the tools load, with the
+# `workers` feature, which leaves out the calls a key page makes with a web device's talk handle and its store of chats (a chat's reading side,
+# which no Worker makes); the key page's, the build without it, which has them; and with `all` the test build with the core's vector
+# dispatcher and test-only inputs. Each a cdylib alone, so LTO applies; a 128 KiB stack, as every instance's memory starts with it and the
+# core recurses at most 32 deep (crypto/wasm/src/tape.rs).
 readonly WASM_STACK=131072
 # Fails unless a shipped artifact holds only the key page origins rule 249 fixes: staging's and production's, and no other `https://keys.*.sylo.im`. A
 # dev build names its owner's origin in SYLO_DEV_KEY_ORIGIN and then holds that and production's instead (the rule itself is tools/ci/key-origins.sh, which
@@ -499,32 +502,76 @@ only_key_origins() {
   "${root}/tools/ci/key-origins.sh" "${mode[@]}" "$@"
 }
 
-build_wasm() {
-  local out="${root}/crypto/wasm/dist/wasm" built=target/wasm32-unknown-unknown/wasm/sylo_crypto_wasm.wasm lock="$1" which="${2:-all}" flags
-  stamp_matches || return 1
+# One build of the module, copied to dist/wasm as $2. Arguments: --locked or --frozen, the file's name, then cargo's feature options, if any.
+build_one_wasm() {
+  local out="${root}/crypto/wasm/dist/wasm" built=target/wasm32-unknown-unknown/wasm/sylo_crypto_wasm.wasm lock="$1" name="$2" flags
   flags="$(remap_flags)" || return 1
-  mkdir -p -- "${out}"
-  # A build that ships finds only the release module here, never a test build left by an earlier one.
-  rm -f -- "${out}/sylo_crypto.wasm" "${out}/sylo_crypto_vectors.wasm"
   CARGO_ENCODED_RUSTFLAGS="${flags}" cargo rustc "${lock}" -p sylo-crypto-wasm --target wasm32-unknown-unknown --profile wasm --crate-type cdylib \
-    -- -C "link-arg=-zstack-size=${WASM_STACK}" &&
-    cp -- "${built}" "${out}/sylo_crypto.wasm" && module_paths "${out}/sylo_crypto.wasm" && only_key_origins "${out}/sylo_crypto.wasm" || return 1
-  if [[ ${which} != all ]]; then return 0; fi
-  CARGO_ENCODED_RUSTFLAGS="${flags}" cargo rustc "${lock}" -p sylo-crypto-wasm --target wasm32-unknown-unknown --profile wasm --crate-type cdylib \
-    --features vectors -- -C "link-arg=-zstack-size=${WASM_STACK}" &&
-    cp -- "${built}" "${out}/sylo_crypto_vectors.wasm" && module_paths "${out}/sylo_crypto_vectors.wasm"
+    "${@:3}" -- -C "link-arg=-zstack-size=${WASM_STACK}" &&
+    cp -- "${built}" "${out}/${name}" && module_paths "${out}/${name}"
 }
 
-# The release module once more, from a copy of its inputs at another path with nothing built there, must be the bytes this checkout built: a
-# signature on the key page vouches for CI's module only because the signer's own build of the commit is the same file (apps/keys/SIGNING.md).
-# Measured: on one host triple the path, the toolchain's folders, the user and an earlier build change nothing; this holds a change that would.
+# What the modules are built from, as one sha256: crypto/ but its build output (as copy_inputs copies it) and the scripts that build them.
+# Run from crypto/.
+module_inputs() {
+  {
+    find . \( -name target -o -name node_modules -o -name dist \) -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --
+    (cd -- "${root}" && sha256sum -- tools/ci/rust.sh tools/ci/rust_checks.py tools/ci/key-origins.sh tools/ci/toolchain.sh tools/ci/toolchain/lock.json)
+  } | sha256sum
+}
+
+# The release modules a build replaces must be the ones it makes when dist/wasm says they were built from these same inputs (its
+# inputs.sha256, which each build writes): this checks a module put there by another build, such as a cache's, against these inputs, the key
+# page's included. A build of other inputs replaces them as it may. Arguments: dist/wasm, the inputs' sum, then what to do (`before` prints
+# the modules' sums to keep, `after` compares the kept sums, given after it, with the new modules').
+same_inputs_modules() {
+  local out="$1" from="$2" name sum
+  case "$3" in
+    before)
+      if [[ ! -f ${out}/inputs.sha256 || "$(<"${out}/inputs.sha256")" != "${from}" ]]; then return 0; fi
+      for name in sylo_crypto.wasm sylo_crypto_key_page.wasm; do
+        if [[ -f ${out}/${name} ]]; then printf '%s %s\n' "${name}" "$(sha256sum <"${out}/${name}")"; fi
+      done
+      ;;
+    after)
+      while read -r name sum; do
+        [[ -n ${name} ]] || continue
+        if [[ "$(sha256sum <"${out}/${name}")" != "${sum}" ]]; then
+          log "${out}/${name} isn't the module these inputs build: another build of the same inputs (a cache's?) left other bytes there"
+          return 1
+        fi
+      done <<<"$4"
+      ;;
+  esac
+}
+
+build_wasm() {
+  local out="${root}/crypto/wasm/dist/wasm" lock="$1" which="${2:-all}" from kept
+  stamp_matches || return 1
+  mkdir -p -- "${out}"
+  from="$(module_inputs)" && kept="$(same_inputs_modules "${out}" "${from}" before)" || return 1
+  # A build that ships finds only the release modules here, never a test build left by an earlier one.
+  rm -f -- "${out}/sylo_crypto.wasm" "${out}/sylo_crypto_key_page.wasm" "${out}/sylo_crypto_vectors.wasm" "${out}/inputs.sha256"
+  build_one_wasm "${lock}" sylo_crypto.wasm --features workers && only_key_origins "${out}/sylo_crypto.wasm" || return 1
+  build_one_wasm "${lock}" sylo_crypto_key_page.wasm && only_key_origins "${out}/sylo_crypto_key_page.wasm" || return 1
+  same_inputs_modules "${out}" "${from}" after "${kept}" && printf '%s\n' "${from}" >"${out}/inputs.sha256" || return 1
+  if [[ ${which} != all ]]; then return 0; fi
+  build_one_wasm "${lock}" sylo_crypto_vectors.wasm --features vectors
+}
+
+# The release modules once more, from a copy of their inputs at another path with nothing built there, must be the bytes this checkout built:
+# a signature on the key page vouches for CI's key page module only because the signer's own build of the commit is the same file
+# (apps/keys/SIGNING.md), and the Hub's signer pins the Workers' one the same way. Measured: on one host triple the path, the toolchain's
+# folders, the user and an earlier build change nothing; this holds a change that would.
 module_repeats() {
   local copy="${tmpdir}/repeat-copy" built="${root}/crypto/wasm/dist/wasm/sylo_crypto.wasm" rebuilt first again
+  local key_page="${root}/crypto/wasm/dist/wasm/sylo_crypto_key_page.wasm" key_page_again key_page_first
   rebuilt="${copy}/crypto/wasm/dist/wasm/sylo_crypto.wasm"
-  first="$(sha256sum <"${built}")" || return 1
+  key_page_again="${copy}/crypto/wasm/dist/wasm/sylo_crypto_key_page.wasm"
+  first="$(sha256sum <"${built}")" && key_page_first="$(sha256sum <"${key_page}")" || return 1
   copy_inputs "${copy}" && (cd -- "${copy}/crypto" && write_stamp) || return 1
-  # Two files, and the second not there until the copy builds it: one module hashed twice would pass whatever the build did.
-  if [[ -e ${rebuilt} || ${rebuilt} -ef ${built} ]]; then
+  # Two files each, and the second not there until the copy builds it: one module hashed twice would pass whatever the build did.
+  if [[ -e ${rebuilt} || ${rebuilt} -ef ${built} || -e ${key_page_again} || ${key_page_again} -ef ${key_page} ]]; then
     log "the copy at ${copy} already holds a module, or is this checkout: nothing would be built again"
     return 1
   fi
@@ -538,21 +585,30 @@ module_repeats() {
     log "the release module isn't repeatable: sha256 ${first%% *} here, ${again%% *} built again from a clean copy at ${copy}"
     return 1
   fi
+  again="$(sha256sum <"${key_page_again}")" || return 1
+  if [[ ${key_page_first%% *} != "${again%% *}" ]]; then
+    log "the key page's release module isn't repeatable: sha256 ${key_page_first%% *} here, ${again%% *} built again from a clean copy at ${copy}"
+    return 1
+  fi
   log "the release module, built twice from these inputs: sha256 ${first%% *}"
+  log "the key page's release module, built twice from these inputs: sha256 ${key_page_first%% *}"
 }
 
 # The test-only inputs (crypto objects spec, rule 17) live behind the core's test-inputs feature; no release build may turn it on. Cargo's own
 # feature resolution for each shipped build, dev-dependencies left out, must not list it among the core's features. Only the inverted tree
-# names the features a package's own [features] turn on in a dependency.
+# names the features a package's own [features] turn on in a dependency. An entry is a package and a target, and the features its build
+# turns on, if any: the Workers' module is the module with `workers`.
 no_test_inputs() {
-  local package target tree failed=0
+  local package target features tree failed=0
+  local -a with
   for package in sylo-crypto-core:x86_64-unknown-linux-gnu sylo-crypto-core:wasm32-unknown-unknown sylo-crypto-wasm:wasm32-unknown-unknown \
-    sylo-crypto-mobile:aarch64-linux-android sylo-crypto-mobile:aarch64-apple-ios sylo-crypto-native:aarch64-apple-darwin \
-    sylo-crypto-native:x86_64-pc-windows-msvc sylo-crypto-native:x86_64-unknown-linux-gnu; do
-    target="${package#*:}"
-    tree="$(cargo tree --frozen -e features,no-dev -i sylo-crypto-core -p "${package%%:*}" --target "${target}" --prefix none)" || return 1
+    sylo-crypto-wasm:wasm32-unknown-unknown:workers sylo-crypto-mobile:aarch64-linux-android sylo-crypto-mobile:aarch64-apple-ios \
+    sylo-crypto-native:aarch64-apple-darwin sylo-crypto-native:x86_64-pc-windows-msvc sylo-crypto-native:x86_64-unknown-linux-gnu; do
+    target="${package#*:}" features="" with=()
+    if [[ ${target} == *:* ]]; then features="${target#*:}" target="${target%%:*}" with=(--features "${features}"); fi
+    tree="$(cargo tree --frozen -e features,no-dev -i sylo-crypto-core -p "${package%%:*}" --target "${target}" "${with[@]}" --prefix none)" || return 1
     if grep -q 'feature "test-inputs"' <<<"${tree}"; then
-      log "${package%%:*} for ${target} builds with test-inputs"
+      log "${package%%:*} for ${target}${features:+ with ${features}} builds with test-inputs"
       failed=1
     fi
   done
@@ -871,15 +927,22 @@ clippy_bans() {
     { tail -n 20 -- "${tmpdir}/clippy.log" >&2 && return 1; }
 }
 
-# Clippy over the module as it ships: for wasm32, under its profile, with its default features, so code only the release build compiles
-# (under cfg(not(debug_assertions)), or a feature the tests turn on) is linted too; the core builds in it as the module's dependency. The
-# clippy_bans_shipped example calls each ban only under those cfgs, and the run must flag each call and report nothing else.
+# Clippy over the modules as they ship: for wasm32, under their profile, with their features (`workers` for the Workers' module, none for the
+# key page's), so code only a release build compiles (under cfg(not(debug_assertions)), or a feature the tests turn on) is linted too; the core
+# builds in each as the module's dependency. The clippy_bans_shipped example calls each ban only under those cfgs, and each run must flag each
+# call and report nothing else.
 clippy_shipped() {
-  touch -c -- wasm/examples/clippy_bans_shipped.rs || return 1
-  CARGO_BUILD_WARNINGS=warn cargo clippy --frozen --keep-going -p sylo-crypto-wasm --target wasm32-unknown-unknown --profile wasm --lib \
-    --example clippy_bans_shipped --message-format json -- "${FORBID[@]}" >"${tmpdir}/clippy-shipped.json" 2>"${tmpdir}/clippy-shipped.log" || true
-  py clippy-bans clippy.toml "${tmpdir}/metadata.json" "${tmpdir}/clippy-shipped.json" sylo-crypto-wasm=clippy_bans_shipped ||
-    { tail -n 20 -- "${tmpdir}/clippy-shipped.log" >&2 && return 1; }
+  local features
+  local -a with
+  for features in workers ""; do
+    with=()
+    if [[ -n ${features} ]]; then with=(--features "${features}"); fi
+    touch -c -- wasm/examples/clippy_bans_shipped.rs || return 1
+    CARGO_BUILD_WARNINGS=warn cargo clippy --frozen --keep-going -p sylo-crypto-wasm --target wasm32-unknown-unknown --profile wasm --lib "${with[@]}" \
+      --example clippy_bans_shipped --message-format json -- "${FORBID[@]}" >"${tmpdir}/clippy-shipped.json" 2>"${tmpdir}/clippy-shipped.log" || true
+    py clippy-bans clippy.toml "${tmpdir}/metadata.json" "${tmpdir}/clippy-shipped.json" sylo-crypto-wasm=clippy_bans_shipped ||
+      { tail -n 20 -- "${tmpdir}/clippy-shipped.log" >&2 && return 1; }
+  done
 }
 
 # Warnings fail these commands' builds, as Clippy's do; set per command, so a copy's own run of rust.sh inherits nothing.
@@ -2625,14 +2688,14 @@ main() {
     lint_escapes "${tmpdir}/metadata.json"
   check "the scan refuses what it must, wherever it sits under crypto/" lint_refuses
   check "clippy, which flags every ban in the clippy_bans examples and nothing else" clippy_bans
-  check "clippy as the module ships, which flags every ban in the clippy_bans_shipped example and nothing else" clippy_shipped
+  check "clippy as the modules ship, which flags every ban in the clippy_bans_shipped example and nothing else" clippy_shipped
   check "tests" denied cargo test --frozen --workspace
   check "docs" denied env RUSTDOCFLAGS="-D warnings" cargo doc --frozen --workspace --no-deps --document-private-items
   check "clippy (core, wasm32)" denied cargo clippy --frozen -p sylo-crypto-core --target wasm32-unknown-unknown -- "${FORBID[@]}"
   check "clippy (wasm, wasm32)" denied cargo clippy --frozen -p sylo-crypto-wasm --target wasm32-unknown-unknown --all-features -- "${FORBID[@]}"
   check "no test-only inputs in release builds" no_test_inputs
   check "the WebAssembly module, with no path of this machine" denied build_wasm --frozen all
-  check "the release module is the same bytes built again, from a clean copy at another path" module_repeats
+  check "the release modules are the same bytes built again, from a clean copy at another path" module_repeats
   # The module's own tests, in Node and in workerd: the API, every vector case the core runs, and the size budget.
   check "the WebAssembly module's tests (Node, workerd)" pnpm --dir "${root}" --filter @sylo/crypto test
   stop_if_failed

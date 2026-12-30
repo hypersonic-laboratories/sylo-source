@@ -9,6 +9,10 @@ import { RELEASE } from "@/release";
 import { filePathOf } from "../../../test-support/file-path";
 import { ChatsScreen } from "./ChatsScreen";
 import { unsentWords } from "./chat-words";
+import { GroupChatScreen } from "./GroupChatScreen";
+import { GroupInviteScreen } from "./GroupInviteScreen";
+import { GroupPageScreen } from "./GroupPageScreen";
+import { NewGroupScreen } from "./NewGroupScreen";
 import { NewMessageScreen } from "./NewMessageScreen";
 import { PersonChatScreen } from "./PersonChatScreen";
 import { SidebarPeople } from "./SidebarPeople";
@@ -42,6 +46,7 @@ vi.mock("@/session/session", () => ({ useSession: (pick: (session: object) => un
 vi.mock("@/i18n/updates", () => ({ useLanguageUpdates: () => undefined }));
 vi.mock("@/design", () => ({
   layout: { hit: 44, gutter: { compact: 16 }, sheetPad: 20 },
+  space: { 24: 24 },
   useTheme: () => ({ colors: { bg: {}, text: {}, accent: {} } }),
   useReducedMotion: () => true,
   useScreenFocused: () => true,
@@ -61,7 +66,7 @@ vi.mock("@/features/sidechats/title", () => ({ threadTitle: (title: string) => t
 vi.mock("@/features/sidechats/parts", () => at.parts("SectionLabel"));
 vi.mock("@/features/sidechats/store", () => ({ useSideChats: (pick: (state: object) => unknown) => pick({ threads: [], drawer: true }) }));
 vi.mock("@/ui", () => ({
-  ...at.parts("Text", "Button", "GlassIconButton", "PressableScale", "DetailSheet"),
+  ...at.parts("Text", "Button", "GlassIconButton", "PressableScale", "DetailSheet", "Field", "Segmented", "SheetCard", "SheetSection"),
   useSheetClose: () => ({ leaving: false, close: () => undefined }),
 }));
 vi.mock("@/ui/BackButton", () => at.parts("BackButton"));
@@ -71,10 +76,15 @@ vi.mock("./ChatSearch", () => ({ ...at.parts("ChatSearch"), SEARCH_ROOM: 76 }));
 vi.mock("./ChatMenu", () => at.parts("ChatMenu"));
 vi.mock("./ChatParts", () => at.parts("Bones", "FirstMessage", "InBoxPlace"));
 vi.mock("./go-to-chat", () => ({ goToSylo: () => undefined }));
-vi.mock("./ListRows", () => at.parts("ListedRow", "SideChatRow", "SyloListRow", "ContactRow"));
+vi.mock("./ListRows", () => at.parts("ListedRow", "SideChatRow", "SyloListRow", "ContactRow", "GroupListRow", "InviteRow"));
 vi.mock("./PersonComposer", () => at.parts("PersonComposer"));
 vi.mock("./PersonHeader", () => at.parts("PersonHeader"));
 vi.mock("./PersonRow", () => at.parts("PersonRow"));
+vi.mock("./GroupComposer", () => at.parts("GroupComposer"));
+vi.mock("./GroupFaces", () => at.parts("FacesPlate", "GroupDisc"));
+vi.mock("./GroupHeader", () => at.parts("GroupHeader"));
+vi.mock("./GroupParts", () => at.parts("Choose", "Confirm", "MemberRow", "PickRow", "Problem"));
+vi.mock("./GroupRow", () => at.parts("GroupRow"));
 vi.mock("./use-sylo-row", () => ({ useSyloRow: () => ({ name: "Sylo", unread: false }) }));
 
 let root: HookRoot;
@@ -107,7 +117,7 @@ describe("with no chats", () => {
   });
 
   it("the sidebar has no People", () => {
-    draw(createElement(SidebarPeople));
+    draw(createElement(SidebarPeople, { open: true }));
     expect(at.drawn).toEqual([]);
   });
 
@@ -117,7 +127,7 @@ describe("with no chats", () => {
   });
 
   it("their addresses lead to Chat and draw nothing", () => {
-    for (const screen of [ChatsScreen, NewMessageScreen, PersonChatScreen]) {
+    for (const screen of [ChatsScreen, NewMessageScreen, PersonChatScreen, GroupChatScreen, NewGroupScreen, GroupPageScreen, GroupInviteScreen]) {
       at.went.length = 0;
       draw(createElement(screen));
       expect([screen.name, ...at.went]).toEqual([screen.name, "replace /chat"]);
@@ -127,7 +137,7 @@ describe("with no chats", () => {
 
   it("each of these does show with chats, so the ones above can fail", () => {
     at.session.chats = new ExampleChats();
-    draw(createElement(SidebarPeople));
+    draw(createElement(SidebarPeople, { open: true }));
     expect(at.drawn).toContain("View");
     expect(given(usePeopleUnread)).toBe(true);
     expect(unsentWords(given(() => useUnsentMessages(at.session.chats as ExampleChats)) as number)).toBeDefined();
@@ -154,15 +164,24 @@ describe("where the rest of the app leads to them", () => {
   );
 
   it("is these places, and each takes the part that is nothing with no chats", () => {
-    expect(Object.fromEntries([...takes].filter(([file]) => !file.startsWith("screens/chats/")).sort())).toEqual({
+    // the routes' own screens (over the app on a phone, in Chat's main column in the desktop window) are this folder's screens, each nothing with no chats
+    expect(
+      Object.fromEntries([...takes].filter(([file]) => !file.startsWith("screens/chats/") && !file.startsWith("screens/(app)/chat/people/")).sort()),
+    ).toEqual({
       "app/(app)/chat/index.tsx": ["use-people-unread"],
       "features/hub/HubHome.tsx": ["use-people-unread"],
       "features/people/ContactScreen.tsx": ["ContactChat"],
-      "features/people/report-chat.ts": ["chat-address"],
+      "features/people/blocks.ts": ["groups-follow-people"],
+      "features/people/people-stores.ts": ["groups-follow-people"],
+      "features/people/report-chat.ts": ["chat-address", "group-address", "group-people"],
+      "features/people/requests/request-menu.ts": ["groups-follow-people"],
       "features/settings/LogOutScreen.tsx": ["chat-words"],
-      "features/sidechats/SidebarBody.tsx": ["SidebarPeople"],
+      "features/settings/hand-on.ts": ["group-words"],
+      "features/sidechats/SidebarBody.tsx": ["desk-pane", "SidebarPeople"],
       "nav/TabHeader.tsx": ["use-people-unread"],
       "nav/sylonav/useBar.ts": ["use-people-unread"],
+      // the desktop window's alerts, linked only where the session has chats (./desk-alerts.test.ts)
+      "session/owner.ts": ["desk-alerts-here"],
     });
   });
 

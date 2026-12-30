@@ -2504,7 +2504,7 @@ msgstr "Agregar un dato o importar recuerdos"
 
 #: src/features/mepedia/PictureControl.tsx
 msgid "Add a picture"
-msgstr "Agregar una imagen"
+msgstr "Añadir una imagen"
 
 #: src/features/mepedia/PictureControl.tsx
 msgid "Add a picture for {pageName}"
@@ -3314,7 +3314,7 @@ msgstr "Cambiar esto"
 
 #: src/features/library/details.ts
 msgid "Changed"
-msgstr "Modificado"
+msgstr "Cambiado"
 
 #: src/features/mepedia/history.ts
 msgid "Changed a sensitive fact"
@@ -7182,7 +7182,7 @@ msgstr "Nada que ver aún. Las páginas aparecerán aquí a medida que tu Sylo c
 
 #: src/features/library/storage/bucket.ts
 msgid "Nothing was added."
-msgstr "No se agregó nada."
+msgstr "No se añadió nada."
 
 #: src/features/mepedia/sources/view.ts
 msgid "Nothing was forgotten. Each fact also came from somewhere else, so they stay."
@@ -8484,7 +8484,7 @@ msgstr "Renombrar tarea"
 
 #: src/features/mepedia/noted/fact-detail.ts
 msgid "Replaced"
-msgstr "Reemplazado"
+msgstr "Reemplazada"
 
 #: src/features/mepedia/noted/view.ts
 msgid "Replaced {words}"
@@ -10620,7 +10620,7 @@ msgstr "Hoy"
 
 #: src/features/library/words.ts
 msgid "Today at {time}"
-msgstr "Hoy a las {time}"
+msgstr "Hoy, {time}"
 
 #: src/features/things/time.ts
 msgid "Today, {time}"
@@ -10930,6 +10930,7 @@ msgid "Use password"
 msgstr "Usar contraseña"
 
 #: src/features/library/storage/parts.tsx
+msgctxt "space, after a size"
 msgid "used"
 msgstr "usados"
 
@@ -11450,7 +11451,7 @@ msgstr "Ayer"
 
 #: src/features/library/words.ts
 msgid "Yesterday at {time}"
-msgstr "Ayer a las {time}"
+msgstr "Ayer, {time}"
 
 #: src/features/things/time.ts
 msgid "Yesterday, {time}"

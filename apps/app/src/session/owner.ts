@@ -44,7 +44,8 @@ import { closeCache, openCache, openCacheSealedAtRest, prepareShelf, readCached,
 import { firstFrame } from "@/core/chat/first-frame";
 import { type ChatInput, chatStore } from "@/core/chat/use-chat";
 import { chatsHere } from "@/core/chats/chats";
-import { openPhoneSocket } from "@/core/chats/phone-socket";
+import { openPhoneSocket, openWindowSocket } from "@/core/chats/phone-socket";
+import { type KeyPageState, keyPageOf, webChainOf, webChatsSource } from "@/core/chats/web-chats";
 import { endWebLogin } from "@/core/companion/end-login";
 import { takeStorageNotice } from "@/core/companion/storage-notice";
 import { companionCore as buildCompanionCore, companion, companionChatInput } from "@/core/companion/use-companion";
@@ -60,6 +61,8 @@ import { windowHome } from "@/core/desktop/home";
 import { backTeller } from "@/core/desktop/home-back";
 import { carriesRotationAtHome, type TakeInSource } from "@/core/desktop/home-commands";
 import { desktopDrop } from "@/core/desktop/home-drop";
+import { askHostFacts } from "@/core/desktop/home-facts";
+import { windowNative } from "@/core/desktop/native-window";
 import { openCrypto } from "@/core/device/crypto";
 import { dropEarlyOpen } from "@/core/device/early-open";
 import type { FetchFn } from "@/core/device/enroll";
@@ -96,6 +99,7 @@ import { placeForCode } from "@/core/pairing/open-approvers";
 import type { PairingSources } from "@/core/pairing/use-pairing";
 import { ContactsClient } from "@/core/people/contacts-client";
 import { Mismatched } from "@/core/people/mismatched";
+import { readOwnRecord } from "@/core/people/own-line";
 import { createPeople } from "@/core/people/people";
 import { photoShelf } from "@/core/people/photo-shelf";
 import { PinFollows } from "@/core/people/pin-follows";
@@ -157,6 +161,7 @@ import { ASKED_ROUTE, DEVICES_ROUTE } from "@/features/pairing/here";
 import { heardOnDesktop, joinAsk } from "@/features/pairing/join-ask";
 import { createRequestDeck } from "@/features/people/requests/request-deck";
 import { peopleTapped } from "@/features/people/requests/request-open";
+import { CHATS_LINK, type DeskAlerts, deskAlertsHere } from "@/features/people-chats/desk-alerts-here";
 import { useActivity } from "@/features/settings/activity/store";
 import { customCore } from "@/features/settings/custom/use-custom-core";
 import { linkDownload } from "@/features/settings/data/live-download";
@@ -185,7 +190,7 @@ import { linkLockedRelay } from "@/features/web-device/locked-relay";
 import { keyPage } from "@/features/web-device/use-key-page";
 import { DESKTOP, onNotificationClick } from "@/nav/desktop";
 import { characterOf } from "@/presence/looks";
-import { RELEASE } from "@/release";
+import { chatsDesktopHolds, RELEASE } from "@/release";
 import { heardDeviceMaking, showKeptProfile, useOnboarding } from "@/state/onboarding";
 import { shell, shellOwnerOf } from "@/state/shell";
 import { i18n } from "../i18n";
@@ -235,6 +240,12 @@ const PIN_RETRY_MAX_MS = 30_000;
 
 /** How long a dropped Locked host registration waits before it asks the device again. */
 const LOCK_HOST_RETRY_MS = 10_000;
+
+/**
+ * Whether this computer may have chats in the desktop app's window (release.ts `chatsDesktopHolds`: on a Mac, macOS 26 or later): the app's facts read once,
+ * from the app itself, and only in a build that has them in the window at all, so no other build asks the app anything for it.
+ */
+const WINDOW_HOLDS_CHATS: boolean = DESKTOP && RELEASE.chatsDesktop && chatsDesktopHolds(askHostFacts(windowNative()?.door));
 
 /** What the person would like to be called, as onboarding holds it: Mepedia reads a fact said of them by it as theirs. */
 const personName = (): string | undefined => useOnboarding.getState().personName ?? undefined;
@@ -381,6 +392,8 @@ class SessionOwner {
           peers: RELEASE.peers,
           // and for its talk keys (release.ts)
           talkKeys: RELEASE.talkKeys,
+          // and for chats, whose browsers a full device gives the talk secrets and turns the card for (release.ts); 15h adds a browser's own switch
+          chats: RELEASE.chats,
         });
       }
       dropEarlyOpen();
@@ -1229,7 +1242,10 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     tell(useOnboarding.getState());
     return useOnboarding.subscribe(tell);
   }, []);
-  useEffect(() => onNotificationClick((kind) => taps.heard({ kind, id: undefined, link: desktopClickLink(kind) })), [taps]);
+  // the desktop's alerts for the chats with people, while there are any (below): a click on one opens the chat it told of
+  const deskAlertsRef = useRef<DeskAlerts | undefined>(undefined);
+  const chatClickLink = (kind: string) => (kind === "chat" ? (deskAlertsRef.current?.clickLink() ?? CHATS_LINK) : undefined);
+  useEffect(() => onNotificationClick((kind) => taps.heard({ kind, id: undefined, link: desktopClickLink(kind) ?? chatClickLink(kind) })), [taps]);
   // the desktop app has no push token: it hears a device asking to join by asking the backend every 20 seconds while it is on the account, and
   // puts a sheet over the conversation for each new ask (backend API spec, rules 154 and 156; features/pairing/JoinAskSheet.tsx)
   const joinApiOrigin = endpoints.ok ? endpoints.value.apiOrigin : undefined;
@@ -1260,10 +1276,18 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   const contacts = useMemo(() => (RELEASE.peers && !isCompanion && chat !== undefined ? new ContactsClient(chat) : undefined), [chat, isCompanion]);
   useEffect(() => (contacts === undefined ? undefined : () => contacts.dispose()), [contacts]);
   // the person's own blocks, standing and Terms record (core/people): each write is signed by this device, so only once it is on the account;
-  // a block or an unblock tells the Sylo once the backend took it (core/people/told-blocks.ts, rule 1113)
+  // a block or an unblock tells the Sylo once the backend took it (core/people/told-blocks.ts, rule 1113), and nudges the account's own
+  // object to ask the backend again where this device has chats (`chats` below; chats spec, rule 25)
+  const freshRef = useRef<(() => void) | undefined>(undefined);
   const people = useMemo(() => {
     const backend = isSignedIn && isOnAccount && sessions !== undefined ? device?.people?.(() => sessions.backendToken()) : undefined;
-    return backend !== undefined && contacts !== undefined ? blocksTellSylo(backend, () => contacts) : backend;
+    return backend !== undefined && contacts !== undefined
+      ? blocksTellSylo(
+          backend,
+          () => contacts,
+          () => freshRef.current?.(),
+        )
+      : backend;
   }, [isSignedIn, isOnAccount, sessions, device, contacts]);
   // the contact pins handed to the Sylo after a move home or back, a fresh cloud object or a rotation (core/people/pin-keeper.ts): on a full
   // device alone, which `pins` gives only where the build keeps contacts
@@ -1280,23 +1304,81 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     [chat, contacts, pinSource, mismatched, follows],
   );
   const peoplePlace = Platform.OS === "ios" || Platform.OS === "android" ? "phone" : DESKTOP ? "desktop" : "web";
-  // the person's chats with other people (core/chats/chats.ts), behind `RELEASE.chats`: on a phone alone, and never in a companion
+  // a browser's key page, as its chats reach it: whether it holds a web device, kept current here, so a page set up or signed out makes its chats anew;
+  // a lock and an unlock are the chats' own to follow (chats spec, rule 55.2)
+  const onWebKeys = useCallback((listener: () => void) => webKeyPage?.client.onState(listener) ?? (() => undefined), [webKeyPage]);
+  const webKeyState = useExternal(
+    onWebKeys,
+    useCallback((): KeyPageState | undefined => webKeyPage?.client.state, [webKeyPage]),
+  );
+  const isWebPaired = webKeyState === "locked" || webKeyState === "unlocked";
+  // nobody's keys are found not to match in a browser, which keeps no pins (rule 55.4)
+  const webMismatched = useMemo(() => new Mismatched(), []);
+  const webAccount = companionLogin.state === "kept" ? companionCore : undefined;
+  // a browser's chats, behind `RELEASE.chatsWeb` too: a web device the person gave its chats, its keys in its key page (core/chats/web-chats.ts); the line
+  // and the cards it reads from the backend with the web login's session, its chain the one its login's pin verified, its core the page's own
+  const webSource = useMemo(() => {
+    const apiOrigin = endpoints.ok ? endpoints.value.apiOrigin : undefined;
+    // a plain tab, whose key page holds no device, has none (core/chats/web-chats.ts holds to it too)
+    if (!RELEASE.chatsWeb || !isWebPaired || webKeyPage === undefined || webAccount === undefined || companionTokens === undefined || apiOrigin === undefined) {
+      return undefined;
+    }
+    const target = { origin: apiOrigin, backendToken: () => companionTokens.backendToken() };
+    const record = (account: Uint8Array) => readOwnRecord(target, account).catch(() => undefined);
+    return () =>
+      webChatsSource({
+        keyPage: keyPageOf(webKeyPage.client),
+        account: async () => {
+          const login = await webAccount.load().catch(() => undefined);
+          return login === undefined ? undefined : decodeBase64url(login.account);
+        },
+        core: () => webAccount.lockCrypto(),
+        chain: async () => {
+          const [core, own] = await Promise.all([webAccount.lockCrypto(), webAccount.ownChain()]);
+          return core === undefined || own === undefined ? undefined : webChainOf(core, own);
+        },
+        line: async (account) => {
+          const read = await record(account);
+          return read?.ok === true ? read.line : undefined;
+        },
+        talkCard: async (account) => {
+          const read = await record(account);
+          return read?.ok === true ? (read.talk ?? "none") : undefined;
+        },
+        edgeOrigin: endpoints.ok ? endpoints.value.edgeOrigin : "",
+      });
+  }, [webKeyPage, webAccount, companionTokens, endpoints, isWebPaired]);
+  const isWebChats = peoplePlace === "web" && webSource !== undefined;
+  // the person's chats with other people (core/chats/chats.ts), behind `RELEASE.chats`: on a phone, in the desktop app's window only behind
+  // `RELEASE.chatsDesktop` too and on a Mac from macOS 26 alone, in a browser only behind `RELEASE.chatsWeb` too and only as a web device given them,
+  // and never in a plain companion
   const chats = useMemo(
     () =>
-      follows === undefined || mismatched === undefined
+      follows === undefined || (mismatched === undefined && !isWebChats)
         ? undefined
         : chatsHere({
-            enabled: RELEASE.chats && isSignedIn && isOnAccount && !isCompanion,
+            enabled: RELEASE.chats && (isWebChats ? isCompanion : isSignedIn && isOnAccount && !isCompanion),
+            desktop: RELEASE.chatsDesktop && WINDOW_HOLDS_CHATS,
+            web: RELEASE.chatsWeb,
             place: peoplePlace,
-            source: () => (sessions === undefined || !endpoints.ok ? undefined : device?.chats?.(() => sessions.backendToken(), endpoints.value.edgeOrigin)),
-            open: openPhoneSocket,
+            source: () =>
+              isWebChats
+                ? webSource?.()
+                : sessions === undefined || !endpoints.ok
+                  ? undefined
+                  : device?.chats?.(() => sessions.backendToken(), endpoints.value.edgeOrigin),
+            // the desktop window and a browser offer their pass or proof as a subprotocol, as neither sets a socket's header (chats spec, rules 37 and 55.7)
+            open: DESKTOP || isWebChats ? openWindowSocket : openPhoneSocket,
             presence: appPresence,
             follow: follows.follow,
-            mismatched,
+            mismatched: (isWebChats ? webMismatched : mismatched) ?? webMismatched,
           }),
-    [follows, mismatched, isSignedIn, isOnAccount, isCompanion, peoplePlace, sessions, endpoints, device],
+    [follows, mismatched, webMismatched, isWebChats, webSource, isSignedIn, isOnAccount, isCompanion, peoplePlace, sessions, endpoints, device],
   );
   useEffect(() => chats?.start(), [chats]);
+  // the nudge after a block, an unblock or a removal: only where there are chats, so never in a plain companion; a browser with chats blocks and removes
+  // nobody, so never sends it either (chats spec, rules 25 and 55.4)
+  freshRef.current = chats === undefined ? undefined : () => chats.fresh();
   // linking two people (core/people/people.ts): on a phone it makes and joins invites and completes links at start; the desktop app removes
   // and blocks; a web device reads alone (people spec, rule 51). Behind `RELEASE.people`; never in a companion
   const contactsRef = useRef(contacts);
@@ -1314,10 +1396,21 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       client: () => contactsRef.current,
       ...(chat === undefined ? {} : { chat }),
       ...(mismatched === undefined ? {} : { mismatched }),
-      ...(chats === undefined ? {} : { keepListed: (account: string) => chats.keepListed(account) }),
+      ...(chats === undefined ? {} : { keepListed: (account: string) => chats.keepListed(account), fresh: () => chats.fresh() }),
     });
   }, [isSignedIn, isOnAccount, sessions, device, isCompanion, peoplePlace, endpoints, store, chat, mismatched, chats]);
   useEffect(() => links?.start(), [links]);
+  // in the desktop app's window, a new message from a person or a group shows the system's own notification while the app runs, as a phone's push would
+  // (features/people-chats/desk-alerts.ts; chats spec, rule 54): only where the window has chats, which `RELEASE.chatsDesktop` decides
+  useEffect(() => {
+    if (!DESKTOP || chats === undefined) return;
+    const alerts = deskAlertsHere(chats, links);
+    deskAlertsRef.current = alerts;
+    return () => {
+      alerts.stop();
+      if (deskAlertsRef.current === alerts) deskAlertsRef.current = undefined;
+    };
+  }, [chats, links]);
   // the alert keys of the person's chats (core/notifications/alert-keys.ts), for the code that draws a chat's alert on this phone: in a build where chats are open
   // and that code is there, made again when the contacts change and when the app comes forward, and held by the notifications core, which wipes them at
   // sign-out (every other way out of a session wipes them too: wipeNoticeKeys)
@@ -1325,11 +1418,14 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     // an install pinned to a person's server gets no push at all, so none either: there is no notifications core
     const host = chats === undefined || notifications === undefined ? undefined : alertKeysHere(RELEASE.chats);
     if (chats === undefined || notifications === undefined || host === undefined) return;
-    const keeper = keepAlertKeys(
-      host,
-      { item: () => chats.alertItem(), ...(links === undefined ? {} : { onChange: (listener: () => void) => links.subscribe(listener) }) },
-      (failure) => appLog.record("push.alert_keys", { failure }),
-    );
+    // the contacts' changes, and a group's (its name, members, own names, or the person's alerts for it: rule 388)
+    const onChange = (listener: () => void): (() => void) => {
+      const stops = [chats.onAlertChange(listener), ...(links === undefined ? [] : [links.subscribe(listener)])];
+      return () => {
+        for (const stop of stops) stop();
+      };
+    };
+    const keeper = keepAlertKeys(host, { item: () => chats.alertItem(), onChange }, (failure) => appLog.record("push.alert_keys", { failure }));
     notifications.holdAlertKeeper(keeper);
     const foreground = AppState.addEventListener("change", (state) => {
       if (state === "active") keeper.refresh();

@@ -1,10 +1,11 @@
-// The module in Node, as the backend and the terminal client run it.
+// The module in Node, as the backend and the terminal client run it: the Workers' release module, and the key page's for what only a key page
+// does and what it shares with them.
 
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { vectorFilePaths } from "@sylo/vectors/vectors";
 import type { CompiledModule } from "../../ts/index.ts";
-import { loadModule } from "../../ts/node.ts";
+import { loadKeyPageModule, loadModule } from "../../ts/node.ts";
 import { wasm } from "../../ts/runtime.ts";
 import { defineApiTests } from "../shared/api.ts";
 import { defineBackupTests } from "../shared/backup.ts";
@@ -36,6 +37,7 @@ import { defineViewTests } from "../shared/view.ts";
 import { defineWebDeviceTests } from "../shared/web-device.ts";
 import { defineWebJoinTests } from "../shared/web-join.ts";
 import { defineWebRestTests } from "../shared/web-rest.ts";
+import { defineWebTalkTests } from "../shared/web-talk.ts";
 import { defineWebUnlockTests } from "../shared/web-unlock.ts";
 
 const repoRoot = new URL("../../../../", import.meta.url);
@@ -57,16 +59,22 @@ const vectors = async (): Promise<CompiledModule> => wasm.compile(await readFile
 const claims = JSON.parse(readFileSync(new URL("crypto/vectors/coverage.json", repoRoot), "utf8")) as Claims;
 
 defineApiTests("Node", { release: loadModule, vectors, cryptoObjects, backendApi });
-defineBoundaryTests("Node", { release: loadModule, vectors, cryptoObjects });
+defineBoundaryTests("Node", { release: loadModule, keyPage: loadKeyPageModule, vectors, cryptoObjects });
 defineFlowTests("Node", loadModule);
 defineMemoryTests("Node", loadModule);
+defineMemoryTests("Node, the key page's module", loadKeyPageModule);
 definePlatformTests("Node", loadModule);
 defineTapeTests("Node");
 defineTraceTests("Node", loadModule);
 defineWebRestTests("Node", loadModule);
+defineWebRestTests("Node, the key page's module", loadKeyPageModule);
 defineWebJoinTests("Node", loadModule);
+defineWebJoinTests("Node, the key page's module", loadKeyPageModule);
 defineWebDeviceTests("Node", loadModule);
+defineWebDeviceTests("Node, the key page's module", loadKeyPageModule);
+defineWebTalkTests("Node", loadKeyPageModule, vectors);
 defineWebUnlockTests("Node", loadModule, cryptoObjects);
+defineWebUnlockTests("Node, the key page's module", loadKeyPageModule, cryptoObjects);
 defineVaultTests("Node", loadModule);
 defineViewTests("Node", loadModule);
 defineCodeTests("Node", loadModule);

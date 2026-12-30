@@ -11,12 +11,21 @@ import { Button, Text } from "@/ui";
 import { chatActs } from "./chat-acts";
 import { chatHref } from "./chat-address";
 import { chatPeople, type PersonFace } from "./chat-people";
-import { notYetWords } from "./chat-words";
+import { notYetWords, startsElsewhereWords } from "./chat-words";
 import { useListedState } from "./listed-state";
 
 export function ContactMessage({ chats, contact }: { chats: Chats; contact: PersonFace }) {
   useLanguageUpdates();
   const reach = useReach(chats, contact.account);
+  const listed = useListedState(chats, contact.account);
+  // a browser begins no chat (the chats spec, rule 55.4): Message only where there is one, and otherwise where one is begun, as its search does
+  if (chats.isBrowser === true && !listed.isListed) {
+    return (
+      <Text variant="subheadline" color="secondary" align="center" testID="starts-elsewhere">
+        {startsElsewhereWords()}
+      </Text>
+    );
+  }
   // not known is not "can't", as in a new message: the chat says itself what becomes of what is written
   if (reach === "not_yet") {
     return (

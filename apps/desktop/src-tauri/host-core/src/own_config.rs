@@ -59,6 +59,18 @@ pub const DEV_ENV_APP: &str = "im.sylo.desktop.dev";
 /// staging (`sensitive`), the dev environment's build, and the development build and the daily channel.
 pub const APP_IDS: [&str; 5] = [OWN_APP, STAGING_APP, DEV_ENV_APP, DEVELOPMENT_APP, DAILY_CHANNEL_APP];
 
+/// The folder, in the app's own data folder of each channel, that holds the store of the person's chats with people (the chats spec, rule 54.1;
+/// device-host rule 23): what the desktop app's shelf keeps there (`chats::shelf`) and what the host's fences are tested to keep from every op and
+/// program, named once.
+pub const CHATS_STORE: &str = "chats";
+
+/// The stores of the person's chats with people on a Mac, for every channel (`APP_IDS`), in `home` (canonical): `Library/Application Support/<id>/chats`.
+/// Rule 23 protects them as the rest of the `Library` (`paths::is_protected`), and rule 104 (iii) refuses them to every program with the rest of the
+/// app's data (the host's `reserved` list); the tests of both name these paths rather than leaning on the folders above them.
+pub fn chats_stores(home: &str) -> Vec<String> {
+    APP_IDS.iter().map(|id| format!("{home}/Library/Application Support/{id}/{CHATS_STORE}")).collect()
+}
+
 /// Whether `name`, a name in the home folder's `.config`, is one of Sylo's own: `sylo`, or `sylo` and then a character that is no letter or digit,
 /// in any case.
 pub fn is_own(name: &str) -> bool {

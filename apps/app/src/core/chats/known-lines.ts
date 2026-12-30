@@ -106,7 +106,7 @@ export class KnownLines {
     const isFurther = was === undefined || (now !== undefined && (!sameBytes(now.id, was.id) || place(now) > place(was)));
     if (now !== undefined && isFurther) {
       this.#own = line;
-      kept.keepOwnLine(line);
+      void kept.keepOwnLine(line);
     }
   }
 

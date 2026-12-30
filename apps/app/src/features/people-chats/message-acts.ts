@@ -11,11 +11,14 @@ const sym = (ios: string, material: string) => ({ ios, android: material, web: m
 /** Whether a message can be answered, by the hold menu's Reply or a swipe: one that hasn't gone can't, as the other person has nothing the answer could stand on. */
 export const canAnswer = (row: Pick<WordsRow, "state">, mayWrite: boolean): boolean => mayWrite && (row.state === undefined || row.state === "sent");
 
-export function messageActs(
-  row: WordsRow,
+/** What a hold needs of a message: a chat's, or a group's. */
+type HeldRow = Pick<WordsRow, "key" | "mine" | "words" | "state">;
+
+export function messageActs<R extends HeldRow>(
+  row: R,
   chat: {
     readonly mayWrite: boolean;
-    answer(row: WordsRow): void;
+    answer(row: R): void;
     copy(words: string): void;
     remove(key: string): void;
     /** Opens the report sheet for one of the other person's messages; none where a report can't be made from here. */

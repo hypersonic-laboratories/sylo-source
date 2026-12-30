@@ -4,7 +4,7 @@
 
 import { createPublicKey, createVerify } from "node:crypto";
 import { type BundleChain, type DevDevice, type Pairing, SyloCrypto } from "@sylo/crypto";
-import { loadModule } from "@sylo/crypto/node";
+import { loadKeyPageModule } from "@sylo/crypto/node";
 import type { PlaceToken } from "@sylo/protocol/api/routes";
 import { LOOKUP_LENGTH, PAIRING_ALPHABET, readCode } from "@sylo/protocol/pairing-code";
 import { sameBytes, toBase64url } from "./bytes.ts";
@@ -62,6 +62,12 @@ export interface World {
   down: boolean;
   /** The scope wraps served to the device. */
   wraps: { scope: string; epoch: number; envelope: Uint8Array }[];
+  /** The talk wraps served to the device (backend API rule 244), and the code the route refuses with instead, when set (production's `closed`). */
+  talkWraps: { rotations: number; n: number; envelope: Uint8Array }[];
+  talkRefusal: string | undefined;
+  /** The account's newest talk card `get_person` answers (backend API rule 237), none unless set, and the code it refuses with instead, when set. */
+  ownTalkCard: Uint8Array | undefined;
+  ownTalkRefusal: string | undefined;
   /** The tokens `renew` hands out. */
   renewed: number;
   phone: { readonly crypto: SyloCrypto; readonly device: DevDevice; readonly chain: BundleChain };
@@ -75,7 +81,7 @@ export interface World {
 
 /** The relay and phone for `environment`: the phone's core must be the page's, since the environment is part of what a pairing derives. */
 export async function world(environment: "production" | "staging" | "preview" | "local" = "staging"): Promise<World> {
-  const module = await loadModule();
+  const module = await loadKeyPageModule();
   const phoneCrypto = SyloCrypto.instantiate(module, { environment });
   const device = phoneCrypto.createDevDevice();
   const epochs = ["conversation", "core", "vault"].map((scope) => ({ scope, epoch: 1, from: T0 }));
@@ -102,6 +108,10 @@ export async function world(environment: "production" | "staging" | "preview" | 
     shown: undefined,
     down: false,
     wraps: [],
+    talkWraps: [],
+    talkRefusal: undefined,
+    ownTalkCard: undefined,
+    ownTalkRefusal: undefined,
     renewed: 0,
     phone: { crypto: phoneCrypto, device, chain: opened.chain },
     relay: undefined as unknown as Relay,
@@ -270,6 +280,28 @@ export async function world(environment: "production" | "staging" | "preview" | 
         return refused("get_scope_wraps", "proof_refused");
       }
       return done("get_scope_wraps", [...state.wraps]);
+    },
+    getTalkWraps: async (token, entry, prove) => {
+      if (!request("get_talk_wraps", token)) {
+        return { ok: false, code: state.down ? "network" : "unauthenticated" };
+      }
+      const req: ProvenRequest = { method: "GET", target: `/v1/talk-wraps/${toBase64url(entry)}`, body: new Uint8Array() };
+      if (!proven(entry, await prove(req), req)) {
+        return refused("get_talk_wraps", "proof_refused");
+      }
+      if (state.talkRefusal !== undefined) {
+        return refused("get_talk_wraps", state.talkRefusal);
+      }
+      return done("get_talk_wraps", [...state.talkWraps]);
+    },
+    getOwnTalkCard: async (token, _account) => {
+      if (!request("get_person", token)) {
+        return { ok: false, code: state.down ? "network" : "unauthenticated" };
+      }
+      if (state.ownTalkRefusal !== undefined) {
+        return refused("get_person", state.ownTalkRefusal);
+      }
+      return done("get_person", state.ownTalkCard === undefined ? null : new Uint8Array(state.ownTalkCard));
     },
     edgeCancel: async (_account, cancel) => {
       if (state.down) {

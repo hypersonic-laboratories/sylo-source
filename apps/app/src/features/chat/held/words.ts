@@ -22,7 +22,7 @@ const doing = (kind: string): string => {
     case "delete":
       return t`Deleting`;
     case "share":
-      return t`Sharing`;
+      return t({ message: "Sharing", context: "what your Sylo is doing" });
     case "purchase":
       return t`Paying`;
     case "call":

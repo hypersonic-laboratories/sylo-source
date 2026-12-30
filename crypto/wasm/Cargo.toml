@@ -17,8 +17,15 @@ zeroize.workspace = true
 
 [features]
 # The test build: the core's vector dispatcher and its test-only inputs, for the runners that run every case in Node and workerd. The
-# release build leaves both out, which tools/ci/rust.sh checks.
+# release builds leave both out, which tools/ci/rust.sh checks. It keeps the key page's calls, whatever `workers` says, as the app's tests
+# stand in for a key page.
 vectors = ["sylo-crypto-core/test-inputs"]
+# The Workers' release module (sylo_crypto.wasm, which every Worker, the backend, the web app and the tools load): the module without the calls a
+# key page makes with a web device's talk handle and its store of chats (crypto objects rules 199 and 390, the client protocol's rule 1176), a
+# chat's reading side that only a key page holds a handle for. The key page's module (sylo_crypto_key_page.wasm) is the build without it, the
+# same bytes the one module was before the split, so its signed release didn't change. It takes nothing away from a native instance, which runs
+# those calls for a full device's handle: this crate's other users (the mobile binding, the desktop app) build it natively.
+workers = []
 # Sending a card from the card store (`device.card_pay`), for the mobile binding alone, which brings the HTTPS client: the module has neither
 # the client nor the card store, so its release build leaves the request's builder out.
 card-pay = []

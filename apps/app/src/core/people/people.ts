@@ -183,6 +183,8 @@ export interface PeopleInput {
   readonly mismatched?: Pick<Mismatched, "has" | "subscribe">;
   /** What the person's list of chats is told before a contact is forgotten (./outbox.ts). */
   readonly keepListed?: OutboxInput["keepListed"];
+  /** The nudge to the account's own object once the backend took a removal or a block (the chats spec, rule 25): left out where there are no chats. */
+  readonly fresh?: LinksContext["fresh"];
   readonly now?: () => number;
   readonly random?: (bytes: number) => Uint8Array;
   readonly later?: Later;
@@ -269,6 +271,7 @@ class PeopleCore implements People {
       firstId: input.firstId,
       ...(input.setUp === undefined ? {} : { setUp: input.setUp }),
       ...(input.notes === undefined ? {} : { notes: input.notes }),
+      ...(input.fresh === undefined || input.place === "web" ? {} : { fresh: input.fresh }),
       now: input.now ?? (() => Date.now()),
       random: input.random ?? randomBytes,
     };

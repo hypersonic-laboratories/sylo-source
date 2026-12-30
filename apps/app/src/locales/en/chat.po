@@ -1687,6 +1687,7 @@ msgid "Adds {host} to this login, then fills it"
 msgstr "Adds {host} to this login, then fills it"
 
 #: src/features/calls/CallsScreen.tsx
+msgctxt "all calls"
 msgid "All"
 msgstr "All"
 
@@ -2757,8 +2758,12 @@ msgstr "Closes this. You can turn it on later in Settings"
 msgid "code"
 msgstr "code"
 
-#: src/features/chat/cards/requests/SignInCard.tsx
 #: src/features/sylo/journal/items/groups.ts
+msgid "Code"
+msgstr "Code"
+
+#: src/features/chat/cards/requests/SignInCard.tsx
+msgctxt "a one-time code you were sent"
 msgid "Code"
 msgstr "Code"
 
@@ -6792,6 +6797,7 @@ msgid "Shares it as a text file"
 msgstr "Shares it as a text file"
 
 #: src/features/chat/held/words.ts
+msgctxt "what your Sylo is doing"
 msgid "Sharing"
 msgstr "Sharing"
 

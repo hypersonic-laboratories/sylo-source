@@ -12,6 +12,14 @@
 //! Clicking one shows the window and tells the page its kind with a fixed `sylo:notify` event, so the page opens the conversation (or the
 //! person's Tasks) as the phone's tap does. Nothing else of the native side reaches the page, and no notification text is ever logged. On
 //! Windows a toast clicked after the app quit starts it first, through its toast activator (`windows`), and the page is told once it listens.
+//!
+//! A `chat` is a message from a person or a group in the chats with people, which the page decrypted itself (chats spec, rule 54): no push
+//! reaches a computer, so while the app runs the page asks for one. It is titled with the person's own name for the contact, or the group's,
+//! and says the words only with previews on; off, or with no name or words, it says "New message" and names nobody, as a phone does. It
+//! shows whether or not the window is looked at: the page leaves out the chat that is open in front, as a phone shows a chat's alert in front
+//! for any other chat. Its `chat` is a number the page made up for the chat in this run, never the chat's name or id, so the system's own store
+//! of notifications holds no more than the words previews let through, and a click tells the page only the kind: the page keeps which chat it
+//! was. The words pass through here to the system and nowhere else: they are neither kept nor logged.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -50,6 +58,8 @@ pub enum Kind {
     Message,
     Card,
     Task,
+    /// A message in a chat with a person or a group (chats spec, rule 54).
+    Chat,
 }
 
 impl Kind {
@@ -58,6 +68,7 @@ impl Kind {
             "message" => Some(Self::Message),
             "card" => Some(Self::Card),
             "task" => Some(Self::Task),
+            "chat" => Some(Self::Chat),
             _ => None,
         }
     }
@@ -67,6 +78,7 @@ impl Kind {
             Self::Message => "message",
             Self::Card => "card",
             Self::Task => "task",
+            Self::Chat => "chat",
         }
     }
 
@@ -76,12 +88,21 @@ impl Kind {
             Self::Message => "notify.message",
             Self::Card => "notify.card",
             Self::Task => "notify.task",
+            Self::Chat => "notify.chat",
+        })
+    }
+
+    /// The fixed title for the kind: "Your Sylo" for what your Sylo says, the app's name for a person's message, which names nobody.
+    fn fixed_title(self) -> &'static str {
+        copy::template(match self {
+            Self::Message | Self::Card | Self::Task => "notify.title",
+            Self::Chat => "notify.chat_title",
         })
     }
 
     const fn longest(self) -> usize {
         match self {
-            Self::Message => MAX_MESSAGE,
+            Self::Message | Self::Chat => MAX_MESSAGE,
             Self::Card | Self::Task => MAX_LINE,
         }
     }
@@ -92,6 +113,7 @@ impl Kind {
             Self::Message => r#"window.dispatchEvent(new CustomEvent("sylo:notify", { detail: "message" }));"#,
             Self::Card => r#"window.dispatchEvent(new CustomEvent("sylo:notify", { detail: "card" }));"#,
             Self::Task => r#"window.dispatchEvent(new CustomEvent("sylo:notify", { detail: "task" }));"#,
+            Self::Chat => r#"window.dispatchEvent(new CustomEvent("sylo:notify", { detail: "chat" }));"#,
         }
     }
 }
@@ -116,7 +138,8 @@ const fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-/// The chat a notification belongs to: `main`, or a side chat's id as the client protocol makes them. Anything else is no chat.
+/// The chat a notification belongs to: `main`, or a side chat's id as the client protocol makes them; for a `chat`, the number the page gave
+/// the chat for this run. Anything else is no chat.
 pub fn chat_of(chat: &str) -> Option<String> {
     let fine = !chat.is_empty() && chat.len() <= MAX_CHAT && chat.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
     fine.then(|| chat.to_owned())
@@ -149,10 +172,10 @@ pub struct Shown {
     pub chat: String,
 }
 
-/// What `notice` shows when previews are `previews`: the name and the words, or only "Your Sylo" and the fixed words for its kind. A notice
-/// with no name or no words shows the fixed ones in their place.
+/// What `notice` shows when previews are `previews`: the name and the words, or only "Your Sylo" (for a `chat`, the app's name) and the fixed
+/// words for its kind. A notice with no name or no words shows the fixed ones in their place.
 pub fn shown(notice: &Notice, previews: bool) -> Shown {
-    let fixed_title = copy::template("notify.title");
+    let fixed_title = notice.kind.fixed_title();
     let (title, body) = if previews {
         (
             if notice.title.is_empty() { fixed_title.to_owned() } else { notice.title.clone() },
@@ -219,7 +242,8 @@ impl Notifications {
         let Some(notice) = notice else {
             return json!({"supported": true, "ok": false, "code": "invalid"});
         };
-        if looked_at {
+        // a person's message shows in front too: the page left out the chat open there
+        if looked_at && notice.kind != Kind::Chat {
             return json!({"supported": true, "ok": true, "shown": false});
         }
         let Some(system) = self.system.as_deref() else {
@@ -285,7 +309,8 @@ fn unavailable() -> Value {
     json!({"supported": true, "ok": false, "code": "unavailable"})
 }
 
-/// `notify_show`: shows a notification unless the person is looking at the window. Its words follow the previews value, read here.
+/// `notify_show`: shows a notification unless the person is looking at the window (a `chat` shows either way). Its words follow the previews
+/// value, read here.
 #[tauri::command]
 pub async fn notify_show(handle: AppHandle, kind: String, title: String, body: String, chat: String) -> Value {
     #[cfg(target_os = "windows")]
@@ -375,7 +400,10 @@ pub fn notify_send_args(shown: &Shown, app_name: &str, identifier: &str, waits: 
 /// The copy keys this module shows.
 #[cfg(test)]
 pub(crate) fn copy_keys() -> Vec<(String, Vec<&'static str>)> {
-    ["notify.title", "notify.message", "notify.card", "notify.task", "notify.open"].into_iter().map(|key| (String::from(key), Vec::new())).collect()
+    ["notify.title", "notify.message", "notify.card", "notify.task", "notify.open", "notify.chat_title", "notify.chat"]
+        .into_iter()
+        .map(|key| (String::from(key), Vec::new()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -387,6 +415,7 @@ mod tests {
     use serde_json::json;
 
     use super::{Kind, Notice, Notifications, SETTINGS_FILE, Settings, Shown, System, chat_of, clipped, markup_escaped, notify_send_args, shown, toast_xml};
+    use crate::hands::log;
     use crate::hands::testing::TempDir;
 
     fn notice(kind: &str, body: &str) -> Notice {
@@ -420,7 +449,7 @@ mod tests {
 
     #[test]
     fn a_notice_is_read_strictly_and_clipped() {
-        assert_eq!(Notice::read("email", "Hedgie", "Hi", "main"), None, "only the three kinds");
+        assert_eq!(Notice::read("email", "Hedgie", "Hi", "main"), None, "only the four kinds");
         assert_eq!(Notice::read("message", "Hedgie", "Hi", "../etc"), None, "a chat is an id");
         assert_eq!(Notice::read("message", "Hedgie", "Hi", ""), None);
         assert_eq!(chat_of("side_7f3a-2"), Some(String::from("side_7f3a-2")));
@@ -521,6 +550,64 @@ mod tests {
         assert_eq!(notifications.answer(None, false), json!({"supported": true, "ok": false, "code": "invalid"}));
         let without = Notifications { system: None, ..self::notifications(&dir, &recorded) };
         assert_eq!(without.answer(Some(notice("message", "Hi")), false)["code"], json!("unavailable"));
+    }
+
+    fn chat(title: &str, body: &str) -> Notice {
+        Notice::read("chat", title, body, "people-3").expect("a chat's notice")
+    }
+
+    #[test]
+    fn a_chat_is_titled_by_the_person_and_says_the_words_only_with_previews_on() {
+        let on = shown(&chat("Kim Ortega", "The door code is 4821"), true);
+        assert_eq!((on.kind, on.title.as_str(), on.body.as_str()), (Kind::Chat, "Kim Ortega", "The door code is 4821"));
+        let off = shown(&chat("Kim Ortega", "The door code is 4821"), false);
+        assert_eq!((off.title.as_str(), off.body.as_str()), ("Sylo", "New message"), "off: names nobody, as a phone");
+        assert!(!format!("{off:?}").contains("4821"));
+        assert!(!format!("{off:?}").contains("Kim"));
+        let nameless = shown(&chat("", ""), true);
+        assert_eq!((nameless.title.as_str(), nameless.body.as_str()), ("Sylo", "New message"), "no name and no words: the fixed ones");
+        let wordless = shown(&chat("Kim Ortega", ""), true);
+        assert_eq!((wordless.title.as_str(), wordless.body.as_str()), ("Kim Ortega", "New message"));
+        assert_eq!(chat("Kim", &"word ".repeat(1000)).body.chars().count(), 240, "a long message is clipped as your Sylo's are");
+        assert_eq!(Notice::read("chat", "Kim", "Hi", "g.abc/../x"), None, "a chat's number is an id like any");
+        assert_eq!(Kind::Chat.event(), r#"window.dispatchEvent(new CustomEvent("sylo:notify", { detail: "chat" }));"#);
+        assert!(toast_xml(&on).starts_with(r#"<toast launch="chat">"#), "a click names only the kind");
+    }
+
+    #[test]
+    fn a_chat_shows_while_the_window_is_looked_at_as_the_page_left_out_the_chat_in_front() {
+        let dir = TempDir::new("notify-chat-front");
+        let recorded = Arc::new(Recorded::default());
+        let notifications = notifications(&dir, &recorded);
+        assert_eq!(notifications.answer(Some(chat("Kim", "Hi")), true), json!({"supported": true, "ok": true, "shown": true}));
+        assert_eq!(notifications.answer(Some(notice("message", "Hi")), true)["shown"], json!(false), "your Sylo's still don't");
+        assert_eq!(recorded.0.lock().unwrap_or_else(PoisonError::into_inner).len(), 1);
+    }
+
+    struct Refused;
+
+    impl System for Refused {
+        fn show(&self, _: &Shown, _: u64) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_chat_s_words_and_name_reach_the_system_and_never_the_log() {
+        let dir = TempDir::new("notify-chat-log");
+        let recorded = Arc::new(Recorded::default());
+        let notifications = notifications(&dir, &recorded);
+        let before = log::written().len();
+        assert_eq!(notifications.answer(Some(chat("Kim Ortega", "The door code is 4821")), false)["shown"], json!(true));
+        let refused = Notifications { system: Some(Box::new(Refused)), ..self::notifications(&dir, &recorded) };
+        assert_eq!(refused.answer(Some(chat("Kim Ortega", "The door code is 4821")), false)["code"], json!("unavailable"));
+        let shown = recorded.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!((shown[0].title.as_str(), shown[0].body.as_str()), ("Kim Ortega", "The door code is 4821"), "the system gets them");
+        let lines = log::written()[before..].to_vec();
+        assert_eq!(lines, ["notify.failed"], "a failure is logged, by its name alone");
+        for line in &lines {
+            assert!(!line.contains("4821") && !line.contains("Kim") && !line.contains("people-3"), "{line}");
+        }
     }
 
     // Change `host-unpaced`: no count of notifications in a minute. Far past the old twenty, every one shows.

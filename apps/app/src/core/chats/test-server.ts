@@ -110,6 +110,13 @@ export class ChatServer {
   can: "send" | "read" = "send";
   /** Every frame comes twice. */
   isTwice: boolean = false;
+  /**
+   * The person's devices at the chat's socket: one (a new socket replaces the one before), or each of several by its own pass (a socket replaces only
+   * one opened with the same pass), as two devices of one account hold one chat open each.
+   */
+  devices: "one" | "several" = "one";
+  /** How many nudges (`set` with `fresh`, rule 25) the own object took. */
+  nudges = 0;
   /** Stands in for the answer to what a test names, a socket's opening too. */
   answer: ((what: string) => Response | undefined) | undefined;
   /** What phones posted, in order: each message's request, each run of entries and each removal, as they came. */
@@ -291,7 +298,8 @@ export class ChatServer {
         socket.ends();
         return;
       }
-      for (const before of this.live.filter((each) => each.kind === kind)) {
+      const replaced = (each: FakeSocket) => each.kind === kind && (this.devices === "one" || kind === "list" || each.pass === pass);
+      for (const before of this.live.filter(replaced)) {
         before.ends(chatCloseCodes.replaced);
       }
       this.sockets.push(socket);
@@ -320,6 +328,10 @@ export class ChatServer {
       case "list":
         return Response.json({ chats: [this.row] });
       case "set": {
+        const nudged = this.#nudged(body);
+        if (nudged !== undefined) {
+          return nudged;
+        }
         const { chat: _, ...change } = body as ChatSetAsk;
         const { read, muted, hidden } = change as { readonly read?: number; readonly muted?: boolean; readonly hidden?: boolean };
         this.#changeRow({
@@ -332,6 +344,18 @@ export class ChatServer {
       default:
         return refused("not_found");
     }
+  }
+
+  /** A full device's nudge (rule 25): `fresh`, `true`, alone, naming no chat, which the object only asks the backend again on; undefined for any other `set`. */
+  #nudged(body: unknown): Response | undefined {
+    if (typeof body !== "object" || body === null || !("fresh" in body)) {
+      return undefined;
+    }
+    if (body.fresh !== true || Object.keys(body).length !== 1) {
+      return refused("invalid_request");
+    }
+    this.nudges += 1;
+    return Response.json({});
   }
 
   #isGood(pass: string | undefined): boolean {
@@ -629,7 +653,7 @@ export function talkOf(core: SyloCrypto, person: Person): TestTalk {
       this.isDropped = true;
       secrets.clear();
     },
-    makeKeySet({ newest, chat, epoch, others, log, at }) {
+    async makeKeySet({ newest, chat, epoch, others, log, at }) {
       if (!isNewest(newest)) {
         return Unknown;
       }
@@ -644,7 +668,7 @@ export function talkOf(core: SyloCrypto, person: Person): TestTalk {
       made.push(`set ${epoch}`);
       return { ok: true, set: bytesIn(outcome.outputs.set) };
     },
-    sealMessage({ newest, chat, epoch, id, count, prev, words, reply, seen, log, at }) {
+    async sealMessage({ newest, chat, epoch, id, count, prev, words, reply, seen, log, at }) {
       const secret = secrets.get(epoch);
       if (!isNewest(newest)) {
         return Unknown;
@@ -663,7 +687,7 @@ export function talkOf(core: SyloCrypto, person: Person): TestTalk {
       made.push("message");
       return { ok: true, id, envelope: bytesIn(outcome.outputs.envelope), hash: bytesIn(outcome.outputs.hash) };
     },
-    makeRemoval({ newest, chat, id, at }) {
+    async makeRemoval({ newest, chat, id, at }) {
       if (!isNewest(newest)) {
         return Unknown;
       }
@@ -671,7 +695,7 @@ export function talkOf(core: SyloCrypto, person: Person): TestTalk {
       made.push("removal");
       return outcome.ok ? { ok: true, removal: bytesIn(outcome.outputs.removal) } : outcome;
     },
-    makeCardEntries({ newest, chat, log, brings, line, cut, other, at }) {
+    async makeCardEntries({ newest, chat, log, brings, line, cut, other, at }) {
       if (!isNewest(newest)) {
         return Unknown;
       }
@@ -684,14 +708,14 @@ export function talkOf(core: SyloCrypto, person: Person): TestTalk {
       made.push(brings === null ? "own entry" : "brought entry");
       return outcome.ok ? { ok: true, entries: [bytesIn(outcome.outputs.entry)] } : outcome;
     },
-    makeAlert({ newest, chat, id, words, to, at }) {
+    async makeAlert({ newest, chat, id, words, to, at }) {
       if (!isNewest(newest)) {
         return Unknown;
       }
       const outcome = core.runVector(TALK, "make_alert", { chat, id, words, card: card.bytes, to, at, talk: card.talk, random: random("alert", 640) });
       return outcome.ok ? { ok: true, alert: bytesIn(outcome.outputs.alert) } : outcome;
     },
-    sealAlertKeys({ newest, alertPk, people }) {
+    async sealAlertKeys({ newest, alertPk, people }) {
       if (!isNewest(newest)) {
         return Unknown;
       }
@@ -707,7 +731,7 @@ export function talkOf(core: SyloCrypto, person: Person): TestTalk {
       const item = { to: b64u(alertPk), card: b64u(card.bytes), people: people.map((each) => [b64u(each.account), each.rotations, each.n, each.name]) };
       return { ok: true, sealed: new TextEncoder().encode(JSON.stringify(item)) };
     },
-    openKeySet({ chat, epoch, set, card: maker }) {
+    async openKeySet({ chat, epoch, set, card: maker }) {
       const { rotations, n, talk } = card;
       const opened = core.runVector(TALK, "open_key_set", { chat, epoch, set, card: maker, account, rotations, n, talk });
       if (opened.ok) {
@@ -715,7 +739,7 @@ export function talkOf(core: SyloCrypto, person: Person): TestTalk {
       }
       return opened.ok ? { ok: true } : { ok: false, code: opened.code };
     },
-    openMessage({ chat, epoch, from, id, envelope, card: sender }) {
+    async openMessage({ chat, epoch, from, id, envelope, card: sender }) {
       const secret = secrets.get(epoch);
       if (secret === undefined) {
         throw new Error("no set of that epoch was opened");

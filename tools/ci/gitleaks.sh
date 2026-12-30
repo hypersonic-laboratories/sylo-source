@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scans git history for secrets with a pinned gitleaks. Usage: tools/ci/gitleaks.sh
 # With BASE_SHA and HEAD_SHA set (a pull request) it scans the PR's commits and, as one more commit, the net change its squash merge puts on
-# main; otherwise the whole history.
+# main; otherwise the whole history. GITLEAKS_CONFIG_REF names the commit the config and ignore list come from, when that isn't the base.
 set -Eeuo pipefail
 if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 404)); then
   printf 'error: bash 4.4 or later required, found %s\n' "${BASH_VERSION}" >&2
@@ -64,7 +64,7 @@ install() {
 }
 
 main() {
-  local root base="HEAD" config range="HEAD" squash="" mb rc=0
+  local root base="HEAD" rules config range="HEAD" squash="" mb rc=0
   trap cleanup EXIT
   root="$(git rev-parse --show-toplevel)" || die "not in a git checkout"
   cd -- "${root}" || die "cannot enter ${root}"
@@ -77,17 +77,19 @@ main() {
     range="${BASE_SHA}..${HEAD_SHA}"
   fi
 
-  # The config and ignore list come from the base commit, so a pull request can't weaken the scan that judges it.
+  # The config and ignore list come from the base commit, so a pull request can't weaken the scan that judges it. dev-gate.yml names main instead: its
+  # base stays at the last green commit while dev is red, so an ignore line added since could never clear a finding that is already in dev's history.
+  rules="$(git rev-parse --verify --quiet --end-of-options "${GITLEAKS_CONFIG_REF:-${base}}^{commit}")" || die "no commit to read the config from: ${GITLEAKS_CONFIG_REF:-${base}}"
   config="${tmpdir}/gitleaks.toml"
-  if git cat-file -e "${base}:.gitleaks.toml" 2>/dev/null; then
-    git show --end-of-options "${base}:.gitleaks.toml" >"${config}"
+  if git cat-file -e "${rules}:.gitleaks.toml" 2>/dev/null; then
+    git show --end-of-options "${rules}:.gitleaks.toml" >"${config}"
   else
     printf '[extend]\nuseDefault = true\n' >"${config}"
   fi
-  # gitleaks always reads .gitleaksignore from the scanned checkout, so in CI that file is replaced by the base commit's.
+  # gitleaks always reads .gitleaksignore from the scanned checkout, so in CI that file is replaced by that same commit's.
   if [[ ${GITHUB_ACTIONS:-} == true ]]; then
     rm -f -- .gitleaksignore
-    if git cat-file -e "${base}:.gitleaksignore" 2>/dev/null; then git show --end-of-options "${base}:.gitleaksignore" >.gitleaksignore; fi
+    if git cat-file -e "${rules}:.gitleaksignore" 2>/dev/null; then git show --end-of-options "${rules}:.gitleaksignore" >.gitleaksignore; fi
   fi
 
   # git log -p prints no diff for a merge commit, so the commits of a pull request don't show what a "merge main into the branch" commit adds or

@@ -88,6 +88,8 @@ export interface CancelSides {
   readonly heads: HeadSource;
   /** Where events go: Workers Logs, and your Sylo's record (client protocol, rule 166). Workers Logs alone when absent. */
   readonly log?: Log;
+  /** Runs once a statement is recorded, before the backend is told: what ends with it ends then, not a round trip later. */
+  readonly recorded?: (names: "intent" | "routine" | "task" | "device") => void;
 }
 
 /** The head, then the statement, each answered as one object of rule 93 answers it, with this object's pin. */
@@ -118,6 +120,12 @@ async function takeStatement(sides: CancelSides, statement: Uint8Array): Promise
       taken.target,
       statement.slice().buffer,
     );
+    try {
+      sides.recorded?.(taken.names);
+    } catch (error) {
+      // What ends with the statement must never keep the backend from hearing of it
+      log("cancel.after_failed", { name: error instanceof Error ? error.name : "unknown" });
+    }
     const posted = await sides.backend?.postCancel(statement);
     if (posted !== undefined && !posted.ok) {
       // Kept here for good either way; the device keeps its statement too, and sends it again.

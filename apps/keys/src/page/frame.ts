@@ -3,8 +3,10 @@
 // comes while the page is still loading waits for it, and is `damaged` if the page never loads.
 //
 // Every message it sends is built here, one function per direction, from fixed members: an answer's `result` holds a state and the device's
-// id, nothing else, whatever a result might carry (a typed array, a PRF output, a code).
+// id, nothing else, whatever a result might carry (a typed array, a PRF output, a code). A chat op's answer (rule 1176) adds `chats`, which the
+// page built of named members alone and which crosses as plain values only: text, numbers, booleans, and lists and objects of them.
 
+import { type ChatsResult, plainCopy } from "./chats-protocol.ts";
 import type { KeyPage, Outcome } from "./key-page.ts";
 import { type Answer, type Ask, type Push, type Request, type Result, readRequest, STATES, type State } from "./protocol.ts";
 
@@ -36,6 +38,8 @@ export const ASK_MS = 2000;
 export function copyResult(result: Result): Result {
   const state = STATES.find((known) => known === result.state) ?? "locked";
   const held = result.held;
+  const copied = plainCopy(result.chats);
+  const chats = typeof copied === "object" && copied !== null && !Array.isArray(copied) ? (copied as ChatsResult) : undefined;
   return {
     state,
     ...(typeof result.device === "string" ? { device: result.device } : {}),
@@ -43,6 +47,7 @@ export function copyResult(result: Result): Result {
       ? { held: { lock: held.lock, kid: held.kid, ls: held.ls } }
       : {}),
     ...(typeof result.statement === "string" ? { statement: result.statement } : {}),
+    ...(chats === undefined ? {} : { chats }),
   };
 }
 
@@ -174,6 +179,13 @@ export function listen(
         case "locked_sign":
         case "locked_relay":
           return runLocked(loadedPage, request);
+        case "talk_numbers":
+        case "talk_open":
+        case "talk_make":
+        case "chats_seal":
+        case "chats_open":
+        case "chat_proof":
+          return request.chats === undefined ? { ok: false, code: "bad_request" } : loadedPage.chats(request.chats);
         case "holds_run":
           return { ok: false, code: "bad_request" };
       }

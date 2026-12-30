@@ -7,6 +7,9 @@
 import s9201 from "@/screens/(app)/apps/_layout";
 import s9200 from "@/screens/(app)/apps/[id]";
 import s9202 from "@/screens/(app)/apps/index";
+import s9828 from "@/screens/(app)/chat/people/[id]";
+import s9829 from "@/screens/(app)/chat/people/groups/[id]";
+import s9827 from "@/screens/(app)/chat/people/index";
 import s5 from "@/screens/(app)/drive/_layout";
 import s6 from "@/screens/(app)/drive/index";
 import s304 from "@/screens/(app)/drive/locked";
@@ -57,6 +60,10 @@ import s601 from "@/screens/apps-host-probe";
 import s24 from "@/screens/browser";
 import s25 from "@/screens/call";
 import s9821 from "@/screens/chats/[id]";
+import s9823 from "@/screens/chats/groups/[id]";
+import s9826 from "@/screens/chats/groups/invite/[id]";
+import s9824 from "@/screens/chats/groups/new";
+import s9825 from "@/screens/chats/groups/page/[id]";
 import s9820 from "@/screens/chats/index";
 import s9822 from "@/screens/chats/new";
 import s600 from "@/screens/clamp-vectors";
@@ -173,6 +180,9 @@ export const SCREENS: Record<string, () => React.ComponentType> = {
   "(app)/feed/index": () => s1,
   "(app)/ideas/_layout": () => s2,
   "(app)/ideas/index": () => s3,
+  "(app)/chat/people/index": () => s9827,
+  "(app)/chat/people/[id]": () => s9828,
+  "(app)/chat/people/groups/[id]": () => s9829,
   "(app)/drive/_layout": () => s5,
   "(app)/drive/index": () => s6,
   "(app)/drive/locked": () => s304,
@@ -209,6 +219,10 @@ export const SCREENS: Record<string, () => React.ComponentType> = {
   idea: () => s30,
   lab: () => s31,
   "chats/[id]": () => s9821,
+  "chats/groups/[id]": () => s9823,
+  "chats/groups/invite/[id]": () => s9826,
+  "chats/groups/new": () => s9824,
+  "chats/groups/page/[id]": () => s9825,
   "chats/index": () => s9820,
   "chats/new": () => s9822,
   "clamp-vectors": () => s600,

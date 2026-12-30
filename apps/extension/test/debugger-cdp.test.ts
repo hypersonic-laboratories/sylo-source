@@ -1,11 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN } from "@sylo/protocol/deployments";
+import { DEV_APP_ORIGIN, DEV_KEY_PAGE } from "@sylo/protocol/deployments-dev";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ADD_SCRIPT, GATE_WORLD, INSTALL_SCRIPT, onScript, REMOVE_SCRIPT } from "../../browser/src/broker/key-gate.ts";
+import { refusedOrigins } from "../src/app-origins.ts";
 import { DebuggerCdp } from "../src/debugger-cdp.ts";
 import { closeOut } from "../src/ending.ts";
 import { SELF_ACT_MS, SELF_INPUT_MS } from "../src/ownership.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/remote-config.ts";
+import { type NetworkRule, SYLO_RULE } from "../src/rules.ts";
 
 const event = () => ({ addListener: () => undefined });
 // A listener the test calls itself, as the browser would.
@@ -79,6 +83,8 @@ function browser(
   const hang = new Set<string>();
   /** Commands Chrome answers only once the promise here is settled (a test sets one to hold a command's answer back), whatever tab they are for. */
   const delays = new Map<string, Promise<unknown>>();
+  /** What Chrome answers to chosen commands, by the tab and session they go to (undefined: the usual answer). */
+  const answers = new Map<string, (target: { tabId?: number; sessionId?: string }, params?: Record<string, unknown>) => unknown>();
   const failAttach = { times: 0 };
   /** An attach held until the test lets it go on (Chrome slow to attach). */
   const holdAttach: { next: Promise<void> | undefined } = { next: undefined };
@@ -152,9 +158,9 @@ function browser(
         order.push("attach");
         attached.push(tabId);
       },
-      sendCommand: async (target: { sessionId?: string }, method: string, params?: Record<string, unknown>) => {
+      sendCommand: async (target: { tabId?: number; sessionId?: string }, method: string, params?: Record<string, unknown>) => {
         const answer = await answerCommand(target, method, params);
-        return handWatch(method, params) ?? answer;
+        return answers.get(method)?.(target, params) ?? handWatch(method, params) ?? answer;
       },
       detach: async ({ tabId }: { tabId: number }) => {
         order.push("detach");
@@ -243,6 +249,7 @@ function browser(
     order,
     hang,
     delays,
+    answers,
     failAttach,
     holdAttach,
     failRules,
@@ -564,14 +571,14 @@ describe("the settings the cloud sent", () => {
 });
 
 describe("the network rules that back the gate", () => {
-  it("are the same for every site: block everything, let public https through, block local names, in one write that takes the old ones away", async () => {
+  it("are the same for every site: block everything, let public https through, block local names and the Sylo app and key page, in one write that takes the old ones away", async () => {
     const seen = browser([], [52]);
     const cdp = new DebuggerCdp({ log: () => undefined });
     await cdp.send("Target.createTarget", { url: "about:blank", newWindow: true });
     await vi.waitFor(() => expect(seen.ruleWrites.length).toBeGreaterThan(0));
     const write = seen.ruleWrites.find((one) => (one.addRules ?? []).length > 0);
     const rules = (write?.addRules ?? []) as { id: number; action: { type: string }; condition: { regexFilter?: string; tabIds?: number[] } }[];
-    expect(rules.map((rule) => rule.action.type)).toEqual(["block", "allow", "block"]);
+    expect(rules.map((rule) => rule.action.type)).toEqual(["block", "allow", "block", "block"]);
     expect(rules.every((rule) => rule.condition.tabIds?.includes(52))).toBe(true);
     expect(write?.removeRuleIds?.length).toBeGreaterThan(1);
     // No rule names a site: nothing the person lists or answers changes them.
@@ -2500,5 +2507,130 @@ describe("the debugger comes off a tab in one place", () => {
     expect(only?.at).toBeGreaterThan(start);
     expect(only?.at).toBeLessThan(end);
     expect(only?.source.slice(start, only.at)).toContain("Fetch.failRequest");
+  });
+});
+
+// The browser-box spec, change `no-sylo-origins`: a tab of Sylo's, one it made or one a page of its own opened that it adopted (`ADOPT_MS`), loads neither the
+// Sylo app nor its key page from its first load; the person's own tabs are never touched.
+describe("the Sylo app and its key page in Sylo's tabs", () => {
+  const opened: DebuggerCdp[] = [];
+  afterEach(() => {
+    for (const cdp of opened.splice(0)) {
+      cdp.close();
+    }
+  });
+  const refused = refusedOrigins({ env: "staging" });
+  // Whether the rules a write made let a document to `url` load in `tabId` (RE2 and JavaScript read these patterns alike; the highest priority decides).
+  const loadsIn = (rules: readonly NetworkRule[], tabId: number, url: string): boolean => {
+    const matching = rules.filter(
+      (rule) => rule.condition.tabIds.includes(tabId) && (rule.condition.regexFilter === undefined || new RegExp(rule.condition.regexFilter, "i").test(url)),
+    );
+    if (matching.length === 0) {
+      return true;
+    }
+    const top = Math.max(...matching.map((rule) => rule.priority));
+    return matching.filter((rule) => rule.priority === top).every((rule) => rule.action.type === "allow");
+  };
+  const covering = (seen: ReturnType<typeof browser>, tabId: number): NetworkRule[] | undefined =>
+    seen.ruleWrites.map((write) => (write.addRules ?? []) as NetworkRule[]).find((rules) => rules.some((rule) => rule.condition.tabIds.includes(tabId)));
+  const own = async () => {
+    const cdp = new DebuggerCdp({ log: () => undefined, idleDetachMs: 1_000_000, syloOrigins: refused });
+    opened.push(cdp);
+    const made = await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
+    const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId: made.targetId, flatten: true });
+    return { cdp, sessionId };
+  };
+  const popup = { id: 30, windowId: 3, openerTabId: 21, active: false, groupId: -1 };
+
+  it("are refused by the network rules to a pop-up Sylo adopts before the debugger is on it, and to every frame of it", async () => {
+    const seen = browser([], [21, 30]);
+    const { cdp, sessionId } = await own();
+    await cdp.send("Runtime.evaluate", { expression: "1" }, { sessionId });
+    // Chrome is slow to put the debugger on the pop-up: the rules are on it meanwhile, as its first load starts.
+    let attach: () => void = () => undefined;
+    seen.holdAttach.next = new Promise<void>((resolve) => {
+      attach = resolve;
+    });
+    seen.onCreated.call(popup);
+    await vi.waitFor(() => expect(covering(seen, 30)).toBeDefined());
+    expect(seen.attached).not.toContain(30);
+    const rules = covering(seen, 30);
+    expect(rules?.find((rule) => rule.id === SYLO_RULE)?.condition.tabIds).toContain(30);
+    for (const origin of refused) {
+      expect(loadsIn(rules ?? [], 30, `${origin}/`), origin).toBe(false);
+    }
+    expect(loadsIn(rules ?? [], 30, "https://shop.example.com/")).toBe(true);
+    attach();
+    await vi.waitFor(() => expect(seen.grouped).toContain(30));
+  });
+
+  it("shut a pop-up whose first load was one, before the guard was on it, and send it nothing to load or read", async () => {
+    const seen = browser([], [21, 30]);
+    seen.answers.set("Page.getNavigationHistory", (target) =>
+      target.tabId === 30 ? { currentIndex: 0, entries: [{ url: `${PRODUCTION_APP_ORIGIN}/`, transitionType: "link" }] } : undefined,
+    );
+    const { cdp, sessionId } = await own();
+    await cdp.send("Runtime.evaluate", { expression: "1" }, { sessionId });
+    const before = seen.sent.length;
+    seen.onCreated.call(popup);
+    await vi.waitFor(() => expect(seen.closed).toContain(30));
+    expect(seen.sent.slice(before).some((each) => each.method === "Page.navigate")).toBe(false);
+    // (what the adoption still has to do runs out before the browser goes)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+  it("hold a frame of the key page before its document runs, and never let it run: the tab is shut, and the driver hears nothing of it", async () => {
+    const seen = browser([], [21]);
+    const { cdp } = await own();
+    const told: string[] = [];
+    cdp.on((each) => told.push(each.method));
+    seen.onDebugger.call({ tabId: 21 }, "Target.attachedToTarget", {
+      sessionId: "keys-1",
+      targetInfo: { targetId: "F9", url: `${DEV_KEY_PAGE}/`, type: "iframe" },
+      waitingForDebugger: true,
+    });
+    await vi.waitFor(() => expect(seen.closed).toContain(21));
+    expect(seen.sent.some((each) => each.method === "Runtime.runIfWaitingForDebugger")).toBe(false);
+    expect(seen.bypassed.some((each) => each.session === "keys-1")).toBe(false);
+    expect(told).not.toContain("Target.attachedToTarget");
+  });
+
+  it("let any other frame Chrome held run once its gate is on", async () => {
+    const seen = browser([], [21]);
+    await own();
+    seen.onDebugger.call({ tabId: 21 }, "Target.attachedToTarget", {
+      sessionId: "w-1",
+      targetInfo: { targetId: "F2", url: "https://widgets.example.net/", type: "iframe" },
+      waitingForDebugger: true,
+    });
+    await vi.waitFor(() => expect(seen.sent.some((each) => each.method === "Runtime.runIfWaitingForDebugger")).toBe(true));
+    expect(seen.closed).not.toContain(21);
+  });
+
+  it("are not refused in a tab of the person's: it is never covered by the rules nor attached, though a page of Sylo's opened it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const seen = browser([], [21, 30]);
+      const { cdp, sessionId } = await own();
+      await cdp.send("Runtime.evaluate", { expression: "1" }, { sessionId });
+      // Long after Sylo's last command: the person's own tab, whatever it loads.
+      vi.setSystemTime(Date.now() + 60_000);
+      seen.onCreated.call(popup);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(cdp.owns(30)).toBe(false);
+      expect(seen.attached).not.toContain(30);
+      expect(covering(seen, 30)).toBeUndefined();
+      // Sylo's own tab is covered, and the rule names its tab alone.
+      const sylo = seen.ruleWrites.flatMap((write) => (write.addRules ?? []) as NetworkRule[]).filter((rule) => rule.id === SYLO_RULE);
+      expect(sylo.length).toBeGreaterThan(0);
+      for (const rule of sylo) {
+        expect(rule.condition.tabIds).toEqual([21]);
+      }
+      for (const origin of [STAGING_APP_ORIGIN, DEV_APP_ORIGIN, PRODUCTION_KEY_PAGE]) {
+        expect(loadsIn(covering(seen, 30) ?? [], 30, `${origin}/`), origin).toBe(true);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

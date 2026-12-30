@@ -251,6 +251,149 @@ describe("RELEASE.chats", () => {
   });
 });
 
+describe("RELEASE.chatsDesktop", () => {
+  const chatsDesktop = async (env: string | undefined, asked?: string, profile?: string): Promise<{ chats: boolean; chatsDesktop: boolean }> => {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", undefined);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_CHATS_DESKTOP", asked);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_BUILD_PROFILE", profile);
+    vi.resetModules();
+    const { RELEASE } = await import("./release");
+    return { chats: RELEASE.chats, chatsDesktop: RELEASE.chatsDesktop };
+  };
+
+  it("is on in a staging build, and off in production's, a preview's and one that names no environment, and in a local one that doesn't ask", async () => {
+    expect(await chatsDesktop("staging")).toEqual({ chats: true, chatsDesktop: true });
+    for (const env of ["local", "production", "preview", "", undefined]) {
+      expect((await chatsDesktop(env)).chatsDesktop, String(env)).toBe(false);
+    }
+  });
+
+  it("is on in a local build only where it asks, and never where chats are off, whatever a build asks", async () => {
+    expect(await chatsDesktop("local", "on")).toEqual({ chats: true, chatsDesktop: true });
+    expect(await chatsDesktop("staging", "on")).toEqual({ chats: true, chatsDesktop: true });
+    for (const env of ["production", "preview", "", undefined]) {
+      expect((await chatsDesktop(env, "on")).chatsDesktop, String(env)).toBe(false);
+    }
+    for (const asked of ["1", "true", "ON", ""]) {
+      expect((await chatsDesktop("local", asked)).chatsDesktop, asked).toBe(false);
+    }
+    // a build for store review has no chats, so none here either, staging's environment though it takes
+    expect(await chatsDesktop("local", "on", "review")).toEqual({ chats: false, chatsDesktop: false });
+    expect(await chatsDesktop("staging", undefined, "review")).toEqual({ chats: false, chatsDesktop: false });
+  });
+
+  it("asks for both switches, whatever a build asks", async () => {
+    const { chatsDesktopOn } = await import("./release");
+    expect(chatsDesktopOn(true, "local", "on")).toBe(true);
+    expect(chatsDesktopOn(false, "local", "on")).toBe(false);
+    expect(chatsDesktopOn(true, "staging", undefined)).toBe(true);
+    expect(chatsDesktopOn(false, "staging", undefined)).toBe(false);
+    expect(chatsDesktopOn(true, "production", "on")).toBe(false);
+    expect(chatsDesktopOn(true, "local", undefined)).toBe(false);
+  });
+});
+
+describe("chatsDesktopHolds, the Mac's version beside RELEASE.chatsDesktop", () => {
+  const mac = { mac: true, macos: 26, hardware: true, channel: true } as const;
+
+  it("lets a Mac have chats in the window only from macOS 26, where the programs its host runs can't take a picture of the screen (rule 104 (vii))", async () => {
+    const { chatsDesktopHolds, CHATS_DESKTOP_MIN_MACOS } = await import("./release");
+    expect(CHATS_DESKTOP_MIN_MACOS).toBe(26);
+    for (const macos of [26, 27, 30]) {
+      expect(chatsDesktopHolds({ ...mac, macos }), String(macos)).toBe(true);
+    }
+    // macOS 14 and 15 are not measured, and neither is anything older (which the app doesn't run on), nor a version the app couldn't read (0)
+    for (const macos of [15, 14, 13, 11, 10, 0]) {
+      expect(chatsDesktopHolds({ ...mac, macos }), String(macos)).toBe(false);
+    }
+    // keys in software and a build of no channel change nothing here: those are the store's and the home's questions, not the screen's
+    expect(chatsDesktopHolds({ ...mac, hardware: false, channel: false })).toBe(true);
+    expect(chatsDesktopHolds({ ...mac, macos: 15, hardware: true })).toBe(false);
+  });
+
+  it("reads the 16 that macOS 26 tells a program built with an older SDK as 26, since no macOS 16 to 25 was released", async () => {
+    const { chatsDesktopHolds } = await import("./release");
+    expect(chatsDesktopHolds({ ...mac, macos: 16 })).toBe(true);
+  });
+
+  it("asks nothing of Windows' or Linux's version, whose hosts run no program, and never holds without the app's facts", async () => {
+    const { chatsDesktopHolds } = await import("./release");
+    const { readHostFacts } = await import("./core/desktop/home-facts");
+    // as the app's facts read on a PC and on Linux
+    expect(chatsDesktopHolds(readHostFacts({ mac: false, windows: 22_000, hardware: true, channel: true }))).toBe(true);
+    expect(chatsDesktopHolds(readHostFacts({ mac: false, windows: 19_045, hardware: false, channel: false }))).toBe(true);
+    expect(chatsDesktopHolds(readHostFacts({ mac: false }))).toBe(true);
+    // no facts at all (no app, or an answer that doesn't read): never
+    expect(chatsDesktopHolds(undefined)).toBe(false);
+    expect(chatsDesktopHolds(readHostFacts({ mac: true, macos: "26" }))).toBe(false);
+  });
+
+  it("is the session's gate on the window's chats, beside the build's switch, which is off in production's build (so nothing asks the app there)", async () => {
+    const node = Reflect.get(globalThis, "process") as unknown as { getBuiltinModule(id: string): unknown };
+    const { readFileSync } = node.getBuiltinModule("node:fs") as { readFileSync(path: string, encoding: "utf8"): string };
+    const owner = readFileSync(filePathOf(new URL("./session/owner.ts", import.meta.url)), "utf8");
+    expect(owner).toContain("desktop: RELEASE.chatsDesktop && WINDOW_HOLDS_CHATS,");
+    expect(owner).toMatch(
+      /const WINDOW_HOLDS_CHATS: boolean = DESKTOP && RELEASE\.chatsDesktop && chatsDesktopHolds\(askHostFacts\(windowNative\(\)\?\.door\)\);/,
+    );
+    for (const env of ["production", "local", "preview", "", undefined]) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_CHATS_DESKTOP", undefined);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_BUILD_PROFILE", undefined);
+      vi.resetModules();
+      const { RELEASE } = await import("./release");
+      expect(RELEASE.chatsDesktop, String(env)).toBe(false);
+    }
+  });
+});
+
+describe("RELEASE.chatsWeb", () => {
+  const chatsWeb = async (env: string | undefined, asked?: string, profile?: string): Promise<{ chats: boolean; chatsWeb: boolean }> => {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", undefined);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_CHATS_WEB", asked);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_BUILD_PROFILE", profile);
+    vi.resetModules();
+    const { RELEASE } = await import("./release");
+    return { chats: RELEASE.chats, chatsWeb: RELEASE.chatsWeb };
+  };
+
+  it("is on in a staging build, and off in production's, a preview's and one that names no environment, and in a local one that doesn't ask", async () => {
+    expect(await chatsWeb("staging")).toEqual({ chats: true, chatsWeb: true });
+    for (const env of ["local", "production", "preview", "", undefined]) {
+      expect((await chatsWeb(env)).chatsWeb, String(env)).toBe(false);
+    }
+  });
+
+  it("is on in a local build only where it asks, and never where chats are off: production can't turn it on", async () => {
+    expect(await chatsWeb("local", "on")).toEqual({ chats: true, chatsWeb: true });
+    for (const env of ["production", "preview", "", undefined]) {
+      expect((await chatsWeb(env, "on")).chatsWeb, String(env)).toBe(false);
+    }
+    for (const asked of ["1", "true", "ON", "", "yes"]) {
+      expect((await chatsWeb("local", asked)).chatsWeb, asked).toBe(false);
+    }
+    // the desktop's switch is another one
+    vi.stubEnv("EXPO_PUBLIC_SYLO_CHATS_DESKTOP", "on");
+    expect((await chatsWeb("local")).chatsWeb).toBe(false);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_CHATS_DESKTOP", undefined);
+    // a build for store review has no chats, so none here either, staging's environment though it takes
+    expect(await chatsWeb("local", "on", "review")).toEqual({ chats: false, chatsWeb: false });
+    expect(await chatsWeb("staging", undefined, "review")).toEqual({ chats: false, chatsWeb: false });
+  });
+
+  it("asks for both switches, whatever a build asks", async () => {
+    const { chatsWebOn } = await import("./release");
+    expect(chatsWebOn(true, "local", "on")).toBe(true);
+    expect(chatsWebOn(false, "local", "on")).toBe(false);
+    expect(chatsWebOn(true, "staging", undefined)).toBe(true);
+    expect(chatsWebOn(false, "staging", undefined)).toBe(false);
+    expect(chatsWebOn(true, "production", "on")).toBe(false);
+    expect(chatsWebOn(true, "local", undefined)).toBe(false);
+  });
+});
+
 describe("RELEASE.hub", () => {
   it("is on in the builds that carry a Hub seed, internal staging and local included", async () => {
     expect(await hub("staging")).toBe(true);

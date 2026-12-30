@@ -460,8 +460,33 @@ async function lookOnce(input: TalkInput): Promise<TalkLook> {
   return waiting("card_taken");
 }
 
-/** What a look does before it reads the account's card: what keeps it from going on, or a lock-out's own keys stored just now. */
-async function begin(input: TalkInput): Promise<TalkLook | undefined> {
+/**
+ * The look at the keys this device's own lock-out made (rule 383) and nothing else: the chain read, and those keys seen through. It never makes a
+ * first card nor a next one, so it is the whole look on the computer that hosts the person's Sylo, which signs no line statement (rule 357) and
+ * whose lock-out still owes the card (core/device/this-device.ts). When none wait, the card that stands is told with its record, as a look tells
+ * it, so a stop after those keys were stored and before their card was noted loses nothing; undefined when none stands. A card that isn't past
+ * `past` is never told: after a line started over, a chat that has the card from before takes it with the new line no more (the chats spec, rule 18),
+ * and the next is a phone's to make (rule 54.5). The home computer keeps no `past` of its own, and why the card it tells then harms nothing is said at
+ * ./talk-owed.ts `lookAtOwedAndNote`.
+ */
+export async function lookAtRotated(input: TalkInput): Promise<TalkLook | undefined> {
+  try {
+    const left = await rotatedHere(input);
+    if (left !== undefined) {
+      return left.state === "ready" && !isPast(left.number, input.past) ? undefined : left;
+    }
+    const stands = await standing(input);
+    return "state" in stands && stands.state === "ready" ? stands : undefined;
+  } catch (error) {
+    if (error instanceof BackendUnreachable) {
+      return waiting("network");
+    }
+    throw error;
+  }
+}
+
+/** What keeps a look from going on, or the keys a lock-out here made, stored just now; undefined when none wait. */
+async function rotatedHere(input: TalkInput): Promise<TalkLook | undefined> {
   if (await input.device.rotationPending().catch(() => true)) {
     return waiting("rotation");
   }
@@ -472,7 +497,12 @@ async function begin(input: TalkInput): Promise<TalkLook | undefined> {
   if (input.device.vault() === "update") {
     return { state: "update" };
   }
-  const left = await storeRotated(input);
+  return storeRotated(input);
+}
+
+/** What a look does before it reads the account's card: what keeps it from going on, or a lock-out's own keys stored just now. */
+async function begin(input: TalkInput): Promise<TalkLook | undefined> {
+  const left = await rotatedHere(input);
   return left?.state === "ready" && !isPast(left.number, input.past) ? undefined : left;
 }
 

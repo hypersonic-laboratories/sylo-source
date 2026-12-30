@@ -13,14 +13,18 @@ protocol AlertOpening {
 
 /// What the notification shows in place of the fixed words.
 struct ChatAlertShown: Equatable {
-  /// The sender's name, as the title.
+  /// The sender's name, as the title; in a group, the group's name, from the phone's own alert keys (crypto objects spec, rule 388).
   let title: String
+  /// In a group, the sender: a contact by the name the person keeps, anyone else by the name they gave themselves marked "~" as their own word (the chats
+  /// spec, rule 48); nil for a direct chat.
+  var subtitle: String? = nil
   /// The message's first words.
   let body: String
   /// The chat, which the notifications of one chat are grouped by.
   let thread: String
-  /// The sender's account (base64url), which a tap opens their chat with (src/core/notifications/notifications-core.ts `tappedChatLink`).
-  let from: String
+  /// The sender's account (base64url), which a tap opens their chat with (src/core/notifications/notifications-core.ts `tappedChatLink`); nil in a group,
+  /// whose tap opens the group by its id: the sender's account would open their chat with the person, not the group.
+  let from: String?
   /// The message's id (base64url), which is drawn once.
   let id: String
 }
@@ -68,11 +72,12 @@ enum ChatAlertContent {
   static let nameChars = 64
   static let wordsChars = 700
 
-  /// `userInfo` with no `from`: only a sender the alert keys named may stand beside `kind`, never one a push carried in itself (a backend that put one
-  /// there, kept through a failure or a repeat, would have a tap open a chat with whoever it named).
+  /// `userInfo` with no `from` and no `group`: only a sender or a group the alert keys named may stand beside `kind`, never one a push carried in itself
+  /// (a backend that put one there, kept through a failure or a repeat, would have a tap open a chat with whoever it named).
   static func withoutSender(_ userInfo: [AnyHashable: Any]) -> [AnyHashable: Any] {
     var kept = userInfo
     kept.removeValue(forKey: "from")
+    kept.removeValue(forKey: "group")
     return kept
   }
 
@@ -91,20 +96,38 @@ enum ChatAlertContent {
     return shown(json: opened)
   }
 
-  /// What the core's JSON of an opened alert says, or nil for anything that isn't its form.
+  /// What the core's JSON of an opened alert says, or nil for anything that isn't its form: a direct chat's with exactly `name`, `words`, `from`, `chat`,
+  /// `id` and `at`; a group's with `own` and `group` too. A group's whose `name` is null (a member whose own name the phone hasn't got) is nil as well:
+  /// drawn with no sender it would look like a direct chat's under the group's name, which any member may set, "Mom" among them.
   static func shown(json: Data) -> ChatAlertShown? {
     guard let object = try? JSONSerialization.jsonObject(with: json), let said = object as? [String: Any],
-      Set(said.keys) == ["name", "words", "from", "chat", "id", "at"],
-      let name = said["name"] as? String, (1...nameChars).contains(name.unicodeScalars.count),
       let words = said["words"] as? String, words.unicodeScalars.count <= wordsChars,
       let from = said["from"] as? String, isAccount(from),
-      let chat = said["chat"] as? String, isChat(chat),
+      let chat = said["chat"] as? String,
       let id = said["id"] as? String, NoticeContent.isId(id),
       said["at"] is NSNumber
     else {
       return nil
     }
-    return ChatAlertShown(title: name, body: words, thread: chat, from: from, id: id)
+    let named = said["name"] as? String
+    if let named, !(1...nameChars).contains(named.unicodeScalars.count) {
+      return nil
+    }
+    if Set(said.keys) == ["name", "words", "from", "chat", "id", "at"] {
+      guard let named, isDirect(chat) else {
+        return nil
+      }
+      return ChatAlertShown(title: named, body: words, thread: chat, from: from, id: id)
+    }
+    guard Set(said.keys) == ["name", "own", "group", "words", "from", "chat", "id", "at"], isGroup(chat),
+      let named,
+      let own = said["own"] as? Bool,
+      let group = said["group"] as? String, (1...nameChars).contains(group.unicodeScalars.count)
+    else {
+      return nil
+    }
+    // a member who is no contact goes by the name they gave themselves, marked as their own word, never as a name the person knows them by
+    return ChatAlertShown(title: group, subtitle: own ? "~" + named : named, body: words, thread: chat, from: nil, id: id)
   }
 
   /// An account id: 32 bytes in unpadded base64url.
@@ -112,15 +135,14 @@ enum ChatAlertContent {
     value.utf8.count == 43 && NoticeContent.isId(value)
   }
 
-  /// A chat's name: `d.` and 32 bytes, or `g.` and 16, in unpadded base64url.
-  private static func isChat(_ value: String) -> Bool {
-    if value.hasPrefix("d.") {
-      return isAccount(String(value.dropFirst(2)))
-    }
-    if value.hasPrefix("g.") {
-      let id = String(value.dropFirst(2))
-      return id.utf8.count == 22 && NoticeContent.isId(id)
-    }
-    return false
+  /// A direct chat's name: `d.` and 32 bytes in unpadded base64url.
+  private static func isDirect(_ value: String) -> Bool {
+    value.hasPrefix("d.") && isAccount(String(value.dropFirst(2)))
+  }
+
+  /// A group's name: `g.` and 16 bytes in unpadded base64url.
+  private static func isGroup(_ value: String) -> Bool {
+    let id = String(value.dropFirst(2))
+    return value.hasPrefix("g.") && id.utf8.count == 22 && NoticeContent.isId(id)
   }
 }

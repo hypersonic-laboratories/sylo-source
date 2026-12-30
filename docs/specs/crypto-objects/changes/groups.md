@@ -123,3 +123,10 @@ must cover:
   it on. A device whose pin moves to a new line keeps the old one among its known lines at the statement its kept log reached (the chats spec,
   rule 49), so an admin whose old pin was behind the log can still check it and invite the member back.
 
+
+## What building the alerts settled (PR 24)
+
+- Rule 388 gains `make_group_alert`: the body once and every receiver's part in one call, its words cut until each part makes an alert of rule
+  382's size with that body. `make_alert` makes a whole alert, its own body inside, so a group's send that took one receiver's body left every
+  other part naming a body that wasn't sent: only the first receiver's alert opened. A direct chat's alert is unchanged. Cases
+  `make-group-alert-*` (good, long, stepped over, alone, direct, sender, twice, twenty, no room) and `open-alert-group-parts-*` in the groups file.

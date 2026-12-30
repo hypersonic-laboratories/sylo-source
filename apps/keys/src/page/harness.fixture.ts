@@ -4,12 +4,12 @@
 
 import { randomBytes } from "node:crypto";
 import { SyloCrypto } from "@sylo/crypto";
-import { loadModule } from "@sylo/crypto/node";
+import { loadKeyPageModule } from "@sylo/crypto/node";
 import { STAGING_PASSKEY_DOMAIN } from "@sylo/protocol/deployments";
 import { Authenticator, type AuthenticatorOptions } from "./authenticator.fixture.ts";
 import { Ceremonies } from "./ceremony.ts";
 import { fakeCore } from "./core.fixture.ts";
-import type { WebDeviceCore } from "./core.ts";
+import type { WebDeviceCore, WebTalkCore } from "./core.ts";
 import { realCore } from "./core.ts";
 import { KeyPage, type KeyPageDeps } from "./key-page.ts";
 import type { Clock, Timers } from "./lock.ts";
@@ -159,10 +159,12 @@ export interface HarnessOptions {
   /** The visibility gate: visible since 0 (a click at 500 or later may run in the frame), or unsupported (the window path). */
   readonly gate?: "visible" | "unsupported";
   readonly world?: World;
+  /** With the real core: its talk calls as this gives them, from the real ones (a test's own wraps, say, with the core's own store seal). */
+  readonly talk?: (real: WebTalkCore | undefined) => WebTalkCore;
 }
 
 export async function harness(options: HarnessOptions = {}) {
-  const crypto = SyloCrypto.instantiate(await loadModule(), { environment: "staging" });
+  const crypto = SyloCrypto.instantiate(await loadKeyPageModule(), { environment: "staging" });
   const world = options.world ?? (await makeWorld());
   const authenticator = new Authenticator(options.authenticator);
   const store = options.store ?? new MemoryStore();
@@ -199,6 +201,9 @@ export async function harness(options: HarnessOptions = {}) {
   let core: WebDeviceCore | undefined;
   if (chosen === "real") {
     core = realCore(crypto);
+    if (core !== undefined && options.talk !== undefined) {
+      core = { ...core, talk: options.talk(core.talk) };
+    }
   } else if (chosen !== "none") {
     core = chosen;
   }

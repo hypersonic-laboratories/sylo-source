@@ -38,9 +38,11 @@ import { DELETION_WORDS, pendingWords, problemWords } from "@/core/deletion/word
 import { announce, haptic, layout, radius, useTheme } from "@/design";
 import { HoldToConfirm } from "@/features/chat/approval/HoldToConfirm";
 import { useLanguageUpdates } from "@/i18n/Provider";
+import { RELEASE } from "@/release";
 import { useSession } from "@/session/session";
 import { Button, lastWordsTogether, Text } from "@/ui";
 import { AI_DATA } from "./glyphs";
+import { groupsToHandOn, handingWords, handOnFromPhoneWords, handOnGroups, saysPhoneHandsOn, unreachedWords } from "./hand-on";
 import { openSite } from "./links";
 import { ErrorLine, Group, GroupTitle, Row, SettingsPage } from "./parts";
 
@@ -77,12 +79,37 @@ export function DeleteAccountScreen({ children }: { children?: ReactNode }) {
   // it exists (none on a device with no account to delete from), and a check the person cancelled is no problem at all
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const problem = (snapshot.problem === undefined ? undefined : problemWords(snapshot.problem)) ?? refused;
+  // the person's groups are handed on once their check passed and before the deletion is asked for, so a check they cancel signs nothing (the chats spec,
+  // rule 47); those that couldn't be are named, and the next hold deletes all the same
+  const chats = useSession((s) => s.chats);
+  // a browser hands on no group: it makes no admin entry (the chats spec, rules 47 and 55.4), so it tries nothing, and says the phone does it
+  const groups = groupsToHandOn(chats);
+  const [isHanding, setHanding] = useState(false);
+  const [unreached, setUnreached] = useState<readonly string[] | undefined>(undefined);
 
   const remove = async () => {
     setRefused(undefined);
     announce(DELETION_WORDS.asking);
-    const asked = await ask();
+    let left: readonly string[] = [];
+    const first =
+      groups === undefined || unreached !== undefined
+        ? undefined
+        : async () => {
+            setHanding(true);
+            announce(handingWords());
+            left = await handOnGroups(groups);
+            setHanding(false);
+            return left.length === 0;
+          };
+    const asked = await ask(first);
     if (asked.ok) return;
+    if (asked.problem === "groups_unreached") {
+      const words = unreachedWords(left);
+      announce(words, { assertive: true });
+      setUnreached(left);
+      setGeneration((g) => g + 1);
+      return;
+    }
     const said = problemWords(asked.problem);
     const words = said ?? DELETION_WORDS.checkCancelled;
     if (said !== undefined) haptic("error");
@@ -115,7 +142,31 @@ export function DeleteAccountScreen({ children }: { children?: ReactNode }) {
               {lastWordsTogether(DELETION_WORDS.about)}
             </Text>
             {charging}
-            {snapshot.busy === "asking" ? (
+            {/* where nothing here hands groups on (the web with no groups, and a browser's chats wherever they run), the phone does it, and the person is
+                told so before they hold; the desktop app with groups hands them on itself */}
+            {RELEASE.chats && saysPhoneHandsOn(chats, Platform.OS === "web") ? (
+              <Text variant="subheadline" color="secondary" testID="groups-phone">
+                {handOnFromPhoneWords()}
+              </Text>
+            ) : null}
+            {unreached === undefined ? null : (
+              <Text variant="subheadline" color="warning" testID="groups-unreached">
+                {unreachedWords(unreached)}
+              </Text>
+            )}
+            {isHanding ? (
+              <View
+                style={[styles.busy, { backgroundColor: colors.bg.sunken }]}
+                accessible
+                accessibilityLabel={handingWords()}
+                accessibilityLiveRegion="polite"
+              >
+                <ActivityIndicator size="small" color={colors.text.secondary} />
+                <Text variant="headline" color="secondary" align="center" style={styles.busyText}>
+                  {`${handingWords()}…`}
+                </Text>
+              </View>
+            ) : snapshot.busy === "asking" ? (
               // the hold's place and height while the request is signed and sent (a fresh hold returns after a failure)
               <View
                 style={[styles.busy, { backgroundColor: colors.bg.sunken }]}

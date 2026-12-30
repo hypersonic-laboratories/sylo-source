@@ -57,6 +57,7 @@ import { slackHandlers, sweepSlackStates } from "./v1/slack-install.ts";
 import { slackLinkDeviceHandlers, slackLinkEdgeHandlers, sweepSlackLinkStates } from "./v1/slack-link.ts";
 import { deleteAiConsent, getStanding, putAiConsent, putTerms, sweepWarnings } from "./v1/standing.ts";
 import { putTalkCard } from "./v1/talk-cards.ts";
+import { deleteTalkWraps, getTalkWraps, putTalkWrap } from "./v1/talk-wraps.ts";
 import { getUnlockLog, postRelease, postUnlockLog } from "./v1/unlock-log.ts";
 import { getUsage, putStorageRoom, storageBoundOf } from "./v1/usage.ts";
 
@@ -112,6 +113,8 @@ export interface BackendDeps<Settings extends object = object> {
   readonly lineAttemptsPerHour?: number;
   /** The `get_person` requests an account makes in an hour (rule 204): the spec's 600 unless given, for a test that reaches the limit. */
   readonly personReadsPerHour?: number;
+  /** The reads of its own record a web device makes in an hour (rule 204): the spec's 1200 unless given, for a test that reaches the limit. */
+  readonly personWebReadsPerHour?: number;
   /** The join notice's limits (rule 155): the spec's unless given, for a test that asks many. */
   readonly joinNoticeLimits?: JoinNoticeLimits;
   /** The transport the edition's own calls go out on (Stripe's, in the commercial edition): the global `fetch` unless a test gives a fake that keeps them. */
@@ -171,6 +174,7 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
   const scopes = listScopes(pool);
   const invites = { pool, core, required: config.multiplayerTerms };
   const people = { pool, deployment: config.deployment, testPairs: config.peopleTestPairs, required: config.multiplayerTerms };
+  const talkWraps = { pool, core, chains, deployment: config.deployment };
   const handlers = {
     get_bundle: getBundle(pool),
     post_bundle_head: postBundleHead(pool, core, chains),
@@ -241,7 +245,15 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     put_card: putCard(store),
     put_line: putLine({ ...store, ...(deps.lineAttemptsPerHour === undefined ? {} : { lineAttemptsPerHour: deps.lineAttemptsPerHour }) }),
     put_talk_card: putTalkCard({ pool, chains, deployment: config.deployment }),
-    get_person: getPerson({ ...people, ...(deps.personReadsPerHour === undefined ? {} : { readsPerHour: deps.personReadsPerHour }) }),
+    put_talk_wrap: putTalkWrap(talkWraps),
+    get_talk_wraps: getTalkWraps(talkWraps),
+    delete_talk_wraps: deleteTalkWraps(talkWraps),
+    get_person: getPerson({
+      ...people,
+      core,
+      ...(deps.personReadsPerHour === undefined ? {} : { readsPerHour: deps.personReadsPerHour }),
+      ...(deps.personWebReadsPerHour === undefined ? {} : { webReadsPerHour: deps.personWebReadsPerHour }),
+    }),
     get_people_self: getPeopleSelf(people),
     ...pairings.app,
     ...blobs,

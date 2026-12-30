@@ -9,6 +9,7 @@ private let now: UInt64 = 1_790_000_000_000
 private let from = String(repeating: "A", count: 42) + "Q"
 private let chat = "d." + String(repeating: "B", count: 42) + "w"
 private let id = "AAECAwQFBgcICQoLDA0ODw"
+private let groupChat = "g." + String(repeating: "C", count: 21) + "w"
 
 /// Opens every alert to `json`, or to nothing, keeping what it was asked.
 private final class FakeAlertOpener: AlertOpening {
@@ -71,15 +72,49 @@ final class ChatAlertTests: XCTestCase {
   func testASenderThePushCarriedItselfIsTakenAway() {
     var userInfo = payload()
     userInfo["from"] = from
+    userInfo["group"] = String(repeating: "C", count: 22)
     let kept = ChatAlertContent.withoutSender(userInfo)
     XCTAssertNil(kept["from"])
+    XCTAssertNil(kept["group"])
     XCTAssertEqual(kept["kind"] as? String, "chat")
     XCTAssertNotNil(kept["alert"])
   }
 
-  func testAGroupsChatNameAndEmptyWordsAreTaken() {
-    let group = "g." + String(repeating: "C", count: 21) + "w"
-    XCTAssertEqual(ChatAlertContent.shown(json: Data(said(words: "", chat: group).utf8))?.thread, group)
+  func testEmptyWordsAreTaken() {
+    XCTAssertEqual(ChatAlertContent.shown(json: Data(said(words: "").utf8))?.body, "")
+  }
+
+  /// A group's alert as the core writes it (crypto objects spec, rule 388): `own` and `group` beside the rest, `name` null for a member with no name here.
+  private func groupSaid(name: Any = "Sam Lee", own: Any = false, group: Any = "Book club", chat: Any = groupChat) -> String {
+    let object: [String: Any] = ["name": name, "own": own, "group": group, "words": "Tuesday?", "from": from, "chat": chat, "id": id, "at": now]
+    return String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+  }
+
+  func testAGroupsAlertIsTitledByItsNameWithItsSenderUnderItAndNoSenderForATap() {
+    let contact = ChatAlertContent.shown(json: Data(groupSaid().utf8))
+    XCTAssertEqual(contact, ChatAlertShown(title: "Book club", subtitle: "Sam Lee", body: "Tuesday?", thread: groupChat, from: nil, id: id))
+    // a member who is no contact by the name they gave themselves, marked as their own word
+    XCTAssertEqual(ChatAlertContent.shown(json: Data(groupSaid(name: "Sam", own: true).utf8))?.subtitle, "~Sam")
+  }
+
+  func testAGroupsAlertWithNoSenderNameNeverShowsItsWords() {
+    // drawn with no sender it would look like a direct chat's, under a group's name any member may set: "New message" instead
+    for own in [true, false] {
+      XCTAssertNil(ChatAlertContent.shown(json: Data(groupSaid(name: NSNull(), own: own, group: "Mom").utf8)))
+    }
+    let opener = FakeAlertOpener(groupSaid(name: NSNull(), own: true, group: "Mom"))
+    XCTAssertNil(ChatAlertContent.shown(userInfo: payload(), now: now, opener: opener))
+  }
+
+  func testAGroupsAlertOfAnotherFormShowsTheFixedWords() {
+    for json in [
+      groupSaid(group: ""), groupSaid(group: String(repeating: "n", count: 65)), groupSaid(group: 3), groupSaid(own: "yes"), groupSaid(name: ""),
+      groupSaid(name: 4), groupSaid(chat: chat), said(chat: groupChat),
+    ] {
+      XCTAssertNil(ChatAlertContent.shown(json: Data(json.utf8)), json)
+    }
+    // a direct chat's alert never has a null name
+    XCTAssertNil(ChatAlertContent.shown(json: Data(said(name: NSNull()).utf8)))
   }
 
   func testAMessageIsDrawnOnceIn150MinutesAndTheNewest1000AreKept() {

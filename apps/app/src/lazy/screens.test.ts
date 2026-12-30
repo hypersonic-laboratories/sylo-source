@@ -78,15 +78,22 @@ describe("the late screens", () => {
   });
 
   it("is asked for ahead by every address it serves, and by none of Chat's or onboarding's", () => {
-    // the first segment of every route a screen is asked for (a tab's folder is "(app)": its address has no segment for it)
+    // the first segment of every route a screen is asked for (a tab's folder is "(app)": its address has no segment for it); Chat's own pages past its
+    // first (the desktop window's chats with people) by their second, as Chat's address asks for nothing ahead
+    const segments = asked.map((key) => key.replace(/^\(app\)\//, "").split("/"));
+    const inChat = segments.filter((parts) => parts[0] === "chat").map((parts) => parts[1] ?? "");
     const wanted = new Set(
-      asked.map((key) => key.replace(/^\(app\)\//, "").split("/")[0] ?? "").filter((first) => first !== "" && first !== "_layout" && first !== "index"),
+      segments.map((parts) => parts[0] ?? "").filter((first) => first !== "" && first !== "_layout" && first !== "index" && first !== "chat"),
     );
     const text = ts.sys.readFile(pathOf("./prefetch.web.ts")) ?? "";
-    const listed = new Set([...(text.match(/LATE_FIRST_SEGMENTS[^=]*= \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? ""));
+    const listOf = (name: string) =>
+      new Set([...(text.match(new RegExp(`${name}[^=]*= \\[([^\\]]*)\\]`))?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? ""));
+    const listed = listOf("LATE_FIRST_SEGMENTS");
     expect([...wanted].filter((first) => !listed.has(first))).toEqual([]);
     expect([...listed].filter((first) => !wanted.has(first))).toEqual([]);
     for (const early of ["chat", "arrival", "sign-in", "egg", "name"]) expect(listed.has(early), early).toBe(false);
+    expect(inChat.length).toBeGreaterThan(0);
+    expect([...listOf("LATE_CHAT_PAGES")].sort()).toEqual([...new Set(inChat)].sort());
   });
 });
 

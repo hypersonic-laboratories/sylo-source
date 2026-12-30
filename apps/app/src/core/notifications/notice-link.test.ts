@@ -2,7 +2,7 @@
 // and the router is given the chat, or the tasks for a finished task; a link that isn't one is left to the others.
 import { describe, expect, it } from "vitest";
 import { onChatTap, takeChatTap } from "./chat-tap.ts";
-import { CHAT_ROUTE, CHATS_ROUTE, REMOTE_ROUTE, readNoticeLink, routeNoticeLink, TASKS_ROUTE } from "./notice-link.ts";
+import { CHAT_ROUTE, CHATS_ROUTE, GROUPS_ROUTE, REMOTE_ROUTE, readNoticeLink, routeNoticeLink, TASKS_ROUTE } from "./notice-link.ts";
 
 const link = (query: string, scheme = "sylo") => `${scheme}://notice?${query}`;
 
@@ -97,6 +97,24 @@ describe("a notification's link", () => {
     ).toBe(CHATS_ROUTE);
     expect(handed).toEqual([sam]);
     expect(readNoticeLink(link(`k=chat&p=${sam}&t=x`))).toEqual({ kind: "chat", from: sam });
+  });
+
+  it("opens a group's screen for a group's alert, by the group's id, and hands the Chats page nobody", () => {
+    const ref = "G".repeat(22);
+    const handed: string[] = [];
+    const route = (query: string) =>
+      routeNoticeLink(
+        link(query),
+        () => undefined,
+        (account) => handed.push(account),
+      );
+    expect(readNoticeLink(link(`k=chat&g=${ref}`))).toEqual({ kind: "chat", group: ref });
+    expect(route(`k=chat&g=${ref}`)).toBe(`${GROUPS_ROUTE}/${ref}`);
+    // what isn't a group's id is never guessed at, and a sender's account, where a link names both, is a direct chat's
+    expect([route("k=chat&g=../x"), route(`k=chat&g=${ref}x`), route(`k=chat&g=g.${ref}`)]).toEqual([CHATS_ROUTE, CHATS_ROUTE, CHATS_ROUTE]);
+    const sam = "S".repeat(43);
+    expect(route(`k=chat&p=${sam}&g=${ref}`)).toBe(CHATS_ROUTE);
+    expect(handed).toEqual([sam]);
   });
 
   it("holds the sender of a tapped alert for the Chats page, which takes it once", () => {

@@ -48,7 +48,7 @@ export function ListScreen({ kind }: { kind: Kind }) {
     }
     if (id === "favourites") return { title: t`Favourites`, songs: favouriteSongs(all) };
     if (id === "recent") return { title: t`Recently added`, songs: recent(all) };
-    if (id === "made") return { title: t`Made by your Sylo`, songs: madeSongs(all) };
+    if (id === "made") return { title: t({ message: "Made by your Sylo", context: "songs" }), songs: madeSongs(all) };
     const playlist = playlistMap[id];
     return { title: playlist?.name ?? t`Playlist`, songs: playlist ? playlistSongs(playlist, trackMap) : [], ...(playlist ? { playlist: playlist.id } : {}) };
   }, [kind, id, trackMap, playlistMap, madeBy]);

@@ -217,7 +217,7 @@ describe("the list of chats", () => {
     expect(kept.list().map(({ chat }) => chat)).toEqual(expect.arrayContaining(["a", "b"]));
     expect(kept.list()).toHaveLength(2);
     list.stop();
-    kept.keepList([...kept.list(), { ...(own.rows.find(({ chat }) => chat === "c") as ChatListRow) }]);
+    await kept.keepList([...kept.list(), { ...(own.rows.find(({ chat }) => chat === "c") as ChatListRow) }]);
     own.answer = () => DOWN;
     expect(listOn(own, { shelf }).shown()).toEqual(["b 1", "a 1"]);
   });
@@ -395,7 +395,8 @@ describe("the list of chats", () => {
     await pass(MINUTE);
     expect(own.asked.filter((each) => each.startsWith("set")).slice(-2)).toEqual(['set a {"read":1,"count":1}', 'set a {"read":3,"count":3}']);
     expect(shown()).toEqual(["a 0", "b 1"]);
-    expect(first.kept.reads()).toEqual({});
+    // what the shelf keeps, as the next start reads it
+    expect(storeOn(first.shelf).reads()).toEqual({});
   });
 
   test("says no mark again in the background that failed on its way there", async () => {

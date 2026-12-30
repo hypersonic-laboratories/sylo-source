@@ -144,8 +144,9 @@ export type SessionState = {
    */
   talk: TalkSource | undefined;
   /**
-   * The person's chats with other people (core/chats/face.ts, with the hooks beside it), behind `RELEASE.chats`: none on the web, in the desktop app, in a
-   * companion, and before this device is on the account.
+   * The person's chats with other people (core/chats/face.ts, with the hooks beside it), behind `RELEASE.chats`: none in a browser unless `RELEASE.chatsWeb`
+   * is on too, in the desktop app unless `RELEASE.chatsDesktop` is on too (and on a Mac before macOS 26 never), in a plain companion, and before this device
+   * is on the account.
    */
   chats: Chats | undefined;
   /**

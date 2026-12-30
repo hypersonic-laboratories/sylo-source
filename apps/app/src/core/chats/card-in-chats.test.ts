@@ -73,13 +73,13 @@ class Handset {
       livesAtHome: () => false,
       // the own chain bears out each card of the identity it has now
       checkOwnCard: (card) => this.talks.find((each) => b64u(each.card) === b64u(card) && each.talk.keys.rotations === this.me.rotations)?.talk.keys,
-      sealChats: (_name, _slot, plaintext) => plaintext,
-      openChats: (_name, _slot, envelope) => envelope,
-      openTalk: ({ id }) => {
+      sealChats: async (_name, _slot, plaintext) => plaintext,
+      openChats: async (_name, _slot, envelope) => envelope,
+      openTalk: async ({ id }) => {
         const held = this.talks[Number(id.slice("talk-".length))];
         return held === undefined ? undefined : { ...held.talk, drop: () => undefined };
       },
-      requestProof: () => new Uint8Array(3),
+      requestProof: async () => new Uint8Array(3),
     };
   }
 
@@ -220,6 +220,13 @@ describe.skipIf(noPhoneCore)("the account's newest card, into every chat of the 
       const isMine = b64u(read.object.of as Uint8Array) === b64u(server.world.me.account);
       return card.ok && isMine ? [`${Number(card.object.rotations)}.${Number(card.object.n)}`] : [];
     });
+  /** The id of the line statement a chat's newest entry begins with, where it carries a number 0: a line that began, or began again, there. */
+  const firstOfLine = (server: ChatServer): string | undefined => {
+    const read = core.decodeObject("chat-card", server.world.entries.at(-1) as Uint8Array);
+    const [first] = read.ok ? (read.object.line as readonly Uint8Array[]) : [];
+    const said = first === undefined ? undefined : core.decodeObject("peer-line", first);
+    return said?.ok === true && Number(said.object.n) === 0 ? b64u(said.id) : undefined;
+  };
   /** How many runs of entries this phone posted to a chat. */
   const entered = (server: ChatServer): number => server.posted.filter(({ route }) => route === "log").length;
   const owed = (handset: Handset) => owedToChats(handset.notes, handset.account);
@@ -603,11 +610,48 @@ describe.skipIf(noPhoneCore)("the account's newest card, into every chat of the 
     expect(await owed(handset)).toBeUndefined();
   });
 
+  // Where the backend held no line, the person's line starts over before the next card is made (crypto objects spec, rule 357; the chats spec, rule 18). A
+  // device that looks in that moment, the home computer say, notes the card that stands, the one from before, as owed. Each chat puts in the card the
+  // record serves, never one by the note: a chat that has it gets nothing, one that doesn't takes it with the new line, and the next card goes in after.
+  test("between a line started over and its next card, the card from before goes only into a chat that hasn't got it, and the next card into every chat", async () => {
+    const handset = await handsetWith("Ben", "Cy");
+    const [ben, cy] = handset.servers.chats as [ChatServer, ChatServer];
+    // the card from before, which a phone put into Ben's chat and not yet into Cy's
+    handset.me.nextCard();
+    handset.talks.push({ card: handset.me.card.bytes, talk: talkOf(core, handset.me) });
+    handset.served = handset.me.card.bytes;
+    ben.enter(handset.me);
+    // the new statement 0, and this device's look in the moment before the next card: the card that stands is noted owed
+    handset.me.lineOver();
+    await handset.looked();
+    expect(await owed(handset)).toEqual({ rotations: 0, n: 2 });
+    await started(handset);
+    await pass(2 * MINUTE);
+    expect([entered(ben), entered(cy)]).toEqual([0, 1]);
+    expect([ownCards(ben), ownCards(cy)]).toEqual([
+      ["0.1", "0.2"],
+      ["0.1", "0.2"],
+    ]);
+    expect(firstOfLine(cy)).toBe(b64u(handset.me.line[0]?.id ?? new Uint8Array()));
+    expect([ben.state, cy.state, await owed(handset)]).toEqual([null, null, undefined]);
+
+    // the phone that started the line over makes the next card: into both chats, Ben's with the new line from its statement 0, Cy's with none left to tell
+    await handset.nextCard();
+    await pass(2 * MINUTE);
+    expect([entered(ben), entered(cy)]).toEqual([1, 2]);
+    expect([ownCards(ben), ownCards(cy)]).toEqual([
+      ["0.1", "0.2", "0.3"],
+      ["0.1", "0.2", "0.3"],
+    ]);
+    expect([firstOfLine(ben), firstOfLine(cy)]).toEqual([b64u(handset.me.line[0]?.id ?? new Uint8Array()), undefined]);
+    expect([ben.state, cy.state, await owed(handset)]).toEqual([null, null, undefined]);
+  });
+
   test("with chats off nothing is read of the note and nothing is asked, whatever is owed", async () => {
     const handset = await handsetWith("Ben");
     await handset.lockOut();
     const source = vi.fn(() => handset.source);
-    const chats = chatsHere({ ...handset.rest, enabled: false, place: "phone", source });
+    const chats = chatsHere({ ...handset.rest, enabled: false, desktop: false, place: "phone", source });
     await pass(5 * MINUTE);
     expect([chats, source.mock.calls.length, handset.owedReads, handset.servers.chats.map(entered)]).toEqual([undefined, 0, 0, [0]]);
     expect(await owed(handset)).toEqual({ rotations: 1, n: 1 });

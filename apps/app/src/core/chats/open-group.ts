@@ -4,6 +4,9 @@
 // request answered or not is sent again as it was, so nothing goes twice.
 //
 // The first request of a group being made is its `make`: nothing is read and no socket opens under a `make` pass before that is answered (rule 38).
+//
+// The core opens and seals by promise, and the store keeps by promise. All the reading and sending goes in one run at a time, which waits for each; what the
+// socket or the person changes meanwhile is taken at once, over what the run has, and the head a run keeps is worked out from the head as it is then.
 import type { ChatGroup, ChatKeySet, ChatLog, KnownLine } from "@sylo/crypto";
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import { CHAT_PING, CHAT_PONG, MAX_MENTIONS } from "@sylo/protocol/chat";
@@ -13,7 +16,16 @@ import { randomBytes } from "../platform/random.ts";
 import { sha256 } from "../platform/sha256.ts";
 import { nothing, sameBytes } from "./bytes.ts";
 import type { ChatAnswer, ChatCalls, ChatRefusal, GroupCalls } from "./chat-calls.ts";
-import type { GroupLine, GroupMemberView, GroupStand, OpenGroupView } from "./face.ts";
+import {
+  BEFORE_REPORTED,
+  type GroupEvent,
+  type GroupLine,
+  type GroupMemberView,
+  type GroupReported,
+  type GroupStand,
+  type OpenGroupView,
+  type ReportedMessage,
+} from "./face.ts";
 import { Gaps, Later } from "./gaps.ts";
 import { CARD_FIRST, type GroupSigner, type InvitedContact, keptNames, makeSet, namedBefore, type StepFacts, signStep } from "./group-acts.ts";
 import {
@@ -41,10 +53,10 @@ import {
   newestCardOf,
   standingIn,
 } from "./group-log.ts";
-import { type CheckedNote, compareBytes, goneFor, isSetDue, type KnownEpoch, missedFrom, setStand } from "./group-sets.ts";
+import { type CheckedNote, compareBytes, goneFor, isSetDue, type KnownEpoch, missedFrom, type SetFacts, setStand } from "./group-sets.ts";
 import type { KeptChats, WaitingMessage } from "./kept-chats.ts";
 import type { OpenTalk } from "./key-ring.ts";
-import { LiveSocket, type OpenSocket } from "./live-socket.ts";
+import { LiveSocket, type OpenSocket, unlessQuiet } from "./live-socket.ts";
 import type { MessageBody } from "./messages.ts";
 import type { ChatPasses } from "./passes.ts";
 import type { OwnCard } from "./sending.ts";
@@ -63,7 +75,7 @@ const MESSAGE_WAITS: readonly string[] = ["waiting", "card_needed", "paused"];
 /** What a person's own object answers a `make` pass with when the person can't make a group now: the make's last word (rule 53). */
 const MAKE_REFUSED: readonly string[] = ["no_contact", "too_many_groups", "too_many_chats", "full_device_required"];
 /** A page of messages or sets read at once; the object gives at most 100 (rule 12). */
-const PAGE = 100;
+export const PAGE = 100;
 /** The most pages of the log or of sets read in one go: a group's log is long only after years. */
 const MOST_PAGES = 200;
 
@@ -82,11 +94,21 @@ export interface OpenGroupInput {
   readonly lines: (accounts: readonly Uint8Array[], logged: readonly (readonly Uint8Array[])[]) => Promise<readonly KnownLine[] | undefined>;
   /** The account's own line as its chain bears it out, whole. */
   readonly ownLine: () => readonly Uint8Array[];
+  /**
+   * Reads the account's own line from its record where this run of the app hasn't yet, or `again`, before anything is signed or checked with it: a `make` and
+   * a card entry carry it whole (rule 39), and what the store kept of it may be nothing, or end before the account's newest statement, as after a lock-out.
+   */
+  readonly readOwnLine?: (again?: boolean) => Promise<void>;
   readonly ownCard: (fresh?: boolean) => Promise<OwnCard | undefined>;
   /** A contact to invite (rule 40), read afresh. */
   readonly contact: (account: Uint8Array) => Promise<InvitedContact | "none" | undefined>;
   readonly open: OpenSocket;
   readonly presence: Pick<AppPresence, "isAway" | "isHidden" | "subscribe">;
+  /**
+   * Opens no socket until `wake`, for a read for the desktop app's alerts (the chats spec, rule 54): its object counts it open on no device then, so the
+   * person's phone still rings.
+   */
+  readonly quiet?: boolean;
   /** The group's row in the list, where it has one. */
   readonly row: () => ChatGroupRowRead | undefined;
   readonly onRead: (seq: number) => void;
@@ -94,12 +116,16 @@ export interface OpenGroupInput {
   readonly onClosed: () => void;
   /** Something changed that the list shows: the name, a step, the last line. */
   readonly onChange?: () => void;
+  /** The head was kept anew: what the alert keys take of it may have moved (the name, the log, members' names). */
+  readonly onHead?: (head: GroupHead) => void;
   /** Whom the person blocked, as base64url ids: their messages are kept and marked, for the screen to fold (rule 51). */
   readonly blocked?: () => ReadonlySet<string>;
   /** Reads the lines of these accounts again from the backend, for a log whose line went stale (rule 21). Given contacts alone. */
   readonly readLines?: (accounts: readonly Uint8Array[]) => Promise<void>;
   /** Whether the person has this account as a contact, by a pin this device keeps: only a contact's record is ever read (rule 48). */
   readonly isContact?: (account: Uint8Array) => Promise<boolean>;
+  /** Whether this is still the group opened over this place: one let go of while a run was on its way, and opened anew since, writes nothing more to the store. */
+  readonly isCurrent?: () => boolean;
 }
 
 type Refused = ChatRefusal;
@@ -107,17 +133,8 @@ type Refused = ChatRefusal;
 const asBytes = (text: string | undefined): Uint8Array | undefined => (text === undefined ? undefined : decodeBase64url(text));
 const isMine = (from: Uint8Array, me: Uint8Array): boolean => sameBytes(from, me);
 const keyOf = (id: Uint8Array): string => b64(id);
-
-/** The alert's body and the part of one receiver, as the core made a whole alert of the two (the crypto objects spec, rule 382). */
-function split(core: GroupCore, alert: Uint8Array): { readonly part: Uint8Array; readonly body: Uint8Array } | undefined {
-  const read = core.decodeCbor?.(alert, alert.length);
-  const value = read?.ok === true ? read.value : undefined;
-  if (typeof value !== "object" || value === null || value instanceof Uint8Array || Array.isArray(value)) {
-    return;
-  }
-  const { part, body } = value as Record<string, unknown>;
-  return part instanceof Uint8Array && body instanceof Uint8Array ? { part, body } : undefined;
-}
+/** The member entries a group's screen shows among its messages. */
+const EVENT_KINDS: ReadonlySet<string> = new Set(["join", "leave", "remove", "rename", "admin"]);
 
 /** A set as the object holds it, what the core read of it, and the talk record that opened it in this run: a restart reads them again. */
 interface HeldSet {
@@ -151,6 +168,8 @@ export class OpenGroup {
   readonly #input: OpenGroupInput;
   readonly #listeners = new Set<() => void>();
   readonly #live: LiveSocket<GroupFrameRead>;
+  /** No socket is opened until something that shows the group wakes it. */
+  #quiet: boolean = false;
   readonly #gaps = new Gaps();
   readonly #next = new Later();
   #head: GroupHead;
@@ -167,20 +186,50 @@ export class OpenGroup {
   #isClosed: boolean = false;
   /** What the socket said that wasn't read yet. */
   #lacks: Lacks = { log: true, sets: true, messages: true, notes: false };
+  readonly #cardsSeen: { upTo: number; readonly cards: { readonly at: number; readonly of: string; readonly rotations: number }[] } = { upTo: 0, cards: [] };
   #unsubscribe: (() => void) | undefined;
 
   constructor(input: OpenGroupInput) {
-    this.#input = input;
+    this.#quiet = input.quiet === true;
+    // once let go of for good, or once another group was opened over this place, nothing of this group's is written to the store: a run still on its way
+    // would put back what it held over what the newer one wrote since, as after a lock-out, when the chats begin anew on the same store (./chats.ts)
+    const { place, kept } = input;
+    const open =
+      <A extends unknown[]>(write: (...args: A) => Promise<boolean>) =>
+      (...args: A): Promise<boolean> =>
+        !this.#isLetGo && (input.isCurrent?.() ?? true) ? write(...args) : Promise.resolve(false);
+    this.#input = {
+      ...input,
+      place: {
+        head: () => place.head(),
+        keepHead: open((head: GroupHead) => place.keepHead(head)),
+        messages: (page) => place.messages(page),
+        keepMessages: open((page: number, messages: readonly GroupMessage[]) => place.keepMessages(page, messages)),
+        steps: () => place.steps(),
+        keepSteps: open((steps: readonly GroupStep[]) => place.keepSteps(steps)),
+        entries: () => place.entries(),
+        addEntries: open((held: number, added: readonly Uint8Array[]) => place.addEntries(held, added)),
+      },
+      kept: {
+        waiting: (chat) => kept.waiting(chat),
+        keepWaiting: open((chat: string, waiting: Parameters<typeof kept.keepWaiting>[1]) => kept.keepWaiting(chat, waiting)),
+        removing: (chat) => kept.removing(chat),
+        keepRemoving: open((chat: string, removing: Parameters<typeof kept.keepRemoving>[1]) => kept.keepRemoving(chat, removing)),
+      },
+    };
     this.#head = input.place.head() ?? NEW_GROUP;
     this.#entries = input.place.entries();
     this.#derive();
     this.#live = new LiveSocket<GroupFrameRead>({
       ask: async () => {
         const pass = await input.passes.get();
+        if (pass.ok) {
+          this.#livePass = pass.value.pass;
+        }
         return pass.ok ? { ok: true, value: input.calls.live(pass.value.pass) } : pass;
       },
       open: input.open,
-      presence: input.presence,
+      presence: unlessQuiet(input.presence, () => this.#quiet),
       ping: CHAT_PING,
       pong: CHAT_PONG,
       read: readGroupFrame,
@@ -193,6 +242,12 @@ export class OpenGroup {
         if (code === "not_available") {
           this.#stand = "closed";
           input.onClosed();
+        }
+        if (why === "ended") {
+          // the object ended the pass the socket was opened with (rule 43, a lock-out, its time): a new one is asked, and the group read again under it, as a
+          // direct chat does; otherwise the socket would open again and again with the pass that ended, and nothing would be read
+          input.passes.drop(this.#livePass ?? "");
+          this.run();
         }
         if (why === "refused") {
           this.#isOffline = code === "network";
@@ -240,7 +295,17 @@ export class OpenGroup {
     this.run();
   }
 
-  close(): void {
+  /** A screen, an invite held open or a step of the person's holds it now: its socket opens, as for any group open on the screen. */
+  wake(): void {
+    if (this.#quiet) {
+      this.#quiet = false;
+      this.#live.renew();
+    }
+  }
+
+  /** `forGood`: the chats end here and begin anew, perhaps over another device, on the same store: a run on its way writes nothing more of this group. */
+  close(forGood = false): void {
+    this.#isLetGo ||= forGood;
     this.#isClosed = true;
     this.#live.stop();
     this.#next.cancel();
@@ -254,9 +319,15 @@ export class OpenGroup {
   act(step: NewGroupStep): string | undefined {
     const id = b64(randomBytes(12));
     const steps = [...this.#input.place.steps(), { ...step, id } as GroupStep];
-    if (!this.#input.place.keepSteps(steps)) {
+    const written = this.#input.place.keepSteps(steps);
+    if (!this.#input.place.steps().some((each) => each.id === id)) {
+      // the store took nothing: it is closed, or this group was let go of
       return;
     }
+    // one the shelf then refuses is gone from the store again, and the screen follows
+    void written.then((isKept) => isKept || this.#tell());
+    // signed at the log as the object has it now, read first: one held from before may still have someone in it who left, or not yet someone who joined
+    this.#lacks.log = true;
     this.#tell();
     this.#work();
     return id;
@@ -296,26 +367,36 @@ export class OpenGroup {
    * the person shares a group with (rule 48). False when nothing was read, or it isn't time yet.
    */
   async #readContactLines(accounts: readonly Uint8Array[]): Promise<boolean> {
-    const { readLines, isContact } = this.#input;
-    if (readLines === undefined || isContact === undefined || Date.now() < this.#nextLineRead) {
+    const { readLines, isContact, readOwnLine } = this.#input;
+    if ((readOwnLine === undefined && (readLines === undefined || isContact === undefined)) || Date.now() < this.#nextLineRead) {
       return false;
     }
     this.#nextLineRead = Date.now() + this.#lineGaps.next();
+    // the account's own line may be the one that went on, as after a lock-out: its own entry then carries a statement past the one this device held
+    await readOwnLine?.(true);
+    if (readLines === undefined || isContact === undefined) {
+      return readOwnLine !== undefined;
+    }
     const contacts: Uint8Array[] = [];
     for (const account of accounts.filter((each) => !isMine(each, this.#input.me))) {
       if (await isContact(account)) {
         contacts.push(account);
       }
     }
-    if (contacts.length === 0) {
-      return false;
+    if (contacts.length > 0) {
+      await readLines(contacts);
     }
-    await readLines(contacts);
-    return true;
+    return contacts.length > 0 || readOwnLine !== undefined;
   }
 
   /** The epochs whose sets somebody said didn't open for them. */
   readonly #unopenedSets = new Set<number>();
+  /** The epochs the socket said somebody lacks, in the order it said them: a run that opened sets meanwhile takes them back again (`#openSets`). */
+  readonly #lackedHeard: number[] = [];
+  /** Let go of for good (`close`): nothing more is written to the store. */
+  #isLetGo: boolean = false;
+  /** The pass the live socket was last opened with. */
+  #livePass: string | undefined;
 
   /** What waits for the run under way to end. */
   readonly #ran: (() => void)[] = [];
@@ -356,18 +437,21 @@ export class OpenGroup {
   }
 
   /** Keeps what a check of the person's invite found (rule 41), beside the rest of the group's head. */
-  keepChecked(checked: CheckedInvite): void {
-    this.#keep({ checked });
+  keepChecked(checked: CheckedInvite): Promise<void> {
+    return this.#keep({ checked });
   }
 
   /** Lets go of a step that failed. */
   dismiss(id: string): void {
-    this.#input.place.keepSteps(this.#input.place.steps().filter((step) => step.id !== id || step.failed === undefined));
+    void this.#input.place.keepSteps(this.#input.place.steps().filter((step) => step.id !== id || step.failed === undefined));
     this.#tell();
   }
 
-  /** Keeps a message with the accounts it mentions, members but the person, and sends it (rule 50). False when it took nothing. */
-  send(words: string, mentions: readonly string[] = [], reply?: Uint8Array): boolean {
+  /**
+   * Keeps a message with the accounts it mentions, members but the person, and sends it (rule 50). False when it took nothing. `onLost` is called once where
+   * the shelf then refuses the write and no later one holds it.
+   */
+  send(words: string, mentions: readonly string[] = [], reply?: Uint8Array, onLost?: () => void): boolean {
     // whom it mentions is held to the members when it is sealed: the log may have moved by then
     const named = [...new Set(mentions)].flatMap((account) => {
       const bytes = asBytes(account);
@@ -384,14 +468,97 @@ export class OpenGroup {
       ...(reply === undefined ? {} : { reply }),
       ...(named.length === 0 ? {} : { mentions: named.toSorted(compareBytes) }),
     };
-    if (!this.#input.kept.keepWaiting(this.#input.chat, [...this.#input.kept.waiting(this.#input.chat), waiting])) {
+    const written = this.#input.kept.keepWaiting(this.#input.chat, [...this.#input.kept.waiting(this.#input.chat), waiting]);
+    if (!this.#isWaiting(waiting.id)) {
+      // the store took nothing: it is closed, or this group was let go of
       return false;
     }
+    // one the shelf then refuses is gone from the store again, and the screen follows: its words go back to the box, unless a later write kept them
+    void written.then((isKept) => {
+      if (isKept) {
+        return;
+      }
+      this.#tell();
+      if (!this.#isWaiting(waiting.id)) {
+        onLost?.();
+      }
+    });
     // a message is sealed by the log as it stands: it is read first
     this.#lacks.log = true;
     this.#tell();
     this.#work();
     return true;
+  }
+
+  /** Sends a message of the person's own that didn't go once more, as a chat's retry does: it waits its turn again. */
+  retry(key: string): void {
+    const { kept, chat } = this.#input;
+    const waiting = kept.waiting(chat);
+    const failed = waiting.find((each) => keyOf(each.id) === key && each.failed !== undefined);
+    if (failed === undefined) {
+      return;
+    }
+    const { failed: _failed, signs: _signs, ...again } = failed;
+    const written = kept.keepWaiting(
+      chat,
+      waiting.map((each) => (each === failed ? again : each)),
+    );
+    const now = kept.waiting(chat).find((each) => sameBytes(each.id, failed.id));
+    if (now === undefined || now.failed !== undefined) {
+      // the store took nothing: it is closed, or this group was let go of
+      return;
+    }
+    void written.then((isKept) => isKept || this.#tell());
+    this.#lacks.log = true;
+    this.#tell();
+    this.#work();
+  }
+
+  /**
+   * What a report of another member's message may carry (the chats spec, rule 51; the backend API spec, rule 243): it and up to 20 before it of the person's
+   * and that member's alone, each shown here with its words and held signed, and the cards that signed them. Nothing of any other member goes.
+   */
+  reported(key: string): GroupReported | undefined {
+    const held = this.#held();
+    const at = held.findIndex((message) => keyOf(message.id) === key);
+    const first = held[at];
+    if (first === undefined || isMine(first.from, this.#input.me)) {
+      return;
+    }
+    const removing = new Set(this.#input.kept.removing(this.#input.chat).map(({ id }) => keyOf(id)));
+    const carried = (message: GroupMessage): { readonly message: ReportedMessage; readonly card: Uint8Array } | undefined => {
+      const card = this.#cardOf(message.from, message.card.rotations, message.card.n);
+      if (message.body.kind !== "opened" || message.body.signed === undefined || card === undefined || removing.has(keyOf(message.id))) {
+        return;
+      }
+      const mine = isMine(message.from, this.#input.me);
+      return { message: { seq: message.seq, mine, at: message.at, words: message.body.words, signed: message.body.signed }, card: card.card };
+    };
+    const reported = carried(first);
+    if (reported === undefined) {
+      return;
+    }
+    const ofTheTwo = (message: GroupMessage): boolean => isMine(message.from, this.#input.me) || sameBytes(message.from, first.from);
+    const before = held.slice(0, at).filter(ofTheTwo);
+    const taken = [reported];
+    for (let index = before.length - 1; index >= 0 && taken.length <= BEFORE_REPORTED; index -= 1) {
+      const one = carried(before[index] as GroupMessage);
+      if (one !== undefined) {
+        taken.push(one);
+      }
+    }
+    const short = taken.length - 1 < Math.min(BEFORE_REPORTED, before.length);
+    const cards = new Map(taken.map(({ card }) => [b64(card), card]));
+    const member = this.group?.members.find((each) => sameBytes(each.account, first.from));
+    const own = member === undefined ? undefined : this.#head.names.find((each) => sameBytes(each.account, first.from) && each.n === member.name.n);
+    return {
+      name: this.#input.chat,
+      account: b64(first.from),
+      ...(own === undefined ? {} : { ownName: own.name }),
+      messages: taken.map(({ message }) => message).toReversed(),
+      cards: [...cards.values()],
+      short,
+    };
   }
 
   /**
@@ -403,22 +570,51 @@ export class OpenGroup {
     const waiting = kept.waiting(chat);
     const unsent = waiting.find((each) => keyOf(each.id) === key && each.taken === undefined);
     if (unsent !== undefined) {
-      return kept.keepWaiting(
+      const written = kept.keepWaiting(
         chat,
         waiting.filter((each) => each !== unsent),
       );
+      if (this.#isWaiting(unsent.id)) {
+        return false;
+      }
+      // one sealed may be in the group as it was sent, or be on its way: it is taken back for everyone once the store let go of it here, as in a chat
+      // (./sending.ts). One the shelf refused to let go of is back in the store, and the screen follows
+      void written.then((isKept) => {
+        if (isKept && unsent.sealed !== undefined) {
+          this.#takeBack(unsent.id);
+        }
+        this.#tell();
+      });
+      this.#tell();
+      return true;
     }
     const own = this.#lines().find((line) => line.key === key && line.mine && line.shown.as !== "removed");
     const id = own === undefined ? undefined : asBytes(key);
     if (id === undefined || kept.removing(chat).some((each) => sameBytes(each.id, id))) {
       return false;
     }
-    if (!kept.keepRemoving(chat, [...kept.removing(chat), { id, with: chat }])) {
+    return this.#takeBack(id);
+  }
+
+  /** Keeps a removal of the person's own message `id` to go, once, and sends it: false where the store took nothing. */
+  #takeBack(id: Uint8Array): boolean {
+    const { kept, chat } = this.#input;
+    if (kept.removing(chat).some((each) => sameBytes(each.id, id))) {
+      return true;
+    }
+    const written = kept.keepRemoving(chat, [...kept.removing(chat), { id, with: chat }]);
+    if (!kept.removing(chat).some((each) => sameBytes(each.id, id))) {
       return false;
     }
+    void written.then((isKept) => isKept || this.#tell());
     this.#tell();
     this.#work();
     return true;
+  }
+
+  /** Whether the store holds a message of the person's own with `id` that waits to go. */
+  #isWaiting(id: Uint8Array): boolean {
+    return this.#input.kept.waiting(this.#input.chat).some((each) => sameBytes(each.id, id));
   }
 
   /** The person read up to `seq`; their other devices follow (rule 30; in a group the count is 0). */
@@ -530,7 +726,7 @@ export class OpenGroup {
 
   async #read(pass: string): Promise<number | undefined> {
     if (this.#lacks.log) {
-      const log = await this.#readLog(pass);
+      const log = await this.#owing("log", () => this.#readLog(pass));
       if (log !== undefined) {
         return log;
       }
@@ -545,44 +741,55 @@ export class OpenGroup {
     }
     // a member's: the sets, the notes and the messages (rule 38)
     if (this.#lacks.sets || this.#sets.size === 0) {
-      const sets = await this.#readSets(pass);
+      const sets = await this.#owing("sets", () => this.#readSets(pass));
       if (sets !== undefined) {
         return sets;
       }
     }
     if (this.#lacks.notes || this.#needsNotes()) {
-      await this.#readNotes(pass);
+      await this.#owing("notes", () => this.#readNotes(pass));
     }
     if (this.#lacks.messages) {
-      const read = await this.#readMessages(pass);
+      const read = await this.#owing("messages", () => this.#readMessages(pass));
       if (read !== undefined) {
         return read;
       }
     }
-    return this.#lacks.removals === true ? await this.#readRemovals(pass) : undefined;
+    return this.#lacks.removals === true ? await this.#owing("removals", () => this.#readRemovals(pass)) : undefined;
+  }
+
+  /** A read clears its flag as it starts; one that throws partway (a write the store refused) is owed again, as the run tries it all again. */
+  async #owing<T>(which: keyof Lacks, read: () => Promise<T>): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      this.#lacks[which] = true;
+      throw error;
+    }
   }
 
   /** The removals after the newest this device got to, each taking back a message held here once its signature passes (rule 24). */
   async #readRemovals(pass: string): Promise<number | undefined> {
+    this.#lacks.removals = false;
     for (let page = 0; page < MOST_PAGES; page += 1) {
       const answer = await this.#input.calls.removals(pass, this.#head.removals ?? 0);
       if (!answer.ok) {
+        this.#lacks.removals = true;
         return this.#refusedRead(answer, pass);
       }
       for (const removed of answer.value.removals) {
-        this.#takeRemoval(removed.seq, removed.removal);
-        this.#keep({ removals: Math.max(this.#head.removals ?? 0, removed.n) });
+        await this.#takeRemoval(removed.seq, removed.removal);
+        await this.#keep({ removals: Math.max(this.#head.removals ?? 0, removed.n) });
       }
       if (answer.value.removals.length === 0) {
         break;
       }
     }
-    this.#lacks.removals = false;
     return;
   }
 
   /** A removal of a message held here: from the person's newest invite on alone, and only one its sender signed. A later message comes with its removal. */
-  #takeRemoval(seq: number, removal: string): void {
+  async #takeRemoval(seq: number, removal: string): Promise<void> {
     if (seq <= (this.#head.floor ?? 0) || seq > this.#head.newest.seq) {
       return;
     }
@@ -594,30 +801,40 @@ export class OpenGroup {
     }
     const { mentions: _mentions, ...rest } = message;
     if (
-      !this.#input.place.keepMessages(
+      !(await this.#input.place.keepMessages(
         page,
         held.map((each) => (each.seq === seq ? { ...rest, body: { kind: "removed" as const } } : each)),
-      )
+      ))
     ) {
       throw new Error("the store didn't take a removal");
     }
   }
 
   async #readLog(pass: string): Promise<number | undefined> {
+    // as with the sets: an entries frame while this read goes asks for another
+    this.#lacks.log = false;
     const got: Uint8Array[] = [];
     for (let page = 0; page < MOST_PAGES; page += 1) {
       const answer = await this.#input.calls.log(pass, this.#entries.length + got.length);
       if (!answer.ok) {
+        this.#lacks.log = true;
         return this.#refusedRead(answer, pass);
       }
       const entries = answer.value.entries.map((entry) => asBytes(entry) ?? new Uint8Array());
       got.push(...entries);
+      if (answer.value.at !== undefined) {
+        await this.#keep(this.#clockOf(answer.value.at));
+      }
       if (entries.length === 0 || this.#entries.length + got.length >= answer.value.newest.n) {
         break;
       }
     }
-    await this.#take(got);
-    this.#lacks.log = false;
+    try {
+      await this.#take(got);
+    } catch (error) {
+      this.#lacks.log = true;
+      throw error;
+    }
     return;
   }
 
@@ -628,13 +845,14 @@ export class OpenGroup {
     }
     const all = [...this.#entries, ...entries];
     const accounts = this.#accountsIn(all);
+    await this.#input.readOwnLine?.();
     const lines = await this.#input.lines(accounts, [carriedLine(this.#input.core, all, this.#input.me)]);
     if (lines === undefined) {
       return;
     }
     this.#first = lines;
     if (entries.length === 0 && this.#head.log !== null) {
-      this.#reopen();
+      await this.#reopen();
       return;
     }
     const checked = checkGroupLog(this.#input.core, this.#input.chat, this.#head.log, entries, lines, this.#head.ages);
@@ -651,12 +869,12 @@ export class OpenGroup {
       this.#nextLineRead = 0;
     }
     const taken = entries.slice(0, checked.taken);
-    if (taken.length > 0 && !this.#input.place.addEntries(this.#entries.length, taken)) {
+    if (taken.length > 0 && !(await this.#input.place.addEntries(this.#entries.length, taken))) {
       throw new Error("the store didn't take the log");
     }
     this.#entries = [...this.#entries, ...taken];
     // what was found broken stays so, whatever a later check of the log says: only reading the group anew clears it
-    this.#keep({ log: checked.log, stand: this.#head.broken === true ? "broken" : checked.stand, ages: checked.ages });
+    await this.#keep({ log: checked.log, stand: this.#head.broken === true ? "broken" : checked.stand, ages: checked.ages });
   }
 
   /** Every account an entry names, so that each contact's line is given to the check. */
@@ -674,40 +892,48 @@ export class OpenGroup {
   }
 
   async #readSets(pass: string): Promise<number | undefined> {
+    // owed no more from here: a set frame that comes while this read goes asks for another, which a flag cleared at its end would lose
+    this.#lacks.sets = false;
     for (let page = 0; page < MOST_PAGES; page += 1) {
       // from the newest set held, again: whether somebody said it didn't open is on its row (rule 11)
       const newest = Math.max(0, ...this.#sets.keys());
       const answer = await this.#input.calls.keys(pass, { after: page === 0 ? Math.max(0, newest - 1) : newest, limit: PAGE });
       if (!answer.ok) {
+        this.#lacks.sets = true;
         return this.#refusedRead(answer, pass);
       }
       for (const row of answer.value.sets) {
-        this.#takeSetRow(row);
+        await this.#takeSetRow(row);
+      }
+      // a word that a set didn't open, or that somebody lacks an epoch, makes the next set due only while it is on the newest set (rule 45), as the object
+      // counts it: one on an older set was answered by the set after it
+      const last = answer.value.sets.at(-1);
+      if (last !== undefined && last.epoch >= Math.max(0, ...this.#sets.keys())) {
+        await this.#keep({ lacked: last.unopened });
       }
       if (answer.value.sets.length === 0) {
         break;
       }
     }
     await this.#openSets();
-    this.#openOwnNames();
-    this.#reopen();
-    this.#lacks.sets = false;
+    await this.#openOwnNames();
+    await this.#reopen();
     return;
   }
 
   /** One set as the object holds it: kept to open, and one epoch served twice with two sets is a group that doesn't add up (rule 23). */
-  #takeSetRow(row: { readonly epoch: number; readonly set: string; readonly unopened: boolean }): void {
+  async #takeSetRow(row: { readonly epoch: number; readonly set: string; readonly unopened: boolean }): Promise<void> {
     const bytes = asBytes(row.set);
     const held = this.#sets.get(row.epoch);
     if (bytes !== undefined && held === undefined) {
       this.#sets.set(row.epoch, { bytes });
     } else if (bytes !== undefined && held !== undefined && !sameBytes(held.bytes, bytes)) {
-      this.#keep({ stand: "broken", broken: true });
+      await this.#keep({ stand: "broken", broken: true });
     }
     if (row.unopened) {
       this.#unopenedSets.add(row.epoch);
       // a set somebody said didn't open for them: what its `missed` handed on may not have reached anyone, so it counts as handed to nobody
-      this.#keep({ lacked: true, epochs: this.#head.epochs.map((each) => (each.epoch === row.epoch ? { ...each, handed: [] } : each)) });
+      await this.#keep({ epochs: this.#head.epochs.map((each) => (each.epoch === row.epoch ? { ...each, handed: [] } : each)) });
     }
   }
 
@@ -715,24 +941,25 @@ export class OpenGroup {
    * The names members gave themselves in their own entries since the names held (rule 48): a `name` under the epoch it names, a `join` under its invite's join key,
    * each opened with the secret of that epoch where this device holds it, and held to the entry's hash by the core.
    */
-  #openOwnNames(): void {
+  async #openOwnNames(): Promise<void> {
+    // the names change only in a run, and runs go one at a time: what is read here is still the head's after each open
     const names = [...this.#head.names];
     let isChanged = false;
     for (const entry of this.#members) {
       const kept = names.findIndex((each) => sameBytes(each.account, entry.of));
-      const name = (names[kept]?.n ?? 0) >= entry.n ? undefined : this.#ownNameIn(entry);
+      const name = (names[kept]?.n ?? 0) >= entry.n ? undefined : await this.#ownNameIn(entry);
       if (name !== undefined) {
         names.splice(kept === -1 ? names.length : kept, kept === -1 ? 0 : 1, name);
         isChanged = true;
       }
     }
     if (isChanged) {
-      this.#keep({ names });
+      await this.#keep({ names });
     }
   }
 
   /** The name a `make`, `join` or `name` gives, opened by the secret it is sealed under where this device holds it. */
-  #ownNameIn(entry: MemberEntry): KeptName | undefined {
+  async #ownNameIn(entry: MemberEntry): Promise<KeptName | undefined> {
     if (entry.self === undefined || entry.me === undefined) {
       return;
     }
@@ -744,7 +971,7 @@ export class OpenGroup {
     if (epoch === undefined || talk?.group === undefined) {
       return;
     }
-    const opened = talk.group.openMemberName({
+    const opened = await talk.group.openMemberName({
       ...{ chat: this.#input.chat, account: entry.of, n: entry.n, sealed: entry.self, me: entry.me, epoch },
       ...(invite === undefined ? {} : { invite: invite.n }),
     });
@@ -752,42 +979,99 @@ export class OpenGroup {
   }
 
   /** Tries again each message held that didn't open, now that more sets are here (rule 22). */
-  #reopen(): void {
+  async #reopen(): Promise<void> {
     const { place } = this.#input;
     const first = Math.floor(Math.max(0, this.#head.floor ?? 0) / PAGE);
     for (let page = first; page <= Math.floor((this.#head.newest.seq - 1) / PAGE); page += 1) {
+      // a page changes only in a run, and runs go one at a time: it is still this one after each open
       const held = place.messages(page) ?? [];
-      let isChanged = false;
-      const after = held.map((message) => {
-        if (message.body.kind !== "closed") {
-          return message;
-        }
-        const body = this.#bodyOf(message.from, message.id, message, message.body.envelope);
-        isChanged ||= body.kind !== "closed";
-        const mentions = body.kind === "opened" ? this.#mentionsOf(message.id) : undefined;
-        return { ...message, body, ...(mentions === undefined ? {} : { mentions }) };
-      });
-      if (isChanged && !place.keepMessages(page, after)) {
+      const after = await Promise.all(held.map((message) => this.#reopened(message)));
+      const isChanged = after.some((message, at) => message !== held[at]);
+      if (isChanged && !(await place.keepMessages(page, after))) {
         throw new Error("the store didn't take a message");
       }
     }
   }
 
-  /** Checks and opens each set not opened in this run, oldest first, so that what one hands on is held to the sets before it (rule 386). */
+  /** A message held that didn't open, opened where it can be now; the same message where it can't, or it isn't one that waits. */
+  async #reopened(message: GroupMessage): Promise<GroupMessage> {
+    if (message.body.kind !== "closed") {
+      return message;
+    }
+    const body = await this.#bodyOf(message.from, message.id, message, message.body.envelope);
+    if (body.kind === "closed") {
+      return message;
+    }
+    const mentions = body.kind === "opened" ? this.#mentionsOf(message.id) : undefined;
+    return { ...message, body, ...(mentions === undefined ? {} : { mentions }) };
+  }
+
+  /**
+   * Checks and opens each set not opened in this run, oldest first, so that what one hands on is held to the sets before it (rule 386). The socket may say
+   * meanwhile that somebody lacks an epoch: what it took back of each epoch's `handed` stays taken back.
+   */
   async #openSets(): Promise<void> {
     await this.#input.secrets.read();
+    const heard = this.#lackedHeard.length;
     const epochs: KnownEpoch[] = [...this.#head.epochs];
+    const touched = new Set<number>();
     for (const [epoch, held] of [...this.#sets].toSorted(([one], [two]) => one - two)) {
-      const known = held.talk === undefined && held.bad !== true ? this.#openSet(epoch, held, epochs) : undefined;
+      const known = held.talk === undefined && held.bad !== true ? await this.#openSet(epoch, held, epochs, touched) : undefined;
       if (known !== undefined) {
         putEpoch(epochs, known);
+        touched.add(known.epoch);
       }
     }
-    this.#keep({ epochs: epochs.toSorted((one, two) => one.epoch - two.epoch) });
+    // over the epochs as they are now, each frame heard since applied once more to what this worked out
+    let now: KnownEpoch[] = [...this.#head.epochs];
+    for (const epoch of touched) {
+      const known = epochs.find((each) => each.epoch === epoch);
+      if (known !== undefined) {
+        putEpoch(now, known);
+      }
+    }
+    for (const lacked of this.#lackedHeard.slice(heard)) {
+      now = withoutHanded(now, lacked);
+    }
+    // what is heard from here on is taken over the head this keeps, as runs go one at a time
+    this.#lackedHeard.length = 0;
+    await this.#keep({ epochs: now.toSorted((one, two) => one.epoch - two.epoch) });
+  }
+
+  /** The count of lock-outs of `account`'s newest card the log holds up to its entry `n`, by the card entries this device checked; undefined for none. */
+  #rotationsAt(account: Uint8Array, n: number): number | undefined {
+    const of = b64(account);
+    let rotations: number | undefined;
+    for (const card of this.#cardEntries()) {
+      if (card.at >= n) {
+        break;
+      }
+      if (card.of === of) {
+        rotations = card.rotations;
+      }
+    }
+    return rotations;
+  }
+
+  /** The log's card entries with their place, decoded once: the log only grows, so each call decodes only the entries past the last. */
+  #cardEntries(): readonly { readonly at: number; readonly of: string; readonly rotations: number }[] {
+    const seen = this.#cardsSeen;
+    for (let at = seen.upTo; at < this.#entries.length; at += 1) {
+      const read = this.#input.core.decodeObject("chat-card", this.#entries[at] ?? new Uint8Array());
+      if (!read.ok || read.object.more === true || !(read.object.of instanceof Uint8Array)) {
+        continue;
+      }
+      const card = read.object.card instanceof Uint8Array ? this.#input.core.decodeObject("talk-card", read.object.card) : undefined;
+      if (card?.ok === true) {
+        seen.cards.push({ at, of: b64(read.object.of), rotations: Number(card.object.rotations) });
+      }
+    }
+    seen.upTo = this.#entries.length;
+    return seen.cards;
   }
 
   /** One set checked by the core and held to the log, and opened by the record of this account's card in its `to`: what this device knows of its epoch. */
-  #openSet(epoch: number, held: HeldSet, epochs: KnownEpoch[]): KnownEpoch | undefined {
+  async #openSet(epoch: number, held: HeldSet, epochs: KnownEpoch[], touched: Set<number>): Promise<KnownEpoch | undefined> {
     const read = this.#input.core.decodeObject("chat-keys", held.bytes);
     const by = read.ok ? (read.object.by as { account?: unknown; rotations?: unknown; n?: unknown }) : undefined;
     const maker = by?.account instanceof Uint8Array ? this.#cardOf(by.account, Number(by.rotations), Number(by.n)) : undefined;
@@ -796,12 +1080,12 @@ export class OpenGroup {
     }
     const checked = this.#input.core.checkChatKeySet({ chat: this.#input.chat, epoch, set: held.bytes, card: maker.card });
     if (!checked.ok) {
-      this.#keep({ stand: "broken", broken: true });
+      await this.#keep({ stand: "broken", broken: true });
       this.#sets.set(epoch, { ...held, bad: true });
       return;
     }
     const { set } = checked;
-    const facts = { group: groupAt(this.#head.ages, this.#head.log, set.log.n), marks: this.#head.marks, notes: this.#head.notes, cards: this.#cards, epochs };
+    const facts = { ...this.#setFacts(set), epochs };
     const stand = setStand(set, facts);
     if (stand === "waits") {
       // an earlier set it hands on isn't known yet: tried again once it is
@@ -809,7 +1093,7 @@ export class OpenGroup {
     }
     if (stand === "bad") {
       // a set this device can't hold to the log, or from a signer who may not make one: nothing of it is opened or sealed under, for good (rule 23)
-      this.#keep({ stand: "broken", broken: true });
+      await this.#keep({ stand: "broken", broken: true });
       this.#sets.set(epoch, { ...held, set, bad: true });
       return;
     }
@@ -817,20 +1101,24 @@ export class OpenGroup {
     const mine = mineTo === undefined ? undefined : this.#cardOf(this.#input.me, mineTo.rotations, mineTo.n);
     const talk = mine === undefined ? undefined : this.#talkFor(mine);
     const checks = epochs.filter((each) => each.epoch < epoch).map((each) => ({ epoch: each.epoch, check: each.check }));
-    const opened = talk?.group?.openGroupKeySet({ chat: this.#input.chat, epoch, set: held.bytes, card: maker.card, checks });
+    const opened = await talk?.group?.openGroupKeySet({ chat: this.#input.chat, epoch, set: held.bytes, card: maker.card, checks });
     if (talk !== undefined && opened?.ok === true) {
       held.talk = talk;
-      this.#handedOn(set, talk, epochs, facts.group);
-      this.#openNames(talk, epoch, held.bytes, maker.card, set);
+      this.#handedOn(set, talk, epochs, facts.group, touched);
+      await this.#openNames(talk, epoch, held.bytes, maker.card, set);
     }
     this.#sets.set(epoch, { ...held, set });
     // a set somebody said didn't open for them hands on nothing that counts
     const handed = this.#unopenedSets.has(epoch) ? [] : (set.missed ?? []).map(({ account, epoch: of }) => `${b64(account)}:${of}`);
-    return { epoch, log: set.log.n, to: set.to.map(({ account }) => b64(account)), check: set.check, opens: held.talk !== undefined, handed };
+    const out = (set.out ?? []).map(({ account }) => b64(account));
+    return {
+      ...{ epoch, log: set.log.n, to: set.to.map(({ account }) => b64(account)), check: set.check, opens: held.talk !== undefined, handed },
+      ...(out.length === 0 ? {} : { out }),
+    };
   }
 
   /** The epochs a set hands this account in `missed` count as opened, by the record that opened the set. */
-  #handedOn(set: ChatKeySet, talk: OpenTalk, epochs: KnownEpoch[], group: ChatGroup | undefined): void {
+  #handedOn(set: ChatKeySet, talk: OpenTalk, epochs: KnownEpoch[], group: ChatGroup | undefined, touched: Set<number>): void {
     // nothing before the person's own newest invite counts, whatever a set hands on (rule 45)
     const from = group === undefined ? undefined : missedFrom(group, this.#input.me);
     const mine = (set.missed ?? []).filter((each) => isMine(each.account, this.#input.me));
@@ -842,21 +1130,23 @@ export class OpenGroup {
       const known = epochs.find((each) => each.epoch === missed.epoch);
       if (known !== undefined) {
         putEpoch(epochs, { ...known, opens: true });
+        touched.add(known.epoch);
       }
     }
   }
 
   /** The names a set carries, each held to its hash in the log at the entry it names (rule 48). A name a newer entry replaced stays the newer one. */
-  #openNames(talk: OpenTalk, epoch: number, set: Uint8Array, card: Uint8Array, said: ChatKeySet): void {
+  async #openNames(talk: OpenTalk, epoch: number, set: Uint8Array, card: Uint8Array, said: ChatKeySet): Promise<void> {
     const group = groupAt(this.#head.ages, this.#head.log, said.log.n);
     if (group === undefined || talk.group === undefined) {
       return;
     }
     const people = group.members.map((member) => ({ account: member.account, name: member.name }));
-    const opened = talk.group.openGroupName({ chat: this.#input.chat, epoch, set, card, named: group.named, people });
+    const opened = await talk.group.openGroupName({ chat: this.#input.chat, epoch, set, card, named: group.named, people });
     if ("code" in opened) {
       return;
     }
+    // the head as it is once the names opened
     const name = this.#head.name === undefined || this.#head.name.n <= opened.n ? { name: opened.name, salt: opened.salt, n: opened.n } : this.#head.name;
     const names = [...this.#head.names];
     for (const person of opened.people) {
@@ -867,7 +1157,7 @@ export class OpenGroup {
         names[at] = person;
       }
     }
-    this.#keep({ name, names });
+    await this.#keep({ name, names });
   }
 
   /** The talk record whose keys are those of a card of the account's own in the log. */
@@ -897,9 +1187,9 @@ export class OpenGroup {
     if (entry?.box === undefined || named?.named === undefined || talk?.group === undefined) {
       return;
     }
-    const opened = talk.group.openInvite({ chat: this.#input.chat, invite: invite.invite, box: entry.box, named: { n: named.n, hash: named.named } });
+    const opened = await talk.group.openInvite({ chat: this.#input.chat, invite: invite.invite, box: entry.box, named: { n: named.n, hash: named.named } });
     const name = "code" in opened ? undefined : { name: opened.name, salt: opened.salt, n: opened.n };
-    this.#keep({
+    await this.#keep({
       invite: { n: invite.invite, by: invite.by, at: invite.at, ...(name === undefined ? {} : { name }) },
       ...(name === undefined ? {} : { name }),
     });
@@ -912,8 +1202,12 @@ export class OpenGroup {
   }
 
   async #readNotes(pass: string): Promise<void> {
+    // as with the sets: a note frame while this read goes asks for another
+    const lacked = this.#lacks.notes;
+    this.#lacks.notes = false;
     const answer = await this.#input.group.notes(pass);
     if (!answer.ok) {
+      this.#lacks.notes ||= lacked;
       return;
     }
     const notes: CheckedNote[] = [];
@@ -926,8 +1220,7 @@ export class OpenGroup {
       }
     }
     // a note a newer card overtook leaves nobody out any more (rule 44's second note)
-    this.#keep({ notes });
-    this.#lacks.notes = false;
+    await this.#keep({ notes });
   }
 
   /** A line note, held to the account's line as its card entries in the log carry it from statement 0 (rule 44, step 4). */
@@ -949,15 +1242,19 @@ export class OpenGroup {
   }
 
   async #readMessages(pass: string): Promise<number | undefined> {
+    // as with the sets: a message frame while this read goes asks for another
+    this.#lacks.messages = false;
     for (let page = 0; page < MOST_PAGES; page += 1) {
       const isFirst = this.#head.floor === undefined;
       // from the person's newest invite on, oldest first: the object serves nothing at or before it, so the first page asks after 0 (rule 42)
       const answer = await this.#input.calls.messages(pass, { after: isFirst ? 0 : this.#head.newest.seq, limit: PAGE });
       if (!answer.ok) {
+        this.#lacks.messages = true;
         return this.#refusedRead(answer, pass);
       }
       const { messages, now } = answer.value;
-      if (!this.#takePage(messages, now, isFirst)) {
+      if (!(await this.#takePage(messages, now, isFirst))) {
+        this.#lacks.messages = true;
         return this.#gaps.next();
       }
       // a page is cut at its bytes too: only an empty one, or the newest reached, ends the read
@@ -965,37 +1262,47 @@ export class OpenGroup {
         break;
       }
     }
-    this.#lacks.messages = false;
     this.#settleWaiting();
     // a message whose card's end wasn't here yet is told now
-    this.#reopen();
+    await this.#reopen();
     return;
   }
 
+  /** The object's clock as an answer or a frame gave it (rule 10): a member entry is signed by it, so a first one needs no `wrong_time` retry (rule 39). */
+  #clockOf(at: number | undefined): { readonly offset?: number } {
+    return at === undefined ? {} : { offset: at - Date.now() };
+  }
+
   /** A page of messages, with where the group stands: false where one doesn't follow, and is read again. */
-  #takePage(messages: ChatPageRead["messages"], now: ChatPageRead["now"], isFirst: boolean): boolean {
-    this.#keep({ marks: this.#withMarks(now.marks ?? []), closed: now.closed || this.#head.closed });
+  async #takePage(messages: ChatPageRead["messages"], now: ChatPageRead["now"], isFirst: boolean): Promise<boolean> {
+    await this.#keep({ marks: this.#withMarks(now.marks ?? []), closed: now.closed || this.#head.closed, ...this.#clockOf(now.at) });
     this.#lacks.removals ||= now.removals.n !== (this.#head.removals ?? 0);
     if (isFirst) {
       // a member's first page begins after their newest invite: the chain begins at the first message served (rule 49)
       const floor = messages[0] === undefined ? now.newest.seq : messages[0].seq - 1;
-      this.#keep({ floor, newest: { seq: floor, run: nothing() } });
+      await this.#keep({ floor, newest: { seq: floor, run: nothing() } });
     }
-    return messages.every((row) => this.#takeRow(row));
+    for (const row of messages) {
+      if (!(await this.#takeRow(row))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Takes the next message on the chain, checked: false for one that doesn't follow, which is read again. */
-  #takeRow(row: ChatPageRead["messages"][number]): boolean {
+  async #takeRow(row: ChatPageRead["messages"][number]): Promise<boolean> {
     const held = this.#head.newest;
     if (row.seq <= held.seq) {
       return true;
     }
     const read = rowBytes(row);
-    if (read === undefined || row.seq !== held.seq + 1 || !this.#follows(row.seq, read)) {
+    if (read === undefined || row.seq !== held.seq + 1 || !(await this.#follows(row.seq, read))) {
       return false;
     }
     const { hash, run, from, id, envelope } = read;
-    const body = this.#bodyOf(from, id, { ...row, run }, envelope);
+    // the chain moves only in a run, and runs go one at a time: the message is still the next one once it opened
+    const body = await this.#bodyOf(from, id, { ...row, run }, envelope);
     const mentions = body.kind === "opened" ? this.#mentionsOf(id) : undefined;
     const message: GroupMessage = {
       ...{ seq: row.seq, run, id, at: row.at, hash, from, card: row.card, count: row.count, epoch: row.epoch, log: row.log, body },
@@ -1003,16 +1310,16 @@ export class OpenGroup {
     };
     const page = Math.floor((row.seq - 1) / PAGE);
     const kept = (this.#input.place.messages(page) ?? []).filter((each) => each.seq !== row.seq);
-    if (!this.#input.place.keepMessages(page, [...kept, message])) {
+    if (!(await this.#input.place.keepMessages(page, [...kept, message]))) {
       throw new Error("the store didn't take a message");
     }
     const isOwn = isMine(from, this.#input.me) && body.kind === "opened";
-    this.#keep({ newest: { seq: row.seq, run }, ...(isOwn ? { sent: { count: row.count, hash }, lastOwn: { seq: row.seq, run } } : {}) });
+    await this.#keep({ newest: { seq: row.seq, run }, ...(isOwn ? { sent: { count: row.count, hash }, lastOwn: { seq: row.seq, run } } : {}) });
     return true;
   }
 
   /** Whether a row's envelope is the one its hash names, and its running hash the one after the message before it; the chain's first is taken as it is. */
-  #follows(seq: number, { hash, run, envelope }: NonNullable<ReturnType<typeof rowBytes>>): boolean {
+  async #follows(seq: number, { hash, run, envelope }: NonNullable<ReturnType<typeof rowBytes>>): Promise<boolean> {
     const held = this.#head.newest;
     if (envelope !== undefined && !sameBytes(sha256(envelope), hash)) {
       return false;
@@ -1022,7 +1329,7 @@ export class OpenGroup {
     }
     const worked = this.#input.core.chatRun({ chat: this.#input.chat, before: held.run, seq, hash });
     if (!worked.ok || !sameBytes(worked.run, run)) {
-      this.#keep({ stand: "broken" });
+      await this.#keep({ stand: "broken" });
       return false;
     }
     return true;
@@ -1037,12 +1344,12 @@ export class OpenGroup {
   }
 
   /** What a message is: opened and counted only from someone who was a member at the entry it names, under a set whose `to` has them (rule 49). */
-  #bodyOf(
+  async #bodyOf(
     from: Uint8Array,
     id: Uint8Array,
     row: Pick<GroupMessage, "seq" | "run" | "card" | "epoch" | "log"> & { readonly removal?: string | Uint8Array },
     envelope: Uint8Array | undefined,
-  ): MessageBody {
+  ): Promise<MessageBody> {
     if (row.removal !== undefined) {
       // taken back only by a removal signed by a card of its sender's in the log (rule 24); one that doesn't pass takes nothing away
       return this.#removedBy(from, id, row.removal) ? { kind: "removed" } : { kind: "failed", over: false };
@@ -1059,13 +1366,19 @@ export class OpenGroup {
     }
     const talk = this.#sets.get(row.epoch)?.talk;
     const card = this.#cardOf(from, row.card.rotations, row.card.n);
-    return talk === undefined || card === undefined ? { kind: "closed", envelope, shut: false } : this.#opens(talk, card, id, row, envelope);
+    return talk === undefined || card === undefined ? { kind: "closed", envelope, shut: false } : await this.#opens(talk, card, id, row, envelope);
   }
 
   /** A message opened by the record that holds its epoch, held to its row, and counted only while its card was its sender's (rules 21 and 49). */
-  #opens(talk: OpenTalk, card: GroupCard, id: Uint8Array, row: Pick<GroupMessage, "seq" | "run" | "epoch" | "log">, envelope: Uint8Array): MessageBody {
+  async #opens(
+    talk: OpenTalk,
+    card: GroupCard,
+    id: Uint8Array,
+    row: Pick<GroupMessage, "seq" | "run" | "epoch" | "log">,
+    envelope: Uint8Array,
+  ): Promise<MessageBody> {
     const from = card.account;
-    const opened = talk.openMessage({ chat: this.#input.chat, epoch: row.epoch, from, id, envelope, card: card.card });
+    const opened = await talk.openMessage({ chat: this.#input.chat, epoch: row.epoch, from, id, envelope, card: card.card });
     if (!opened.ok) {
       return opened.code === "unknown_critical_extension" ? { kind: "unknown", envelope } : { kind: "failed", over: true };
     }
@@ -1189,7 +1502,7 @@ export class OpenGroup {
     const pass = await this.#input.passes.get();
     if (!pass.ok && step.kind === "make" && MAKE_REFUSED.includes(pass.code)) {
       // the person can't make a group now: restricted, without the terms, at home, or past 50 groups (rules 6 and 52)
-      this.#putStep({ ...withoutSigned(step), failed: pass.code });
+      await this.#putStep({ ...withoutSigned(step), failed: pass.code });
       return;
     }
     if (!pass.ok) {
@@ -1197,7 +1510,7 @@ export class OpenGroup {
     }
     const answer = await this.#input.group.enter(pass.value.pass, signed.entries, signed.set);
     if (answer.ok) {
-      return this.#stepTaken(step, signed);
+      return await this.#stepTaken(step, signed);
     }
     return await this.#stepRefused(step, signed, answer, pass.value.pass);
   }
@@ -1208,9 +1521,9 @@ export class OpenGroup {
     if (facts === undefined) {
       return this.#gaps.next();
     }
-    const outcome = signStep(step, facts, carriedLine(this.#input.core, this.#entries, this.#input.me));
+    const outcome = await signStep(step, facts, carriedLine(this.#input.core, this.#entries, this.#input.me));
     if ("none" in outcome) {
-      this.#input.place.keepSteps(this.#input.place.steps().filter((each) => each.id !== step.id));
+      void this.#input.place.keepSteps(this.#input.place.steps().filter((each) => each.id !== step.id));
       return 0;
     }
     if ("waits" in outcome && outcome.waits === CARD_FIRST) {
@@ -1219,22 +1532,25 @@ export class OpenGroup {
       const failedCard = steps.slice(0, at).find((each) => each.kind === "card" && each.failed !== undefined);
       if (failedCard !== undefined) {
         // the card it waits for won't go: neither will the join, with the same word
-        this.#putStep({ ...step, failed: failedCard.failed as string });
+        await this.#putStep({ ...step, failed: failedCard.failed as string });
         return;
       }
       if (!steps.slice(0, at).some((each) => each.kind === "card" && each.failed === undefined)) {
-        this.#input.place.keepSteps([...steps.slice(0, at), { id: b64(randomBytes(12)), kind: "card" }, ...steps.slice(at)]);
+        void this.#input.place.keepSteps([...steps.slice(0, at), { id: b64(randomBytes(12)), kind: "card" }, ...steps.slice(at)]);
       }
       return 0;
     }
     if ("failed" in outcome) {
-      this.#putStep({ ...step, failed: OpenGroup.failedAs(step, outcome.failed) });
+      await this.#putStep({ ...step, failed: OpenGroup.failedAs(step, outcome.failed) });
       return;
     }
     if ("waits" in outcome) {
       return this.#gaps.next();
     }
-    this.#putStep({ ...step, signed: outcome.signed });
+    if (!(await this.#putStep({ ...step, signed: outcome.signed }))) {
+      // let go of while it was signed: it never goes
+      return 0;
+    }
     return outcome.signed;
   }
 
@@ -1242,6 +1558,7 @@ export class OpenGroup {
     if (step.kind !== "make" && (this.#head.log === null || this.#head.stand !== "whole")) {
       return;
     }
+    await this.#input.readOwnLine?.();
     const own = await this.#input.ownCard();
     await this.#input.secrets.read();
     const talk = own === undefined ? undefined : this.#input.secrets.open.find(({ keys }) => keys.rotations === own.keys.rotations && keys.n === own.keys.n);
@@ -1268,8 +1585,8 @@ export class OpenGroup {
   }
 
   async #stepTaken(step: GroupStep, signed: NonNullable<GroupStep["signed"]>): Promise<"done"> {
-    this.#keep(keptNames(this.#head, this.#input.me, signed));
-    this.#input.place.keepSteps(this.#input.place.steps().filter((each) => each.id !== step.id));
+    await this.#keep(keptNames(this.#head, this.#input.me, signed));
+    void this.#input.place.keepSteps(this.#input.place.steps().filter((each) => each.id !== step.id));
     this.#lacks = { log: true, sets: true, messages: this.#lacks.messages, notes: this.#lacks.notes };
     if (step.kind === "make") {
       // the log is the make's now: what follows reads it
@@ -1296,11 +1613,16 @@ export class OpenGroup {
     if (refused.code === "log_moved" || refused.detail === "old_set" || refused.code === "old_set") {
       return await this.#movedOn(step, signed, refused);
     }
+    if (refused.code === "behind") {
+      // the chat went on past the cut a card entry was signed with (rule 13, step 4): the messages are read, and it is signed again with the cut worked out anew
+      this.#lacks.messages = true;
+      return await this.#movedOn(step, signed, refused);
+    }
     if (refused.code === "bad_entry" && refused.detail === "wrong_time" && refused.said?.at !== undefined) {
       // signed once more by the object's clock, and only once (rule 39)
-      this.#keep({ offset: refused.said.at - Date.now() });
+      await this.#keep({ offset: refused.said.at - Date.now() });
       if (step.timed !== true) {
-        this.#putStep({ ...withoutSigned(step), timed: true });
+        await this.#putStep({ ...withoutSigned(step), timed: true });
         return 0;
       }
     }
@@ -1308,7 +1630,7 @@ export class OpenGroup {
       this.#stand = "closed";
       this.#input.onClosed();
     }
-    this.#putStep({ ...withoutSigned(step), failed: refused.detail ?? refused.code });
+    await this.#putStep({ ...withoutSigned(step), failed: refused.detail ?? refused.code });
     return;
   }
 
@@ -1317,13 +1639,13 @@ export class OpenGroup {
     const current = await this.#input.passes.get();
     if (current.ok) {
       await this.#readLog(current.value.pass);
-      await this.#readSets(current.value.pass);
+      await this.#owing("sets", () => this.#readSets(current.value.pass));
     }
     if (this.#entries.some((entry) => sameBytes(this.#idOf(entry), signed.first))) {
       return await this.#stepTaken(step, signed);
     }
     const signs = (step.signs ?? 0) + 1;
-    this.#putStep({ ...withoutSigned(step), signs });
+    await this.#putStep({ ...withoutSigned(step), signs });
     return signs > MOST_SIGNED ? this.#gaps.next(refused.waitMs) : 0;
   }
 
@@ -1342,12 +1664,15 @@ export class OpenGroup {
     return card.ok ? card.id : nothing();
   }
 
-  #putStep(step: GroupStep): void {
-    const steps = this.#input.place.steps().map((each) => (each.id === step.id ? step : each));
-    if (!this.#input.place.keepSteps(steps)) {
+  /** Puts a step in the place of the one with its id, read and written at once; false where there is none any more: it was let go of. */
+  async #putStep(step: GroupStep): Promise<boolean> {
+    const steps = this.#input.place.steps();
+    const next = steps.map((each) => (each.id === step.id ? step : each));
+    if (!(await this.#input.place.keepSteps(next))) {
       throw new Error("the store didn't take a step");
     }
     this.#tell();
+    return steps.some((each) => each.id === step.id);
   }
 
   // Sending.
@@ -1374,16 +1699,16 @@ export class OpenGroup {
       ...(sealed.set === undefined ? {} : { set: sealed.set }),
     });
     if (answer.ok) {
-      this.#keep({ sent: { count: sealed.count, hash: sealed.hash }, offset: answer.value.at - Date.now() });
-      this.#replaceWaiting({ ...first, sealed, taken: answer.value.seq });
+      await this.#keep({ sent: { count: sealed.count, hash: sealed.hash }, offset: answer.value.at - Date.now() });
+      await this.#replaceWaiting({ ...first, sealed, taken: answer.value.seq });
       this.#lacks.messages = true;
       this.#lacks.sets ||= sealed.set !== undefined;
       return 0;
     }
-    return this.#sendRefused(first, answer, pass);
+    return await this.#sendRefused(first, answer, pass);
   }
 
-  #sendRefused(first: WaitingMessage, refused: Refused, pass: string): number | undefined {
+  async #sendRefused(first: WaitingMessage, refused: Refused, pass: string): Promise<number | undefined> {
     if (refused.code === "out_of_step") {
       const said = this.#saidOf(refused);
       if (said === undefined) {
@@ -1391,19 +1716,23 @@ export class OpenGroup {
         return this.#gaps.next(refused.waitMs);
       }
       // a new device learns its person's count and newest hash from the object: the message is signed again after them
-      this.#keep({ sent: said });
+      await this.#keep({ sent: said });
     }
     if (SIGN_AGAIN.includes(refused.code)) {
       this.#lacks = { log: true, sets: true, messages: true, notes: this.#lacks.notes };
+      if (refused.code === "not_due") {
+        // the object says no set is due: whatever this device took for a word that one was, the next is sealed under the set there is
+        await this.#keep({ lacked: false });
+      }
       const signs = (first.signs ?? 0) + 1;
-      this.#replaceWaiting({ ...unsealed(first), signs });
+      await this.#replaceWaiting({ ...unsealed(first), signs });
       return signs > MOST_SIGNED ? this.#gaps.next(refused.waitMs) : 0;
     }
     if (MESSAGE_WAITS.includes(refused.code) || AGAIN.includes(refused.code)) {
       this.#againLater(refused, pass);
       return this.#gaps.next(refused.waitMs);
     }
-    return this.#failWaiting(first, refused.code);
+    return await this.#failWaiting(first, refused.code);
   }
 
   /** Where the person's own messages stand as an `out_of_step` says it: a count never below the one known here, and a hash of 32 bytes; none otherwise. */
@@ -1423,11 +1752,11 @@ export class OpenGroup {
   }
 
   /** The set a message goes under: the newest, or the next one where one is due, which this device makes (rules 11 and 45); and whom it is sealed to. */
-  #setFor(
+  async #setFor(
     facts: StepFacts,
     log: ChatLog,
     group: ChatGroup,
-  ): { readonly epoch: number; readonly set?: Uint8Array; readonly to: readonly ChatKeySet["to"][number][] } | undefined {
+  ): Promise<{ readonly epoch: number; readonly set?: Uint8Array; readonly to: readonly ChatKeySet["to"][number][] } | undefined> {
     const newest = this.#newestSet();
     const due = isSetDue({
       newest,
@@ -1457,7 +1786,7 @@ export class OpenGroup {
     if (!due && stand === "good" && newest !== undefined && held?.talk !== undefined) {
       return { epoch: newest.epoch, to: newest.to };
     }
-    const made = makeSet(facts, log, group);
+    const made = await makeSet(facts, log, group);
     if (!("set" in made)) {
       return;
     }
@@ -1479,7 +1808,7 @@ export class OpenGroup {
     const answer = await this.#input.calls.remove(pass, removal);
     const isDone = answer.ok || answer.code === "invalid_request" || (answer.code === "bad_removal" && NOTHING_TO_REMOVE.includes(answer.detail ?? ""));
     if (isDone) {
-      kept.keepRemoving(
+      void kept.keepRemoving(
         chat,
         kept.removing(chat).filter((each) => !sameBytes(each.id, first.id)),
       );
@@ -1492,7 +1821,7 @@ export class OpenGroup {
     }
     if (answer.code === "bad_removal") {
       // it is held to the person's newest card in the log: signed anew
-      kept.keepRemoving(
+      void kept.keepRemoving(
         chat,
         kept.removing(chat).map((each) => (sameBytes(each.id, first.id) ? { id: first.id, with: chat } : each)),
       );
@@ -1506,14 +1835,16 @@ export class OpenGroup {
     if (facts === undefined || sealer === undefined) {
       return;
     }
-    const made = sealer.talk.makeRemoval({ newest: sealer.card, chat: this.#input.chat, id: waiting.id, at: this.now });
+    const made = await sealer.talk.makeRemoval({ newest: sealer.card, chat: this.#input.chat, id: waiting.id, at: this.now });
     const { kept, chat } = this.#input;
+    // read once it is signed: one let go of meanwhile is sent no more
     if (
       !made.ok ||
-      !kept.keepRemoving(
+      !kept.removing(chat).some((each) => sameBytes(each.id, waiting.id)) ||
+      !(await kept.keepRemoving(
         chat,
         kept.removing(chat).map((each) => (sameBytes(each.id, waiting.id) ? { ...each, removal: made.removal } : each)),
-      )
+      ))
     ) {
       return;
     }
@@ -1525,8 +1856,12 @@ export class OpenGroup {
     const facts = await this.#facts({ id: "message", kind: "card" });
     const log = this.#head.log;
     const group = log?.group;
-    const under = facts === undefined || log === null || group === undefined ? undefined : this.#setFor(facts, log, group);
+    const under = facts === undefined || log === null || group === undefined ? undefined : await this.#setFor(facts, log, group);
     const own = facts === undefined ? undefined : this.#input.core.decodeObject("talk-card", facts.signer.newest);
+    if (facts !== undefined && own?.ok === true && this.#cardOwed(Number(own.object.rotations), Number(own.object.n))) {
+      // the account's newest card, a lock-out's or a new one, isn't here yet: it goes first, as a step of its own, whatever walked the list or didn't (rule 18)
+      return;
+    }
     if (facts === undefined || log === null || group === undefined || under === undefined || own?.ok !== true) {
       return;
     }
@@ -1537,51 +1872,62 @@ export class OpenGroup {
     const at = this.now;
     const count = this.#head.sent.count + 1;
     const mentions = (waiting.mentions ?? []).filter((account) => group.members.some((member) => sameBytes(member.account, account)));
-    const sealed = facts.signer.talk.sealGroupMessage({
+    const seen = this.#head.newest;
+    const sealed = await facts.signer.talk.sealGroupMessage({
       ...{ newest: facts.signer.newest, chat: this.#input.chat, epoch: under.epoch, id: waiting.id, count, prev: this.#head.sent.hash, words: waiting.words },
-      ...{ seen: this.#head.newest, log: { n: log.n, id: log.id }, at },
+      ...{ seen, log: { n: log.n, id: log.id }, at },
       ...(waiting.reply === undefined ? {} : { reply: waiting.reply }),
       ...(mentions.length === 0 ? {} : { mentions }),
     });
-    const alerts = sealed.ok ? this.#alerts(waiting, to, at) : undefined;
-    if (!sealed.ok || alerts === undefined) {
+    const alerts = sealed.ok ? await this.#alerts(waiting, to, at) : undefined;
+    // one the person took back while it was sealed, or that failed meanwhile, never goes
+    if (!sealed.ok || alerts === undefined || !this.#stillWaits(waiting)) {
       return;
     }
     const kept: NonNullable<WaitingMessage["sealed"]> = {
       ...{ card: { rotations: Number(own.object.rotations), n: Number(own.object.n) }, count, epoch: under.epoch, log: log.n },
-      ...{ envelope: sealed.envelope, hash: sealed.hash, alert: alerts.body, parts: alerts.parts, after: this.#head.newest.seq },
+      ...{ envelope: sealed.envelope, hash: sealed.hash, alert: alerts.body, parts: alerts.parts, after: seen.seq },
       ...(under.set === undefined ? {} : { set: under.set }),
       ...(mentions.length === 0 ? {} : { mentions }),
     };
-    this.#replaceWaiting({ ...waiting, sealed: kept });
+    await this.#replaceWaiting({ ...waiting, sealed: kept });
     return kept;
   }
 
+  /** Whether `waiting` still waits to be sealed as it did when its seal began: there, not sealed by another turn, not failed and not taken. */
+  #stillWaits(waiting: WaitingMessage): boolean {
+    const now = this.#input.kept.waiting(this.#input.chat).find((each) => sameBytes(each.id, waiting.id));
+    return now !== undefined && now.sealed === undefined && now.failed === undefined && now.taken === undefined;
+  }
+
+  /** Whether the log's newest card of the person's is older than `rotations`.`n`: a card step is kept for it then, where none waits. */
+  #cardOwed(rotations: number, n: number): boolean {
+    const mine = newestCardOf(this.#cards, this.#input.me);
+    if (mine === undefined || mine.rotations > rotations || (mine.rotations === rotations && mine.n >= n)) {
+      return false;
+    }
+    const steps = this.#input.place.steps();
+    if (!steps.some((step) => step.kind === "card" && step.failed === undefined)) {
+      void this.#input.place.keepSteps([{ id: b64(randomBytes(12)), kind: "card" }, ...steps]);
+    }
+    return true;
+  }
+
   /**
-   * The alert of a message: its body once, and a part for each receiver (rule 50). The core makes a whole alert for one receiver at a time; each has a body of
-   * its own, so the body sent is the first receiver's, and the others' parts name another body (see the PR's open questions: the core needs one call for all).
+   * The alert of a message: its body once, and a part for each receiver (rule 50), each account of the set's `to` but the person's own, made by the core in one
+   * call so that every part names the one body sent (crypto objects rule 388).
    */
-  #alerts(
+  async #alerts(
     waiting: WaitingMessage,
     to: readonly { readonly account: Uint8Array; readonly card: Uint8Array }[],
     at: number,
-  ): { readonly body: Uint8Array; readonly parts: readonly { readonly account: Uint8Array; readonly part: Uint8Array }[] } | undefined {
-    let body: Uint8Array | undefined;
-    const parts: { readonly account: Uint8Array; readonly part: Uint8Array }[] = [];
+  ): Promise<{ readonly body: Uint8Array; readonly parts: readonly { readonly account: Uint8Array; readonly part: Uint8Array }[] } | undefined> {
     const own = this.#sealer;
-    if (own === undefined) {
-      return;
-    }
-    for (const receiver of to.filter(({ account }) => !isMine(account, this.#input.me))) {
-      const made = own.talk.makeAlert({ newest: own.card, chat: this.#input.chat, id: waiting.id, words: waiting.words, to: receiver.card, at });
-      const whole = made.ok ? split(this.#input.core, made.alert) : undefined;
-      if (whole === undefined) {
-        return;
-      }
-      body ??= whole.body;
-      parts.push({ account: receiver.account, part: whole.part });
-    }
-    return { body: body ?? new Uint8Array(1), parts };
+    const made = await own?.talk.group?.makeGroupAlert({
+      ...{ newest: own.card, chat: this.#input.chat, id: waiting.id, words: waiting.words, at },
+      to: to.filter(({ account }) => !isMine(account, this.#input.me)).map(({ card }) => card),
+    });
+    return made?.ok === true ? { body: made.body, parts: made.parts } : undefined;
   }
 
   /** The record of the account's newest card, as the last signing found it. */
@@ -1593,53 +1939,99 @@ export class OpenGroup {
     const waiting = kept.waiting(chat);
     const left = waiting.filter((each) => each.taken === undefined || each.taken > this.#head.newest.seq);
     if (left.length !== waiting.length) {
-      kept.keepWaiting(chat, left);
+      void kept.keepWaiting(chat, left);
     }
   }
 
-  #replaceWaiting(message: WaitingMessage): void {
+  async #replaceWaiting(message: WaitingMessage): Promise<void> {
     const { kept, chat } = this.#input;
     if (
-      !kept.keepWaiting(
+      !(await kept.keepWaiting(
         chat,
         kept.waiting(chat).map((each) => (sameBytes(each.id, message.id) ? message : each)),
-      )
+      ))
     ) {
       throw new Error("the store didn't take a message");
     }
   }
 
-  #failWaiting(message: WaitingMessage, code: string): undefined {
-    this.#replaceWaiting({ ...unsealed(message), failed: code });
+  async #failWaiting(message: WaitingMessage, code: string): Promise<undefined> {
+    await this.#replaceWaiting({ ...unsealed(message), failed: code });
     return;
   }
 
-  /** Says once for each epoch this device lacks, from its newest invite on, that it lacks it (rule 45). */
+  /**
+   * Says once for each epoch this device lacks, from its newest invite on, that it lacks it (rule 45). Nothing while the newest set leaves the person out (rule 44):
+   * no set can hand them an epoch then, and the object takes no such word. Once a set takes them back it says each again, as one it said before the set that left
+   * them out came here may not have counted. A `not_due` to a word said outside that once-again counts as a sign of a set that left them out not read yet: the
+   * word is said again after the next newer set that doesn't leave them out, and only once, as a `not_due` then marks nothing.
+   */
   async #sayUnopened(pass: string): Promise<void> {
     const group = this.group;
     const member = group?.members.find((each) => isMine(each.account, this.#input.me));
     if (member === undefined) {
       return;
     }
+    const mode = await this.#unopenedMode();
+    if (mode === "none") {
+      return;
+    }
+    const isAgain = mode === "again";
     const from = member.invite ?? 2;
-    for (const known of this.#head.epochs) {
-      if (known.opens || known.log < from || this.#head.said.includes(known.epoch)) {
-        continue;
-      }
+    const lacking = this.#head.epochs.filter((known) => !known.opens && known.log >= from && !this.#head.said.includes(known.epoch));
+    for (const known of lacking) {
       const isMineTo = known.to.includes(b64(this.#input.me));
       const answer = await this.#input.group.unopened(pass, known.epoch, isMineTo ? true : undefined);
-      if (answer.ok || answer.code === "not_due") {
-        this.#keep({ said: [...this.#head.said, known.epoch] });
+      const isNotDue = !answer.ok && answer.code === "not_due";
+      if (answer.ok || isNotDue) {
+        await this.#keep({ said: [...this.#head.said, known.epoch] });
+      }
+      if (isNotDue && !isAgain) {
+        // maybe a set that left the person out, which this device hasn't read: said again once a newer set that doesn't leave them out is here
+        await this.#keep({ outAt: this.#newestEpoch()?.epoch ?? 0 });
+        return;
       }
     }
+  }
+
+  /**
+   * Whether the epochs lacking are said now (rule 45): `none` while the newest set leaves the person out, or no newer set came since the object answered
+   * `not_due` to one; `again` once a newer set doesn't leave them out, each of them said once more; `as_ever` otherwise.
+   */
+  async #unopenedMode(): Promise<"none" | "again" | "as_ever"> {
+    const newest = this.#newestEpoch();
+    const at = newest?.epoch ?? 0;
+    if (newest?.out?.includes(b64(this.#input.me)) === true) {
+      if (this.#head.outAt !== at) {
+        await this.#keep({ outAt: at });
+      }
+      return "none";
+    }
+    if (this.#head.outAt === undefined) {
+      return "as_ever";
+    }
+    if (at <= this.#head.outAt) {
+      // out as the object last answered, and no newer set read since: nothing is said, so nothing is spent
+      return "none";
+    }
+    await this.#keep({ outAt: undefined, said: [] });
+    return "again";
+  }
+
+  #newestEpoch(): KnownEpoch | undefined {
+    return this.#head.epochs.reduce<KnownEpoch | undefined>((last, each) => (last === undefined || each.epoch > last.epoch ? each : last), undefined);
   }
 
   // The socket.
 
   #frame(frame: GroupFrameRead): void {
+    // what a frame changes of the head is taken at once, over what a run has: the run's next keep is worked out from it
+    const keep = (changes: Partial<GroupHead>): void => {
+      void this.#keep(changes).catch(() => undefined);
+    };
     switch (frame.type) {
       case "now":
-        this.#keep({ marks: this.#withMarks(frame.marks ?? []), closed: frame.closed || this.#head.closed });
+        keep({ marks: this.#withMarks(frame.marks ?? []), closed: frame.closed || this.#head.closed, ...this.#clockOf(frame.at) });
         this.#lacks.log ||= frame.log.n !== this.#entries.length;
         this.#lacks.messages ||= frame.newest.seq !== this.#head.newest.seq;
         this.#lacks.sets ||= frame.epoch !== Math.max(0, ...this.#sets.keys());
@@ -1650,14 +2042,13 @@ export class OpenGroup {
         break;
       case "set":
         this.#lacks.sets = true;
-        this.#keep({ lacked: false });
+        keep({ lacked: false });
         break;
       case "unopened":
-        // somebody lacks this epoch: whatever set handed it on, it counts as handed to nobody, so the next set hands it again (rule 45)
-        this.#keep({
-          lacked: true,
-          epochs: this.#head.epochs.map((each) => ({ ...each, handed: (each.handed ?? []).filter((handed) => !handed.endsWith(`:${frame.epoch}`)) })),
-        });
+        // somebody lacks this epoch: whatever set handed it on, it counts as handed to nobody, so the next set hands it again (rule 45); a run opening sets
+        // meanwhile takes it back again over what it worked out
+        this.#lackedHeard.push(frame.epoch);
+        keep({ lacked: true, epochs: withoutHanded(this.#head.epochs, frame.epoch) });
         break;
       case "message":
         this.#lacks.messages = true;
@@ -1668,14 +2059,14 @@ export class OpenGroup {
         break;
       case "gone":
         if (frame.account !== undefined && frame.epoch !== undefined) {
-          this.#keep({ marks: this.#withMarks([{ account: frame.account, epoch: frame.epoch }]) });
+          keep({ marks: this.#withMarks([{ account: frame.account, epoch: frame.epoch }]) });
         }
         break;
       case "note":
         this.#lacks.notes = true;
         break;
       case "closed":
-        this.#keep({ closed: true });
+        keep({ closed: true });
         break;
       default:
         break;
@@ -1685,18 +2076,31 @@ export class OpenGroup {
 
   // What is kept, and what is worked out of it.
 
-  #keep(changes: Partial<GroupHead>): void {
+  /**
+   * Keeps the head with `changes`, worked out from the head as it is now. It is the head at once, so what a frame changes meanwhile is changed over it; where
+   * the store then refuses it, and nothing changed it since, the head is the one before again, and this throws, as the run then tries it all again.
+   */
+  async #keep(changes: Partial<GroupHead>): Promise<void> {
     // whatever found the group broken, it stays so until the group is read anew (rule 23)
-    const isBroken = changes.stand === "broken" || this.#head.broken === true;
-    const head = { ...this.#head, ...changes, ...(isBroken ? { stand: "broken" as const, broken: true } : {}) } as GroupHead;
-    if (!this.#input.place.keepHead(head)) {
-      throw new Error("the store didn't take the group");
-    }
+    const before = this.#head;
+    const isBroken = changes.stand === "broken" || before.broken === true;
+    const head = { ...before, ...changes, ...(isBroken ? { stand: "broken" as const, broken: true } : {}) } as GroupHead;
     this.#head = head;
     if ("log" in changes) {
       this.#derive();
     }
     this.#view = undefined;
+    if (!(await this.#input.place.keepHead(head))) {
+      if (this.#head === head) {
+        this.#head = before;
+        if ("log" in changes) {
+          this.#derive();
+        }
+        this.#view = undefined;
+      }
+      throw new Error("the store didn't take the group");
+    }
+    this.#input.onHead?.(head);
   }
 
   #derive(): void {
@@ -1714,13 +2118,15 @@ export class OpenGroup {
   }
 
   /** What a set is held to: who was in at its entry, the marks, the notes, the cards and the epochs, as this device knows them now. */
-  #setFacts(set: ChatKeySet) {
+  /** What a set is held to (rule 45): the log at its entry, the marks and notes, and each person's card there. */
+  #setFacts(set: ChatKeySet): SetFacts {
     return {
       group: groupAt(this.#head.ages, this.#head.log, set.log.n),
       marks: this.#head.marks,
       notes: this.#head.notes,
       cards: this.#cards,
       epochs: this.#head.epochs,
+      rotationsAt: (account, n) => this.#rotationsAt(account, n),
     };
   }
 
@@ -1764,21 +2170,34 @@ export class OpenGroup {
     return { ...message, mentions };
   }
 
+  /** The messages this device holds from the person's newest invite on, oldest first, as it keeps them. */
+  #held(): readonly GroupMessage[] {
+    const head = this.#head;
+    const floor = head.floor ?? 0;
+    const held: GroupMessage[] = [];
+    for (let page = Math.floor(Math.max(0, floor) / PAGE); page <= Math.floor((head.newest.seq - 1) / PAGE); page += 1) {
+      held.push(...(this.#input.place.messages(page) ?? []).filter((message) => message.seq > floor));
+    }
+    return held.toSorted((one, two) => one.seq - two.seq);
+  }
+
   /** The messages held from the person's newest invite on, oldest first. */
   #lines(): readonly GroupLine[] {
-    const head = this.#head;
     const blocked = this.#input.blocked?.() ?? new Set<string>();
     const removing = new Set(this.#input.kept.removing(this.#input.chat).map(({ id }) => keyOf(id)));
-    const floor = head.floor ?? 0;
-    const lines: GroupLine[] = [];
-    for (let page = Math.floor(Math.max(0, floor) / PAGE); page <= Math.floor((head.newest.seq - 1) / PAGE); page += 1) {
-      lines.push(
-        ...(this.#input.place.messages(page) ?? [])
-          .filter((message) => message.seq > floor)
-          .map((message) => lineOf(this.#heldMentions(message), this.#input.me, blocked, removing)),
-      );
-    }
-    return lines.toSorted((one, two) => one.seq - two.seq);
+    return this.#held().map((message) => lineOf(this.#heldMentions(message), this.#input.me, blocked, removing));
+  }
+
+  /** Who came, went or changed something, by the member entries of the checked log after the person's newest invite (for the maker, all of them). */
+  #events(): readonly GroupEvent[] {
+    const me = this.group?.members.find((each) => isMine(each.account, this.#input.me));
+    const from = me?.invite ?? this.#head.invite?.n ?? 0;
+    return this.#members.flatMap((entry): GroupEvent[] => {
+      if (entry.n <= from || !EVENT_KINDS.has(entry.kind)) {
+        return [];
+      }
+      return [{ n: entry.n, kind: entry.kind as GroupEvent["kind"], by: b64(entry.by.account), of: b64(entry.of), at: entry.at }];
+    });
   }
 
   #look(): OpenGroupView {
@@ -1789,11 +2208,13 @@ export class OpenGroup {
     const standing = standingIn(group, me, this.now);
     const stand = this.#standNow(standing);
     const newest = this.#newestSet();
-    const members: GroupMemberView[] = (group?.members ?? []).map(({ account, admin, name }) => {
+    const members: GroupMemberView[] = (group?.members ?? []).map(({ account, admin, name, since }) => {
       const own = head.names.find((each) => sameBytes(each.account, account) && each.n === name.n);
       return {
         account: b64(account),
+        mine: isMine(account, me),
         admin,
+        since,
         ...(own === undefined ? {} : { ownName: own.name }),
         gone: gone.has(b64(account)),
         leftOut: (newest?.out ?? []).some((each) => sameBytes(each.account, account)),
@@ -1817,6 +2238,7 @@ export class OpenGroup {
       noAdmin: group !== undefined && adminsOf(group, gone).length === 0,
       closed: head.closed,
       lines: this.#lines(),
+      events: this.#events(),
       waiting,
       steps,
       ...(sendsNot === undefined ? {} : { sendsNot }),
@@ -1839,19 +2261,18 @@ export class OpenGroup {
       return stand;
     }
     if (newest !== undefined) {
-      const stood = setStand(newest, {
-        group: groupAt(this.#head.ages, this.#head.log, newest.log.n),
-        marks: this.#head.marks,
-        notes: this.#head.notes,
-        cards: this.#cards,
-        epochs: this.#head.epochs,
-      });
+      const stood = setStand(newest, this.#setFacts(newest));
       if (stood === "note") {
         return "note";
       }
     }
     return;
   }
+}
+
+/** The epochs with nothing handed on of `epoch`: somebody lacks it, so it counts as handed to nobody (rule 45). */
+function withoutHanded(epochs: readonly KnownEpoch[], epoch: number): KnownEpoch[] {
+  return epochs.map((each) => ({ ...each, handed: (each.handed ?? []).filter((handed) => !handed.endsWith(`:${epoch}`)) }));
 }
 
 /** A row's bytes, or none for a row not of the spec's form. */
@@ -1869,7 +2290,7 @@ function isNewerCard(card: { readonly rotations: number; readonly n: number }, t
 function lineOf(message: GroupMessage, me: Uint8Array, blocked: ReadonlySet<string>, removing: ReadonlySet<string>): GroupLine {
   const from = b64(message.from);
   const base = {
-    ...{ seq: message.seq, key: keyOf(message.id), from, mine: isMine(message.from, me), at: message.at },
+    ...{ seq: message.seq, key: keyOf(message.id), from, mine: isMine(message.from, me), at: message.at, log: message.log },
     ...(blocked.has(from) ? { blocked: true as const } : {}),
   };
   if (removing.has(keyOf(message.id))) {

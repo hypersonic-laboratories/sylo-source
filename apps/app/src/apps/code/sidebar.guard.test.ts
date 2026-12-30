@@ -91,7 +91,9 @@ describe("Remote's sidebar", () => {
   it("has one new-session button, the sidebar's, and the thread's header has none", () => {
     // the sidebar's New chat row, under "Sylo Code" (nav/app-sidebar.ts `title`)
     expect(layout).toMatch(/return t`Sylo Code`;/);
-    expect(layout).toMatch(/return t`New`;[\s\S]*?return t`Starts a coding session on one of your computers`;/);
+    expect(layout).toMatch(
+      /return t\(\{ message: "New", context: "start a new coding session" \}\);[\s\S]*?return t`Starts a coding session on one of your computers`;/,
+    );
     expect(thread).not.toMatch(/onNewChat|square\.and\.pencil/);
     expect(thread).not.toMatch(/New session in/);
   });

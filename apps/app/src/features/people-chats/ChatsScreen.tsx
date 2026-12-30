@@ -1,12 +1,17 @@
 /**
- * The person's chats, all in one place: your Sylo on top, the people, then the side chats.
+ * The person's chats, all in one place: your Sylo on top, the people and groups, then the side chats.
  *
- *   (‹) Chats                          (✎)     the way back · a new message to a contact
+ *   (‹) Chats                     (+) (✎)     the way back · a new group, where there are groups · a new message to a contact
  *   (◌) Sylo                      11:16 AM
  *       Moved. Your sister has the new time.
  *   People                               ▤     the chats taken off the list, when there are some
+ *   (◍) Book club                             an invite: Join and Not now under it
+ *       Kim invited you
+ *       [Join] [Not now]
  *   (SL) Sam Lee                   9:38 AM
  *        Ha, deal. See you at 7          (1)
+ *   (◍) Cottage crew               9:12 AM     a group, among the chats by its newest message
+ *                                       (3)
  *   Side chats
  *   Lisbon trip                        Tue
  *   ( ⌕ Search )                               over names and last lines, on this phone alone
@@ -14,12 +19,12 @@
 import { t } from "@lingui/core/macro";
 import { type Href, router } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Chats } from "@/core/chats/face";
-import { useChatList } from "@/core/chats/use-chats";
+import { useChatList, useGroupList } from "@/core/chats/use-chats";
 import { onChatTap, takeChatTap } from "@/core/notifications/chat-tap";
 import { layout, useTheme } from "@/design";
 import { KeyboardColumn } from "@/features/chat/KeyboardColumn";
@@ -28,6 +33,7 @@ import { chatListRows } from "@/features/sidechats/rows";
 import { useSideChats } from "@/features/sidechats/store";
 import { threadTitle } from "@/features/sidechats/title";
 import { useLanguageUpdates } from "@/i18n/updates";
+import { usePageColumn } from "@/nav/frame";
 import { pageTopInset, popOr } from "@/nav/PageTop";
 import { ScrollEdge } from "@/nav/TabTitle";
 import { useScrollEdge } from "@/nav/useScrollEdge";
@@ -37,14 +43,21 @@ import { BackButton } from "@/ui/BackButton";
 import { Toast } from "@/ui/Toast";
 import { ChatMenu } from "./ChatMenu";
 import { ChatSearch, SEARCH_ROOM } from "./ChatSearch";
-import { chatActs, chatMenuItems } from "./chat-acts";
+import { chatActs, chatMenuItems, didNotGo } from "./chat-acts";
 import { chatHref, NEW_MESSAGE_HREF } from "./chat-address";
 import { type ListRow, listRows, type SideRow, type SyloRow } from "./chat-list";
 import { type ChatPeople, useBlockedOf, useChatPeople } from "./chat-people";
-import { fullName, standWords } from "./chat-words";
+import { fullName, standWords, startsElsewhereWords } from "./chat-words";
 import { goToSylo } from "./go-to-chat";
-import { ListedRow, SideChatRow, SyloListRow } from "./ListRows";
+import { groupHref, groupPageHref, inviteHref, NEW_GROUP_HREF } from "./group-address";
+import { groupListActs, groupMenuItems } from "./group-menu";
+import { listedPlate } from "./group-people";
+import { groupName, groupRowLine } from "./group-words";
+import { GroupListRow, InviteRow, ListedRow, SideChatRow, SyloListRow } from "./ListRows";
+import { LockedPlace } from "./LockedPlace";
+import { useOwnName } from "./own-name";
 import { ReachedRow } from "./ReachedRow";
+import { useChatsLock } from "./use-chats-lock";
 import { useDayNow } from "./use-day";
 import { useSyloRow } from "./use-sylo-row";
 
@@ -97,11 +110,23 @@ export function ChatsPage({
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const edge = useScrollEdge();
+  // the desktop window: the page stands in the one column every page beside the sidebar shares, its title where theirs is (nav/frame.ts); a phone's fills it
+  const column = usePageColumn();
   const [search, setSearch] = useState("");
   const [showsHidden, setShowsHidden] = useState(false);
   const [menu, setMenu] = useState<{ readonly account: string; readonly at: RowFrame } | null>(null);
+  const [groupMenu, setGroupMenu] = useState<{ readonly chat: string; readonly at: RowFrame } | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const rows = useMemo(() => listRows({ view, people, sylo, side, search, showsHidden, blocked }), [view, people, sylo, side, search, showsHidden, blocked]);
+  const groupsApi = chats.groups;
+  const groups = useGroupList(groupsApi);
+  const ownName = useOwnName();
+  // a browser starts no chat, makes no group and joins nothing (the chats spec, rule 55.4): none of them is offered, and the page says where they are done
+  const isBrowser = chats.isBrowser === true;
+  const lock = useChatsLock(chats);
+  const rows = useMemo(
+    () => listRows({ view, people, sylo, side, search, showsHidden, blocked, groups: groupsApi === undefined ? undefined : groups, startsChats: !isBrowser }),
+    [view, people, sylo, side, search, showsHidden, blocked, groups, groupsApi, isBrowser],
+  );
   const open = useCallback((account: string) => router.push(chatHref(chats, account, people)), [chats, people]);
   // a tap on a chat's alert opened this page with its sender held (core/notifications/chat-tap.ts): their chat opens over it, once, and only where they are
   // a contact or already have a chat here. A link any app or page can make, or a sender a push named without the extension opening it, names anyone: for
@@ -128,6 +153,43 @@ export function ChatsPage({
   const openSylo = useCallback(() => goToSylo(null), []);
   const held = menu === null ? undefined : [...view.shown, ...view.hidden].find((each) => each.account === menu.account);
   const isHeldHidden = held !== undefined && view.hidden.includes(held);
+  const heldGroup = groupMenu === null ? undefined : groups.groups.find((each) => each.chat === groupMenu.chat);
+  const openGroup = useCallback((chat: string) => router.push(groupHref(chat)), []);
+  const holdGroup = useCallback((chat: string, at: RowFrame) => setGroupMenu({ chat, at }), []);
+  const openInvite = useCallback((chat: string) => router.push(inviteHref(chat)), []);
+  // Join from the row gives the name the person goes by elsewhere; the invite's own page lets them give another first
+  // an invite is answered once from its row: a second press, before the row goes, does nothing; one that shows again (its answer failed) may be answered again
+  const answered = useRef(new Set<string>());
+  useEffect(() => {
+    for (const invite of groups.invites) {
+      answered.current.delete(invite.chat);
+    }
+  }, [groups.invites]);
+  const join = useCallback(
+    (chat: string) => {
+      if (groupsApi === undefined || answered.current.has(chat)) return;
+      if (ownName !== "") answered.current.add(chat);
+      if (ownName === "" || !groupsApi.join(chat, ownName)) {
+        answered.current.delete(chat);
+        if (ownName === "") router.push(inviteHref(chat));
+        else setNote(didNotGo());
+        return;
+      }
+      router.push(groupHref(chat));
+    },
+    [groupsApi, ownName],
+  );
+  const decline = useCallback(
+    (chat: string) => {
+      if (groupsApi === undefined || answered.current.has(chat)) return;
+      answered.current.add(chat);
+      if (!groupsApi.decline(chat)) {
+        answered.current.delete(chat);
+        setNote(didNotGo());
+      }
+    },
+    [groupsApi],
+  );
 
   const draw = ({ item }: { item: ListRow }) => {
     switch (item.is) {
@@ -137,12 +199,32 @@ export function ChatsPage({
         return <ListedRow chat={item.chat} person={item.person} now={day} onOpen={open} onHold={hold} />;
       case "person":
         return <ReachedRow chats={chats} person={item.person} onOpen={open} />;
+      case "group":
+        return (
+          <GroupListRow
+            group={item.group}
+            faces={listedPlate(item.group.people, people)}
+            line={groupRowLine(item.group, people)}
+            spokenLine={groupRowLine(item.group, people, true)}
+            now={day}
+            onOpen={openGroup}
+            onHold={holdGroup}
+          />
+        );
+      case "invite":
+        return <InviteRow invite={item.invite} by={fullName(people.of(item.invite.by)?.name)} onOpen={openInvite} onJoin={join} onDecline={decline} />;
       case "side":
         return <SideChatRow side={item.side} now={day} onOpen={goToSylo} />;
       case "label":
         return <Label of={item.of} hidden={item.hidden} onToggle={() => setShowsHidden(!showsHidden)} />;
       case "note":
-        return <Note of={item.of} />;
+        return item.of === "shut" && lock !== undefined ? (
+          <View style={styles.locked}>
+            <LockedPlace lock={lock} inline />
+          </View>
+        ) : (
+          <Note of={item.of} isBrowser={isBrowser} />
+        );
     }
   };
   return (
@@ -158,27 +240,45 @@ export function ChatsPage({
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={{ paddingTop: pageTopInset(insets), paddingBottom: insets.bottom + SEARCH_ROOM }}
+          contentContainerStyle={[{ paddingTop: pageTopInset(insets), paddingBottom: insets.bottom + SEARCH_ROOM }, column]}
           ListHeaderComponent={
-            <View style={styles.top}>
-              <BackButton onPress={popOr("/chat" as Href)} />
-              <Text variant="title.large" accessibilityRole="header" numberOfLines={1} style={styles.title}>
-                {t`Chats`}
-              </Text>
-              {view.stand === "open" ? (
-                <GlassIconButton
-                  symbol="square.and.pencil"
-                  fallback="edit_square"
-                  label={t`New message`}
-                  hint={t`Writes to one of your contacts`}
-                  onPress={() => router.push(NEW_MESSAGE_HREF)}
-                  raised
-                />
+            <>
+              <View style={styles.top}>
+                <BackButton onPress={popOr("/chat" as Href)} />
+                <Text variant="title.large" accessibilityRole="header" numberOfLines={1} style={styles.title}>
+                  {t`Chats`}
+                </Text>
+                {view.stand === "open" && groupsApi !== undefined && !isBrowser ? (
+                  <GlassIconButton
+                    symbol="person.2.badge.plus"
+                    fallback="groups"
+                    label={t`New group`}
+                    hint={t`Starts a group with your contacts`}
+                    onPress={() => router.push(NEW_GROUP_HREF)}
+                    raised
+                  />
+                ) : null}
+                {view.stand === "open" && !isBrowser ? (
+                  <GlassIconButton
+                    symbol="square.and.pencil"
+                    fallback="edit_square"
+                    label={t`New message`}
+                    hint={t`Writes to one of your contacts`}
+                    onPress={() => router.push(NEW_MESSAGE_HREF)}
+                    raised
+                  />
+                ) : null}
+              </View>
+              {/* where ✎ stands on a phone or the desktop app: a browser says where a new chat is started, once there are chats to show it over */}
+              {isBrowser && view.stand === "open" && rows.some((row) => row.is === "chat" || row.is === "group") ? (
+                <Text variant="subheadline" color="secondary" style={styles.elsewhere} testID="starts-elsewhere">
+                  {startsElsewhereWords()}
+                </Text>
               ) : null}
-            </View>
+            </>
           }
         />
-        <ChatSearch words={search} onChange={setSearch} />
+        <ChatSearch words={search} onChange={setSearch} column={column} />
       </Column>
       <ScrollEdge progress={edge.progress} />
       {menu !== null && held !== undefined ? (
@@ -188,6 +288,20 @@ export function ChatsPage({
           lifted={<ListedRow chat={held} person={people.of(menu.account)} now={day} onOpen={open} />}
           items={chatMenuItems({ isListed: true, muted: held.muted, isHidden: isHeldHidden }, chatActs(chats, menu.account, setNote))}
           onClose={() => setMenu(null)}
+        />
+      ) : null}
+      {groupMenu !== null && heldGroup !== undefined && groupsApi !== undefined ? (
+        <ChatMenu
+          label={t`Options for ${groupName(heldGroup.name)}`}
+          at={groupMenu.at}
+          lifted={
+            <GroupListRow group={heldGroup} faces={listedPlate(heldGroup.people, people)} line={groupRowLine(heldGroup, people)} now={day} onOpen={openGroup} />
+          }
+          items={groupMenuItems(heldGroup, {
+            page: heldGroup.state === "member" ? () => router.push(groupPageHref(heldGroup.chat)) : undefined,
+            hide: groupListActs(groupsApi, heldGroup.chat, setNote).hide,
+          })}
+          onClose={() => setGroupMenu(null)}
         />
       ) : null}
       <Toast message={note} onDone={() => setNote(null)} bottom={insets.bottom + SEARCH_ROOM} assertive />
@@ -226,10 +340,11 @@ function Label({ of, hidden, onToggle }: { of: "people" | "hidden" | "side"; hid
   );
 }
 
-function Note({ of }: { of: "none" | "shut" | "update" | "nothing" }) {
+function Note({ of, isBrowser }: { of: "none" | "shut" | "update" | "nothing"; isBrowser: boolean }) {
+  const none = isBrowser ? startsElsewhereWords() : t`Write to someone and it shows up here.`;
   return (
     <Text variant="subheadline" color="tertiary" style={styles.note} testID={`list-${of}`}>
-      {of === "none" ? t`Write to someone and it shows up here.` : of === "nothing" ? t`Nothing found` : standWords(of).join("\n")}
+      {of === "none" ? none : of === "nothing" ? t`Nothing found` : standWords(of, isBrowser).join("\n")}
     </Text>
   );
 }
@@ -243,4 +358,6 @@ const styles = StyleSheet.create({
   // a finger's target whose symbol ends where the times under it do
   toggle: { width: layout.hit, height: layout.hit, marginBottom: -12, marginEnd: -13, alignItems: "center", justifyContent: "center" },
   note: { paddingHorizontal: layout.gutter.compact, paddingVertical: 12 },
+  locked: { paddingHorizontal: layout.gutter.compact },
+  elsewhere: { paddingHorizontal: layout.gutter.compact, paddingBottom: 8 },
 });

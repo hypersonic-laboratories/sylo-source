@@ -19,7 +19,11 @@ export function SlackBody() {
       {s.phase === "confirm" ? (
         <Group inset={PLATE_INSET} noteAbove={disclosure(s)}>
           <CodeRow code={s.code} />
-          <Row leading={<SlackPlate />} title={t`Link ${handle} in ${workspace}?`} action={{ label: t`Link`, onPress: s.confirm }} />
+          <Row
+            leading={<SlackPlate />}
+            title={t`Link ${handle} in ${workspace}?`}
+            action={{ label: t({ message: "Link", context: "join your account to a workspace" }), onPress: s.confirm }}
+          />
           <Row title={t`Cancel`} tone="action" onPress={s.unlink} />
         </Group>
       ) : (

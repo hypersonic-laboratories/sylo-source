@@ -1,10 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import vm from "node:vm";
+import { PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE } from "@sylo/protocol/deployments";
+import { DEV_APP_ORIGIN, DEV_KEY_PAGE } from "@sylo/protocol/deployments-dev";
 import { describe, expect, it, vi } from "vitest";
 import type { RunningCall } from "../../browser/src/broker/calls.ts";
 import type { CdpEvent } from "../../browser/src/broker/cdp.ts";
 import { ADD_SCRIPT, GATE_WORLD, INSTALL_SCRIPT, onScript, REMOVE_SCRIPT } from "../../browser/src/broker/key-gate.ts";
 import { Requests } from "../../browser/src/broker/settle.ts";
+import { refusedOrigins } from "../src/app-origins.ts";
 import { ACTIVE_FRAME_SCRIPT, ALLOWED_METHODS, FILLED_SCAN, FOCUS_SCRIPT, forDriver, Guard, toBase64, UPLOAD_PART_SCRIPT } from "../src/guard.ts";
 
 const MAIN = "main-frame";
@@ -47,7 +50,7 @@ function whereFocusIs(made: Setup, method: string, params: Record<string, unknow
   return made.focusFrame?.(params) ?? { result: { subtype: "null", value: null } };
 }
 
-function setup(loopbackHosts: string[] = []): Setup {
+function setup(loopbackHosts: string[] = [], syloOrigins?: readonly string[]): Setup {
   const events: CdpEvent[] = [];
   const sent: Setup["sent"] = [];
   const closed: number[] = [];
@@ -69,6 +72,7 @@ function setup(loopbackHosts: string[] = []): Setup {
   made.guard = new Guard({
     log: () => undefined,
     loopbackHosts: new Set(loopbackHosts),
+    ...(syloOrigins === undefined ? {} : { syloOrigins }),
     port: {
       raw: async (_tab, session, method, params) => {
         sent.push({ method, params });
@@ -2334,5 +2338,250 @@ describe("the floors and the gate across the debugger being let go of and put ba
     }
     expect(s.sent.filter((each) => each.method === "Page.navigate")).toHaveLength(2);
     expect(s.closed).toEqual([1]);
+  });
+});
+
+// The browser-box spec, change `no-sylo-origins`: Sylo's own tabs refuse the Sylo app and its key page, of any deployment, in any frame.
+describe("the Sylo app and its key page", () => {
+  const six = [PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE, DEV_APP_ORIGIN, DEV_KEY_PAGE];
+  // A staging build's: the six, and the personal deployment it answers with that deployment's key page.
+  const built = refusedOrigins({ env: "staging" });
+  const all = [...six, "https://app.jack.sylo.im", "https://keys.jack.sylo.im"];
+  // The ways one host is written: a path, a query and a fragment, capitals, a trailing dot, another port, a user part.
+  const spellings = (origin: string): string[] => {
+    const host = new URL(origin).host;
+    return [
+      `${origin}/`,
+      `${origin}/chats/x?y=1#z`,
+      `https://${host.toUpperCase()}/`,
+      `https://${host}./`,
+      `https://${host}:8443/`,
+      `https://someone@${host}/`,
+    ];
+  };
+  const paused = (s: Setup, requestId: string, url: string, extra: Record<string, unknown> = {}, session?: string): void =>
+    void s.guard.event(1, session, "Fetch.requestPaused", { requestId, resourceType: "Document", frameId: MAIN, request: { url }, ...extra });
+  const failed = (s: Setup, requestId: string): boolean => s.sent.some((each) => each.method === "Fetch.failRequest" && each.params?.requestId === requestId);
+  const continued = (s: Setup, requestId: string): boolean =>
+    s.sent.some((each) => each.method === "Fetch.continueRequest" && each.params?.requestId === requestId);
+
+  it("refuses a navigation of a tab of Sylo's to each, in the tab or a frame of its own, with sylo_origin, and sends Chrome nothing", async () => {
+    const s = setup([], built);
+    await s.guard.attached(1);
+    s.guard.begin(call("open"));
+    expect(built).toEqual(expect.arrayContaining(all));
+    const before = s.sent.length;
+    for (const url of all.flatMap(spellings)) {
+      await expect(s.guard.command(1, undefined, "Page.navigate", { url }), url).rejects.toMatchObject({ code: "person_active", detail: "sylo_origin" });
+      await expect(s.guard.command(1, "child", "Page.navigate", { url, frameId: "F2" }), url).rejects.toMatchObject({ detail: "sylo_origin" });
+    }
+    expect(s.sent.slice(before)).toEqual([]);
+    // The tab stays where it was, Sylo's still.
+    expect(s.closed).toEqual([]);
+    await expect(s.guard.command(1, undefined, "Page.navigate", { url: "https://shop.example.com/" })).resolves.toBeDefined();
+  });
+
+  it("refuses production's and staging's in a build that was given none of its own", async () => {
+    const s = setup();
+    await s.guard.attached(1);
+    s.guard.begin(call("open"));
+    for (const origin of [PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE]) {
+      await expect(s.guard.command(1, undefined, "Page.navigate", { url: `${origin}/` }), origin).rejects.toMatchObject({ detail: "sylo_origin" });
+    }
+  });
+
+  it("loads a look-alike host as any site, and refuses the host itself", async () => {
+    const s = setup([], built);
+    await s.guard.attached(1);
+    s.guard.begin(call("open"));
+    await expect(s.guard.command(1, undefined, "Page.navigate", { url: `${PRODUCTION_APP_ORIGIN}/` })).rejects.toMatchObject({ detail: "sylo_origin" });
+    for (const url of ["https://app.sylo.im.example.com/", "https://sylo.im/", "https://www.sylo.im/", "https://x.app.sylo.im/", "https://appsylo.im/"]) {
+      await expect(s.guard.command(1, undefined, "Page.navigate", { url }), url).resolves.toBeDefined();
+    }
+  });
+
+  it("turns away a document of each in any frame and any session, and one a redirect leads to, leaving the tab as it was", async () => {
+    const s = setup([], built);
+    await s.guard.attached(1);
+    s.guard.begin(call("click"));
+    let n = 0;
+    for (const origin of all) {
+      const ids = [`top-${n}`, `sub-${n}`, `own-${n}`, `hop-${n}`];
+      paused(s, ids[0] as string, `${origin}/`);
+      paused(s, ids[1] as string, `${origin}/embed`, { frameId: "sub-frame" });
+      paused(s, ids[2] as string, `${origin}/`, { frameId: "oopif" }, "child-session");
+      // A public page that answered with a redirect: Chrome pauses the request the redirect makes, as one of its own.
+      paused(s, ids[3] as string, `${origin}/after`, { redirectedRequestId: `first-${n}` });
+      for (const id of ids) {
+        await vi.waitFor(() => expect(failed(s, id), id).toBe(true));
+        expect(continued(s, id), id).toBe(false);
+      }
+      n += 1;
+    }
+    expect(s.closed).toEqual([]);
+    expect(s.guard.closedBy()).toBe("refused_load");
+    // A public one goes on.
+    paused(s, "fine", "https://shop.example.com/next", { redirectedRequestId: "first" });
+    await vi.waitFor(() => expect(continued(s, "fine")).toBe(true));
+  });
+
+  it("refuses a step through the tab's history to one", async () => {
+    const s = setup([], built);
+    await s.guard.attached(1);
+    s.answers.set("Page.getNavigationHistory", () => ({
+      currentIndex: 1,
+      entries: [
+        { id: 1, url: `${DEV_APP_ORIGIN}/` },
+        { id: 2, url: "https://shop.example.com/" },
+      ],
+    }));
+    s.guard.begin(call("back"));
+    await expect(s.guard.command(1, undefined, "Page.navigateToHistoryEntry", { entryId: 1 })).rejects.toMatchObject({ detail: "sylo_origin" });
+  });
+
+  it("shuts a tab whose page is one when the debugger comes on (a first load before it attached), before anything else is sent to it", async () => {
+    for (const where of ["tree", "history"] as const) {
+      const s = setup([], built);
+      if (where === "tree") {
+        s.blankAtAttach = false;
+        s.frameTree = { id: MAIN, loaderId: "L1", url: `${STAGING_APP_ORIGIN}/`, securityOrigin: STAGING_APP_ORIGIN };
+      } else {
+        s.answers.set("Page.getNavigationHistory", () => ({ currentIndex: 0, entries: [{ url: `${PRODUCTION_KEY_PAGE}/`, transitionType: "link" }] }));
+      }
+      await s.guard.attached(1);
+      await vi.waitFor(() => expect(s.closed, where).toEqual([1]));
+      // It is never loaded again through the gate, nor read.
+      expect(s.sent.some((each) => each.method === "Page.navigate" || each.method === "Runtime.evaluate" || each.method === "Page.createIsolatedWorld")).toBe(
+        false,
+      );
+      await expect(s.guard.command(1, undefined, "Runtime.evaluate", { expression: "document.cookie" })).rejects.toMatchObject({
+        detail: "guard_ungated_load",
+      });
+    }
+  });
+
+  it("shuts a tab when a page of one is answered, commits or is moved to in any frame: it got past the gate", async () => {
+    const events: [string, string | undefined, Record<string, unknown>][] = [
+      [
+        "Network.responseReceived",
+        undefined,
+        { type: "Document", frameId: "sub", loaderId: "LS", requestId: "rs", response: { url: `${DEV_KEY_PAGE}/`, [REMOTE]: "93.184.216.34" } },
+      ],
+      ["Page.frameNavigated", undefined, { frame: { id: MAIN, loaderId: "L7", url: `${PRODUCTION_APP_ORIGIN}/`, securityOrigin: PRODUCTION_APP_ORIGIN } }],
+      ["Page.frameNavigated", "child", { frame: { id: "F2", parentId: MAIN, loaderId: "L8", url: `blob:${STAGING_KEY_PAGE}/0b1c`, securityOrigin: "" } }],
+      ["Page.navigatedWithinDocument", undefined, { frameId: MAIN, url: `${STAGING_APP_ORIGIN}/chats` }],
+    ];
+    for (const [method, session, params] of events) {
+      const s = setup([], built);
+      await s.guard.attached(1);
+      s.guard.event(1, session, method, params);
+      expect(s.closed, method).toEqual([1]);
+      // Nothing more of the tab reaches the driver.
+      expect(s.guard.event(1, undefined, "Page.frameStartedLoading", { frameId: MAIN }), method).toBe(false);
+    }
+  });
+
+  it("never lets a frame of the key page run in a process of its own: sends it nothing, tells the driver nothing of it, and shuts the tab", async () => {
+    const info = { targetId: "T-keys", type: "iframe", url: `${PRODUCTION_KEY_PAGE}/unlock` };
+    // Chrome reports the frame, and the guard hears of it first from either side (the transport's `childAttached`, or the event the driver would see).
+    for (const first of ["attach", "event"] as const) {
+      const s = setup([], built);
+      await s.guard.attached(1);
+      const before = s.sent.length;
+      if (first === "attach") {
+        await s.guard.childAttached(1, "S-keys", info, true);
+        expect(s.guard.event(1, undefined, "Target.attachedToTarget", { sessionId: "S-keys", targetInfo: info, waitingForDebugger: true })).toBe(false);
+      } else {
+        expect(s.guard.event(1, undefined, "Target.attachedToTarget", { sessionId: "S-keys", targetInfo: info, waitingForDebugger: true })).toBe(false);
+        await s.guard.childAttached(1, "S-keys", info, true);
+      }
+      expect(s.sent.slice(before), first).toEqual([]);
+      expect(s.closed, first).toEqual([1]);
+      await expect(s.guard.command(1, "S-keys", "Runtime.evaluate", { expression: "1" })).rejects.toMatchObject({ detail: "guard_ungated_load" });
+    }
+  });
+
+  it("lets any other frame of a process of its own run once its gate is on, and not one that holds a frame of the app", async () => {
+    const s = setup([], built);
+    await s.guard.attached(1);
+    const before = s.sent.length;
+    await s.guard.childAttached(1, "S-w", { targetId: "T-w", url: "https://widgets.example.net/" }, true);
+    const order = s.sent.slice(before).map((each) => each.method);
+    expect(order).toContain("Runtime.runIfWaitingForDebugger");
+    expect(order.indexOf("Fetch.enable")).toBeLessThan(order.indexOf("Runtime.runIfWaitingForDebugger"));
+    expect(s.closed).toEqual([]);
+    // One Chrome did not hold is not told to run.
+    const after = s.sent.length;
+    await s.guard.childAttached(1, "S-x", { targetId: "T-x", url: "https://ads.example.net/" }, false);
+    expect(s.sent.slice(after).map((each) => each.method)).not.toContain("Runtime.runIfWaitingForDebugger");
+
+    const held = setup([], built);
+    await held.guard.attached(1);
+    held.answers.set("Page.getFrameTree", () => ({
+      frameTree: {
+        frame: { id: "T-w", loaderId: "LW", url: "https://widgets.example.net/", securityOrigin: "https://widgets.example.net" },
+        childFrames: [{ frame: { id: "K", parentId: "T-w", loaderId: "LK", url: `${STAGING_KEY_PAGE}/`, securityOrigin: STAGING_KEY_PAGE } }],
+      },
+    }));
+    await held.guard.childAttached(1, "S-w", { targetId: "T-w", url: "https://widgets.example.net/" }, true);
+    expect(held.sent.map((each) => each.method)).not.toContain("Runtime.runIfWaitingForDebugger");
+    expect(held.closed).toEqual([1]);
+  });
+
+  it("holds the frames in a process of their own inside a frame of its own before that frame runs, and a key page frame among them never runs", async () => {
+    const s = setup([], built);
+    await s.guard.attached(1);
+    const before = s.sent.length;
+    await s.guard.childAttached(1, "S-w", { targetId: "T-w", url: "https://widgets.example.net/" }, true);
+    const sent = s.sent.slice(before);
+    const held = sent.findIndex(
+      (each) =>
+        each.method === "Target.setAutoAttach" &&
+        each.params?.waitForDebuggerOnStart === true &&
+        each.params?.autoAttach === true &&
+        each.params?.flatten === true,
+    );
+    expect(held).toBeGreaterThanOrEqual(0);
+    expect(held).toBeLessThan(sent.findIndex((each) => each.method === "Runtime.runIfWaitingForDebugger"));
+    // The frame inside it, of the key page, joins through the child's session, held: it is never run, and the tab is shut.
+    const inner = s.sent.length;
+    await s.guard.childAttached(1, "S-k", { targetId: "T-k", url: `${STAGING_KEY_PAGE}/` }, true);
+    expect(s.sent.slice(inner)).toEqual([]);
+    expect(s.closed).toEqual([1]);
+  });
+
+  it("holds the tab's own frames in a process of their own from the moment the debugger comes on, before the driver asks", async () => {
+    const s = setup([], built);
+    await s.guard.attached(1);
+    const methods = s.sent.map((each) => each.method);
+    const held = s.sent.findIndex(
+      (each) =>
+        each.method === "Target.setAutoAttach" &&
+        each.params?.autoAttach === true &&
+        each.params?.waitForDebuggerOnStart === true &&
+        each.params?.flatten === true,
+    );
+    expect(held).toBeGreaterThanOrEqual(0);
+    expect(held).toBeLessThan(methods.indexOf("Page.getFrameTree"));
+    // A frame that joins now, with no auto-attach of the driver's sent, is gated before it runs.
+    const before = s.sent.length;
+    await s.guard.childAttached(1, "S-early", { targetId: "T-early", url: "https://widgets.example.net/" }, true);
+    const order = s.sent.slice(before).map((each) => each.method);
+    expect(order.indexOf("Fetch.enable")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("Fetch.enable")).toBeLessThan(order.indexOf("Runtime.runIfWaitingForDebugger"));
+    // One of the key page's that joins then is never run.
+    const inner = s.sent.length;
+    await s.guard.childAttached(1, "S-keys", { targetId: "T-keys", url: `${PRODUCTION_KEY_PAGE}/` }, true);
+    expect(s.sent.slice(inner)).toEqual([]);
+    expect(s.closed).toEqual([1]);
+  });
+
+  it("holds every frame of a process of its own before its document runs, whatever the driver asks", async () => {
+    const s = setup();
+    await s.guard.attached(1);
+    const asked = await s.guard.command(1, undefined, "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    expect(asked).toEqual({ params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } });
+    const nested = await s.guard.command(1, "S-w", "Target.setAutoAttach", { autoAttach: true });
+    expect(nested).toEqual({ params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } });
   });
 });

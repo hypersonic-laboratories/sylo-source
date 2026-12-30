@@ -62,6 +62,36 @@ describe("a chat's alert on Android", () => {
     expect([shown, settled, [...drawn]]).toEqual([[], ["chat-1"], ["m1"]]);
   });
 
+  it("never draws the words of a group's alert whose sender has no name: under a group named Mom it would pass for a direct chat", async () => {
+    const group = `g.${"G".repeat(22)}`;
+    for (const own of [true, false]) {
+      const { chatHost, shown, generic } = host({ openAlert: async () => ({ ...OPENED, chat: group, name: "", group: { name: "Mom", own } }) });
+      expect(await openChatAlert(chatHost, data())).toBe("generic");
+      expect([shown, generic]).toEqual([[], [["chat", "chat-1"]]]);
+    }
+  });
+
+  it("draws a group's alert under the group's name, and a member who is no contact by their own name marked ~", async () => {
+    const group = `g.${"G".repeat(22)}`;
+    for (const [said, name] of [
+      [{ name: "Sam Lee", group: { name: "Book club", own: false } }, "Sam Lee"],
+      [{ name: "Sam", group: { name: "Book club", own: true } }, "~Sam"],
+    ] as const) {
+      const { chatHost, shown } = host({ openAlert: async () => ({ ...OPENED, chat: group, ...said }) });
+      expect(await openChatAlert(chatHost, data())).toBe("shown");
+      expect(shown).toEqual([{ chat: group, from: SAM, name, words: "See you at 7", id: "m1", at: NOW - 3000, nid: "chat-1", group: "Book club" }]);
+    }
+  });
+
+  it("draws nothing for a group's alert while that group is open in front, and the sender's chat being open stops none of the group's", async () => {
+    const group = `g.${"G".repeat(22)}`;
+    const opened = { ...OPENED, chat: group, group: { name: "Book club", own: false } };
+    const inGroup = host({ openAlert: async () => opened, inFront: (chat) => chat === group });
+    expect(await openChatAlert(inGroup.chatHost, data())).toBe("dropped");
+    const inTheirs = host({ openAlert: async () => opened, inFront: (from) => from === SAM });
+    expect(await openChatAlert(inTheirs.chatHost, data())).toBe("shown");
+  });
+
   it("shows New message for an alert that doesn't open, isn't one, or with previews off, which never opens it", async () => {
     for (const [given, more] of [
       [data(), { openAlert: async () => undefined }],

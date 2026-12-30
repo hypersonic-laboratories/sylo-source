@@ -74,6 +74,8 @@ export interface JoinAskSheetProps {
     | "choose"
     | "computer"
     | "nameComputer"
+    | "talk"
+    | "chooseTalk"
   >;
   readonly onClose: () => void;
 }
@@ -92,12 +94,14 @@ export function JoinAskSheet({ state, onClose }: JoinAskSheetProps) {
             step: state.step,
             length: state.length,
             ...(state.computer === undefined ? {} : { computer: state.computer }),
+            ...(state.talk === undefined ? {} : { talk: state.talk }),
             problem: state.problem,
             ended: state.ended,
             ...(state.words ? { words: state.words } : {}),
           }}
           onChoose={state.choose}
           onName={state.nameComputer}
+          onTalk={state.chooseTalk}
           onApprove={state.approve}
           onDecline={state.decline}
           onDone={onClose}

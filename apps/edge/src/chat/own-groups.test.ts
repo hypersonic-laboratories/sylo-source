@@ -19,6 +19,12 @@ function given(answer: ChatPassGiven | PassRefused): ChatPassGiven {
   return answer;
 }
 
+/** The person's Sylo moves to their computer, and this object starts again as its relay. */
+function movedHome(rig: OwnRig): void {
+  rig.head({ home: random(16) });
+  rig.restart(true);
+}
+
 /** The person is a member of this many groups, each joined now. */
 async function memberOf(rig: OwnRig, count: number): Promise<string[]> {
   const chats: string[] = [];
@@ -420,13 +426,25 @@ describe("a group's pass (rules 6, 7 and 38)", () => {
     expect(rig.chat(chat).passes.at(-1)?.make).toBeUndefined();
   });
 
-  own("asks no contact, and reads for someone restricted, or whose Sylo is at home; such a person makes nothing", async (rig) => {
+  own("asks no contact, and reads for someone restricted; such a person makes nothing", async (rig) => {
     const device = rig.device();
     const chat = await rig.inGroup();
     rig.self.restricted = true;
     rig.now += 600_001;
     expect(given(await rig.groupPass(device, chat)).can).toBe("read");
     expect(await rig.groupPass(device, rig.group(), true)).toEqual({ code: "no_contact" });
+  });
+
+  own("sends and makes for someone whose Sylo is at home, from its relay (from 1.6)", async (rig) => {
+    const device = rig.device();
+    const chat = await rig.inGroup();
+    rig.head({ home: random(16) });
+    rig.restart(true);
+    rig.now += 600_001;
+    expect(given(await rig.groupPass(device, chat)).can).toBe("send");
+    const made = rig.group();
+    expect(given(await rig.groupPass(device, made, true)).can).toBe("send");
+    expect(rig.chat(made).passes.at(-1)).toMatchObject({ make: true, kind: "send" });
   });
 
   own("is `invalid_request` for a name that isn't a group's, and `unavailable` while the backend never answered", async (rig) => {
@@ -438,11 +456,16 @@ describe("a group's pass (rules 6, 7 and 38)", () => {
     expect(await rig.groupPass(device, rig.group(), true)).toEqual({ code: "unavailable" });
   });
 
-  own("ends a sending pass when the person may send no more, as a direct chat's", async (rig) => {
+  own("ends a sending pass when the person may send no more, as a direct chat's, and none when their Sylo moves home", async (rig) => {
     const device = rig.device();
     const chat = await rig.inGroup();
     given(await rig.groupPass(device, chat));
     rig.head({ home: random(16) });
+    await rig.settled();
+    expect(rig.chat(chat).ended).toEqual([]);
+    rig.self.restricted = true;
+    rig.now += 11_000;
+    await rig.own.groupAsks({ chat, account: rig.id, again: true });
     await rig.settled();
     expect(rig.chat(chat).ended).toEqual([device]);
   });
@@ -482,16 +505,67 @@ describe("a group's bells and alerts (rules 31, 32 and 50)", () => {
     expect(rig.groupRow(chat)).toMatchObject({ read: 89, unread: 1 });
   });
 
-  own("follow the person's own setting: all, mentions or off", async (rig) => {
+  for (const [where, relay] of [
+    ["", false],
+    [", in a relay of a Sylo on the person's computer too (from 1.6)", true],
+  ] as const) {
+    own(`follow the person's own setting: all, mentions or off${where}`, async (rig) => {
+      if (relay) {
+        movedHome(rig);
+      }
+      const chat = await rig.inGroup();
+      await rig.ringsIn(chat, 1);
+      expect((await rig.own.set({ chat, alerts: "mentions" })) as object).toMatchObject({ alerts: "mentions" });
+      await rig.ringsIn(chat, 2);
+      await rig.ringsIn(chat, 3, { mentioned: true });
+      await rig.own.set({ chat, alerts: "off" });
+      await rig.ringsIn(chat, 4, { mentioned: true });
+      expect(rig.alerts.length).toBe(2);
+      expect(rig.groupRow(chat)?.unread).toBe(4);
+    });
+
+    own(`come 120 times in an hour for one sender${where}`, async (rig) => {
+      if (relay) {
+        movedHome(rig);
+      }
+      const chat = await rig.inGroup();
+      const sender = b64u(random(32));
+      for (let seq = 1; seq <= 122; seq += 1) {
+        await rig.ringsIn(chat, seq, { sender });
+        rig.now += 1000;
+      }
+      expect(rig.alerts.length).toBe(120);
+      await rig.ringsIn(chat, 123);
+      expect(rig.alerts.length).toBe(121);
+    });
+  }
+
+  own("ask the backend once more before they decide, when its last answer is more than 600000 ms old: a block it took counts", async (rig) => {
+    const blocked = b64u(random(32));
+    const chat = await rig.inGroup();
+    await rig.ringsIn(chat, 1, { sender: blocked });
+    rig.self.blocks.push(blocked);
+    rig.now += 600_001;
+    await rig.ringsIn(chat, 2, { sender: blocked });
+    expect(rig.alerts.length).toBe(1);
+    await rig.ringsIn(chat, 3);
+    expect(rig.alerts.length).toBe(2);
+  });
+
+  own("ask the backend nothing for a bell that can never ring: alerts off, mentions with none, or a hidden group, however old its answer", async (rig) => {
     const chat = await rig.inGroup();
     await rig.ringsIn(chat, 1);
-    expect((await rig.own.set({ chat, alerts: "mentions" })) as object).toMatchObject({ alerts: "mentions" });
-    await rig.ringsIn(chat, 2);
-    await rig.ringsIn(chat, 3, { mentioned: true });
+    expect(rig.alerts.length).toBe(1);
     await rig.own.set({ chat, alerts: "off" });
-    await rig.ringsIn(chat, 4, { mentioned: true });
-    expect(rig.alerts.length).toBe(2);
-    expect(rig.groupRow(chat)?.unread).toBe(4);
+    rig.now += 600_001;
+    const asks = rig.asks.length;
+    await rig.ringsIn(chat, 2, { mentioned: true });
+    await rig.own.set({ chat, alerts: "mentions" });
+    await rig.ringsIn(chat, 3);
+    await rig.own.set({ chat, alerts: "all" });
+    await rig.own.set({ chat, hidden: true });
+    await rig.ringsIn(chat, 4);
+    expect([rig.asks.length - asks, rig.alerts.length]).toEqual([0, 1]);
   });
 
   own("ask none for a sender the person blocked, a group they hid or aren't a member of any more, or one open on a device", async (rig) => {
@@ -507,6 +581,21 @@ describe("a group's bells and alerts (rules 31, 32 and 50)", () => {
     await rig.stands(chat, "left");
     await rig.ringsIn(chat, 4);
     expect([rig.alerts.length, rig.groupRow(chat)?.newest?.seq]).toEqual([0, 3]);
+  });
+
+  own("ask none in a relay either, for a sender the person blocked, a group they hid, or one open on a device (from 1.6)", async (rig) => {
+    movedHome(rig);
+    const blocked = b64u(random(32));
+    rig.self.blocks.push(blocked);
+    rig.own.changed({ list: "blocked", op: "add", account: blocked, forget: false });
+    const chat = await rig.inGroup();
+    await rig.ringsIn(chat, 1);
+    expect(rig.alerts.length).toBe(1);
+    await rig.ringsIn(chat, 2, { sender: blocked });
+    await rig.ringsIn(chat, 3, { open: true });
+    await rig.own.set({ chat, hidden: true });
+    await rig.ringsIn(chat, 4);
+    expect([rig.alerts.length, rig.groupRow(chat)?.newest?.seq]).toEqual([1, 4]);
   });
 
   own("bring back a lost row as a member's: a bell rings for a member alone", async (rig) => {

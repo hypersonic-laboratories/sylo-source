@@ -9,17 +9,21 @@ use zeroize::Zeroizing;
 
 use crate::cbor::{Map, Value};
 use crate::chain::{Chain, WEB_SCOPES};
+use crate::envelope::{Authentication, Header};
 use crate::error::{Code, Result};
-use crate::fill;
 use crate::hash::{self, HASH_LEN};
+use crate::kem::{KEM_X25519, Recipient};
+use crate::keyring::current_epoch;
 use crate::lock::{self, Lock};
 use crate::object::ObjectType;
 use crate::otp::{self, SavedSeed};
 use crate::random::Random;
 use crate::secret::Secret;
+use crate::talk::Number;
+use crate::talk_handle::Talk;
 use crate::vault_items::{self, SavedLogin, ServedLogin, VaultOpener};
 use crate::web_rest::{Purpose, RestKey};
-use crate::{envelope, es256, make, pair};
+use crate::{b64u, envelope, es256, fill, make, pair};
 
 /// A web device: its entry's id, its account, the recipient secret the entry lists, and the scope secrets it holds. Dropping it wipes every secret.
 #[derive(Debug)]
@@ -99,6 +103,25 @@ pub struct SealedScope {
     pub epoch: u32,
     /// The seal: the scope, epoch and secret, under the key of the scope's purpose.
     pub sealed: Vec<u8>,
+}
+
+/// The scope a web device's store of chats is sealed under (rule 199; the client protocol's rule 1176; the chats spec, rule 55): `vault`, which no
+/// intent names, so nothing the person's Sylo is given opens it.
+pub const CHATS_SCOPE: &str = vault_items::SCOPE;
+
+/// The longest slot name of a device-cache envelope (rule 199).
+pub const SLOT_MOST: usize = 226;
+
+/// The device-cache context of `slot` on the device `device` (rule 199): `{"use": "device-cache", "device": <its id as base64url>, "slot": slot}`.
+/// A slot is 1 to [`SLOT_MOST`] printable ASCII characters other than space (`#index` among them), as the key page reads one.
+///
+/// # Errors
+/// [`Code::Malformed`] for any other slot.
+pub fn cache_context(device: &[u8; 16], slot: &str) -> Result<Map> {
+    if slot.is_empty() || slot.len() > SLOT_MOST || !slot.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(Code::Malformed);
+    }
+    Map::new().with("use", Value::text("device-cache"))?.with("device", Value::text(&b64u::encode(device)))?.with("slot", Value::text(slot))
 }
 
 /// The kinds of vault record a web device reads labels of through [`WebDevice::open_login_labels`]: a seed's go through
@@ -192,6 +215,81 @@ impl WebDevice {
         }
         let secret = envelope::open_scope_wrap(&self.recipient, chain, &self.id, scope, epoch, wrap)?;
         self.insert_scope(scope, epoch, secret)
+    }
+
+    /// Opens a talk wrap the backend served for this device (rule 389, operation `open_talk_wrap`): the talk secret of the record of `number`,
+    /// opened with the recipient secret for this device's own account and id, never ones a caller names, behind a web device's talk handle. A
+    /// planted wrap opens to a handle no card vouches for, which signs and seals nothing (rule 390).
+    ///
+    /// # Errors
+    /// As [`crate::web_talk::open`].
+    pub fn open_talk_wrap(&self, number: Number, wrap: &[u8]) -> Result<Talk> {
+        Talk::open_wrap(&self.recipient, &self.account, &self.id, number, wrap)
+    }
+
+    /// The talk secret behind `talk` sealed at rest for this device's key page (rule 390), under `key`, its own key of the purpose `talk`.
+    ///
+    /// # Errors
+    /// [`Code::WrongAccount`] for a handle of another account than this device's; then as [`Talk::seal_rest`].
+    pub fn seal_talk_rest(&self, talk: &Talk, key: &RestKey, random: &mut dyn Random) -> Result<Vec<u8>> {
+        if talk.account() != &self.account {
+            return Err(Code::WrongAccount);
+        }
+        talk.seal_rest(key, &self.id, random)
+    }
+
+    /// A talk secret this device sealed at rest with [`WebDevice::seal_talk_rest`] (rule 390), opened with `key`, its own key of the purpose `talk`, for its
+    /// own account and `number`.
+    ///
+    /// # Errors
+    /// As [`Talk::open_rest`].
+    pub fn open_talk_rest(&self, key: &RestKey, number: Number, sealed: &[u8]) -> Result<Talk> {
+        Talk::open_rest(key, &self.id, &self.account, number, sealed)
+    }
+
+    /// `plaintext` sealed for `slot` of this browser's store of chats (rule 199; the client protocol's rule 1176): a device-cache envelope,
+    /// authenticated, to the current epoch of `vault` by `now` on `chain`, with this device's own id as `device`, never one a caller names. It is
+    /// the envelope a phone seals for its own store, bound to this device and `slot` by the context and to the account by the epoch's key.
+    ///
+    /// # Errors
+    /// [`Code::WrongAccount`] for a chain of another account; [`cache_context`]'s; [`current_epoch`]'s for `vault`; [`Code::WrongRecipient`]
+    /// for a current epoch this device doesn't hold; [`Code::KeyMismatch`] for a held secret that isn't that epoch's; then [`envelope::seal`]'s.
+    pub fn seal_chats(&self, chain: &Chain, slot: &str, plaintext: &[u8], now: u64, random: &mut dyn Random) -> Result<Vec<u8>> {
+        if chain.account() != &self.account {
+            return Err(Code::WrongAccount);
+        }
+        let ctx = cache_context(&self.id, slot)?;
+        let entry = current_epoch(chain, CHATS_SCOPE, now)?;
+        let secret = self.scope_secret(CHATS_SCOPE, entry.epoch).ok_or(Code::WrongRecipient)?;
+        let recipient = Recipient::derive(entry.kem.into(), secret.expose())?;
+        if recipient.public().as_slice() != entry.pk.as_slice() {
+            return Err(Code::KeyMismatch);
+        }
+        envelope::seal(entry.kem.into(), recipient.public(), &ctx, plaintext, Some(recipient.auth_key()), random)
+    }
+
+    /// What [`WebDevice::seal_chats`] sealed for `slot`: opened, authentication required, with the secret this device holds of the `vault` epoch
+    /// the chain's last head lists with the envelope's key id, and the context of this device and `slot`. Another slot's, another device's or
+    /// another use's envelope is `wrong_context`; another account's, or an epoch the head no longer lists or this device doesn't hold,
+    /// `wrong_recipient`.
+    ///
+    /// # Errors
+    /// [`Code::WrongAccount`] for a chain of another account; [`cache_context`]'s; rule 48's codes for the header; [`Code::WrongRecipient`];
+    /// then rule 41's.
+    pub fn open_chats(&self, chain: &Chain, slot: &str, envelope: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        if chain.account() != &self.account {
+            return Err(Code::WrongAccount);
+        }
+        let ctx = cache_context(&self.id, slot)?;
+        let header = Header::decode(envelope)?;
+        let listed = chain.last().scopes.iter().filter(|entry| entry.scope == CHATS_SCOPE && entry.kem == header.kem && entry.kem == KEM_X25519);
+        for entry in listed {
+            if hash::key_id(hash::KeyAlg::Kem(entry.kem), &entry.pk)? == header.kid {
+                let secret = self.scope_secret(CHATS_SCOPE, entry.epoch).ok_or(Code::WrongRecipient)?;
+                return Ok(envelope::open(secret.expose(), header.kem.into(), &ctx, Authentication::Required, envelope)?.plaintext);
+            }
+        }
+        Err(Code::WrongRecipient)
     }
 
     /// The opener of the `vault` epoch `envelope` names, with the secret this device holds for it ([`vault_items::opener_with`], which the ARK's

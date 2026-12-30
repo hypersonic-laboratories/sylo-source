@@ -204,6 +204,30 @@ describe("a production web build's response headers", () => {
   });
 });
 
+// The opener policy: a page of another site that opens the app gets a handle that reaches nothing (it can't navigate the app's tab, message it or
+// count its frames), while windows the app opens itself (a connector's consent window) keep working. Every build serves it on every path.
+describe("the opener policy, in every environment's build", () => {
+  const policy = "same-origin-allow-popups";
+  // production's build rewrites the file (apps/app/scripts/web-headers.mjs); every other build serves the committed file. Dev's deploy, a staging
+  // build, swaps addresses alone, which tools/src/dev-env/config.test.ts holds byte for byte.
+  const builds = ["staging", "production", "local", "preview", "unnamed"];
+  const served = (build: string) => parse(headersFor(text, build === "unnamed" ? undefined : build));
+
+  it.each(builds)("severs another site's window from the app, and keeps the app's own popups, in the %s build", (build) => {
+    // `same-origin-allow-popups`, not `same-origin`, which would cut the app off from the consent window it opens too
+    expect(served(build).get("/*")?.get("cross-origin-opener-policy")).toBe(policy);
+  });
+
+  it.each(builds)("is dropped or replaced by no path's rule in the %s build, so the frames' hosts take it too", (build) => {
+    for (const [path, rule] of served(build)) {
+      expect(rule.has("!cross-origin-opener-policy"), path).toBe(false);
+      if (path !== "/*") {
+        expect(rule.has("cross-origin-opener-policy"), path).toBe(false);
+      }
+    }
+  });
+});
+
 // The app's own description of the page host (apps/app/src/ui/pageDocument.ts), loaded at run time: the app's sources are not this package's to compile.
 const PAGE_DOCUMENT = fileURLToPath(new URL("../../apps/app/src/ui/pageDocument.ts", import.meta.url));
 const { PAGE_HOST, PAGE_HOST_HEADER_POLICY, PAGE_POLICY } = (await import(PAGE_DOCUMENT)) as {

@@ -39,7 +39,10 @@ describe.skipIf(testBuild() === undefined)("a chat's socket", () => {
       expect(live.frames[5]).toEqual({ type: "removal", n: 1, seq: 2, id: b64u(kept.id), removal: b64u(removal) });
     }
     // A socket opened later says so in its first frame, and the one that was away asks for what it missed.
-    expect((await chat.live(second)).frames).toMatchObject([{ type: "now", removals: { n: 1, id: b64u(kept.id) } }]);
+    const opened = (await chat.live(second)).frames;
+    expect(opened).toMatchObject([{ type: "now", removals: { n: 1, id: b64u(kept.id) } }]);
+    // it carries the object's clock, which a device signs a member entry's time by (rules 10 and 39)
+    expect(Math.abs((opened[0] as { at: number }).at - Date.now())).toBeLessThan(5000);
     // An own set nobody else sees: saying "it didn't open" twice shows nothing twice.
     await ask(chat.chat, "POST", "unopened", { pass: a.bytes, body: { epoch: 2 } });
     expectTaken(await chat.get(a, "keys"));
@@ -111,6 +114,8 @@ describe.skipIf(testBuild() === undefined)("a state", () => {
   it("is told each person as theirs or as `waiting`, never whose the other one is, and stops messages alone", async () => {
     const { chat, a, b } = await ChatPair.open();
     const [mine, theirs] = [await chat.live(a), await chat.live(b)];
+    // An own object from before 1.6 that set the pause says so when it is asked again too.
+    await chat.says(chat.a, { ...chat.a.said, paused: true, head: 7 });
     expect(await chat.api.tellPaused({ account: chat.a.id, paused: true, head: 7 })).toEqual({ ok: true });
     await eventually(() => expect(mine.frames.at(-1)).toEqual({ type: "state", state: "paused" }));
     await eventually(() => expect(theirs.frames.at(-1)).toEqual({ type: "state", state: "waiting" }));
@@ -152,6 +157,44 @@ describe.skipIf(testBuild() === undefined)("a state", () => {
     expectRefused(await chat.say(a, chat.a), "waiting");
     await chat.api.tellPaused({ account: chat.b.id, paused: false, head: 4 });
     expectTaken(await chat.say(a, chat.a));
+  });
+
+  it("of a pause has the chat ask that member's own object again when it refuses a message for it, once in 60000 ms, until a lift is taken", async () => {
+    const { chat, a, b } = await ChatPair.open();
+    // A pause an own object set before 1.6, and the same object still says so: it was told with the head's number 7.
+    await chat.says(chat.b, { ...chat.b.said, paused: true, head: 7 });
+    await chat.api.tellPaused({ account: chat.b.id, paused: true, head: 7 });
+    const asks = async () => (await chat.told(chat.b, "asked")).length;
+    const before = await asks();
+    expectRefused(await chat.say(a, chat.a), "waiting");
+    await eventually(async () => expect(await asks()).toBe(before + 1));
+    // Whoever sends it, no more within the minute.
+    later(59_999);
+    expectRefused(await chat.say(a, chat.a), "waiting");
+    expectRefused(await chat.say(b, chat.b), "paused");
+    later(1);
+    expectRefused(await chat.say(b, chat.b), "paused");
+    await eventually(async () => expect(await asks()).toBe(before + 2));
+    // The own object, now of 1.6, lifts it with a lower number than the one the chat holds: a lift asked for so is taken whatever its number.
+    await chat.says(chat.b, { ...chat.b.said, paused: false, head: 3 });
+    later(60_000);
+    expectRefused(await chat.say(a, chat.a), "waiting");
+    await eventually(async () => expect(await state(chat, a)).toBeNull());
+    expect(await chat.rows("SELECT paused, head FROM members WHERE account = ?", chat.b.id)).toEqual([{ paused: 0, head: 7 }]);
+    expectTaken(await chat.say(a, chat.a));
+    // Lifted, nothing is asked any more, and a late notice of the old pause puts nothing back.
+    later(60_000);
+    expectTaken(await chat.say(a, chat.a));
+    await chat.api.tellPaused({ account: chat.b.id, paused: true, head: 7 });
+    expect(await state(chat, a)).toBeNull();
+    expect(await asks()).toBe(before + 3);
+  });
+
+  it("of a pause takes a lift with a lower number only when it asked for it so: a notice of one is no news", async () => {
+    const { chat, a } = await ChatPair.open();
+    await chat.api.tellPaused({ account: chat.b.id, paused: true, head: 7 });
+    await chat.api.tellPaused({ account: chat.b.id, paused: false, head: 3 });
+    expect(await state(chat, a)).toBe("waiting");
   });
 
   it("comes with every answer, by its head's number: a lift the chat never heard of doesn't leave it paused", async () => {
@@ -301,6 +344,7 @@ describe.skipIf(testBuild() === undefined)("an account that is gone", () => {
     expect(await chat.api.placePass(again)).toEqual({ ok: false, code: "gone" });
     const { messages, now } = (await chat.get(b, "messages")).body;
     expect(now).toMatchObject({ gone: true, newest: { seq: 3 }, removals: { n: 1, id: b64u(taken.id) } });
+    expect(Math.abs(now.at - Date.now())).toBeLessThan(5000);
     expect(messages.map((row: { envelope?: string; removal?: string }) => [row.envelope === undefined, row.removal])).toEqual([
       [true, undefined],
       [true, b64u(removal)],

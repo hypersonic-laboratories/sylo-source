@@ -131,7 +131,7 @@ export class Phone {
         }
         return this.talks.map((_, at) => ({ id: `talk-${at}`, version: 1, envelope: new Uint8Array() }));
       },
-      openTalk: ({ id }) => this.talks[Number(id.slice("talk-".length))],
+      openTalk: async ({ id }) => this.talks[Number(id.slice("talk-".length))],
     });
     this.chat = new OpenChat({
       core,

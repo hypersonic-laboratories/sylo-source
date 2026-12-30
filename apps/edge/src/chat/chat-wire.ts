@@ -59,7 +59,12 @@ export function chatRouteOf(method: string, pathname: string): { readonly chat: 
 
 /** The bytes of the pass a request shows (rule 5), or nothing for none and for one of another form, which no object has to be asked about. */
 export function shownPass(request: Request): Uint8Array | undefined {
-  const pass = decodeBase64url(request.headers.get(CHAT_PASS_HEADER) ?? "");
+  return passOf(request.headers.get(CHAT_PASS_HEADER) ?? "");
+}
+
+/** The bytes of a pass as its header holds it, or nothing for one of another form. */
+export function passOf(text: string): Uint8Array | undefined {
+  const pass = decodeBase64url(text);
   return pass?.length === 32 ? pass : undefined;
 }
 

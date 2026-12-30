@@ -116,6 +116,10 @@ export class OwnRig {
   readonly sockets: { readonly tags: readonly string[]; readonly socket: WebSocket }[] = [];
   readonly logs: string[] = [];
   relay = false;
+  /** The web devices among the chain's, each with its entry's `until` (from 1.7). */
+  readonly web = new Map<string, number>();
+  /** The web devices whose retire this object recorded. */
+  readonly retiredDevices = new Set<string>();
   #works: Promise<void>[] = [];
   own: OwnChats;
 
@@ -146,14 +150,17 @@ export class OwnRig {
         },
         loadChain: () => Promise.resolve(chained() !== undefined),
         directChat: (other) => this.chatWith(other),
-        fullDevice: (device) => chained()?.devices.includes(b64u(device)) === true,
+        fullDevice: (device) => chained()?.devices.includes(b64u(device)) === true && !this.web.has(b64u(device)),
         listedDevices: () => (chained()?.devices ?? []).map((device) => decodeBase64url(device) ?? new Uint8Array()),
-        home: () => chained()?.home ?? null,
         pin: () => {
           const chain = chained();
           return chain === undefined ? undefined : { seq: chain.seq, id: "" };
         },
         rotations: () => chained()?.rotations,
+        webEntry: (device) => {
+          const until = chained()?.devices.includes(b64u(device)) === true ? this.web.get(b64u(device)) : undefined;
+          return until === undefined ? undefined : { until };
+        },
         verifyRequestProof: () => {
           const device = this.proves === undefined ? undefined : decodeBase64url(this.proves);
           return device === undefined ? { ok: false, code: "no_chain" } : { ok: true, device, role: "background", at: this.now, nonce: random(16) };
@@ -162,6 +169,7 @@ export class OwnRig {
       backend: { peopleSelf: () => this.#peopleSelf(), notifyChat: (alert) => this.#notify(alert), person: (_account, n) => this.#person(n) },
       heads: () => () => Promise.resolve([]),
       chat: (name) => this.chat(name),
+      retired: (device) => this.retiredDevices.has(device),
       relay: this.relay,
       muted: (account) => this.muted.has(b64u(account)),
       mute: (account, muted) => {
@@ -253,6 +261,19 @@ export class OwnRig {
     const device = b64u(random(16));
     this.chain?.devices.push(device);
     return device;
+  }
+
+  /** One more web device of the account, its entry good until `until` (from 1.7). */
+  webDevice(until: number = this.now + 2_592_000_000): string {
+    const device = this.device();
+    this.web.set(device, until);
+    return device;
+  }
+
+  /** The object records the web device's retire, and ends what rests on it. */
+  retire(device: string): void {
+    this.retiredDevices.add(device);
+    this.own.retired();
   }
 
   /** The account's newest head has these changes. */

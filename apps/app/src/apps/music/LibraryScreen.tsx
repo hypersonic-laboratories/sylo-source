@@ -173,7 +173,7 @@ export function LibraryScreen() {
         <View style={styles.shortcuts}>
           {shortcut(t`Favourites`, "heart.fill", "favorite", favourites.length, "/music/playlist/favourites")}
           {shortcut(t`Recently added`, "clock", "schedule", recent(songs).length, "/music/playlist/recent")}
-          {shortcut(t`Made by your Sylo`, "sparkles", "auto_awesome", made.length, "/music/playlist/made")}
+          {shortcut(t({ message: "Made by your Sylo", context: "songs" }), "sparkles", "auto_awesome", made.length, "/music/playlist/made")}
         </View>
       ) : null}
       <View style={styles.segments}>

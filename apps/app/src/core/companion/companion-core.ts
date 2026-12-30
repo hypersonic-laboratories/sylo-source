@@ -1,7 +1,7 @@
 // The browser as a companion: a web login a full device approved, read through your Sylo while the browser is connected, with no key of the
 // person's (crypto objects spec, rules 116 to 118; client protocol, rules 250 to 260). It keeps the login, proves it on each connection with
 // the session key, and forgets all of it when the login ends, however it ends. Nothing here signs anything but a companion proof and the offer of a view.
-import type { SyloCrypto } from "@sylo/crypto";
+import type { BundleChain, SyloCrypto } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { SessionTokenSource } from "../auth/session-tokens.ts";
 import type { SignInClient } from "../auth/sign-in-client.ts";
@@ -387,6 +387,14 @@ export class CompanionCore {
   /** The crypto core this browser opened, for the Locked folder's own seals and password steps (features/library/locked); undefined where it couldn't open. */
   lockCrypto(): Promise<SyloCrypto | undefined> {
     return this.#core();
+  }
+
+  /**
+   * The account's chain as this browser verified it from its login's pin, with the core that opened it, for a web device's chats (the chats spec, rule 55):
+   * the one the last connection read (`home`), undefined while there is none.
+   */
+  async ownChain(): Promise<{ readonly chain: BundleChain; readonly heads: readonly Uint8Array[] } | undefined> {
+    return (await this.#lastHome?.ownChain()) ?? undefined;
   }
 
   /** The crypto core, or undefined where it couldn't open: asked for again on the next connection. */

@@ -75,6 +75,7 @@ export const USER_TABLES = [
   "intents",
   "cancels",
   "scope_wraps",
+  "talk_wraps",
   "retired_devices",
   "ark_wraps",
   "mail_outbox",

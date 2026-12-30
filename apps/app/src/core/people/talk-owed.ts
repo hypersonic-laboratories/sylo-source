@@ -1,4 +1,4 @@
-// What a phone notes of its own account's talk card, in its own store, so nothing owed is lost when the app stops (the chats spec, rule 18):
+// What a full device notes of its own account's talk card, in its own store, so nothing owed is lost when the app stops (the chats spec, rule 18):
 // - `newest`, the newest card it checked, and `inChats`, the newest every chat of the person is known to have. While the first is the newer one, this
 //   account has a card its chats may not have yet, and whoever puts cards into chats has work to do;
 // - `past`, a number the account's next card must be beyond, set just before a line that starts over goes out with no card made for it yet.
@@ -7,7 +7,7 @@
 // of an account whose chats have nothing: they are looked through once more, and a chat that has the card already takes nothing.
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { DeviceStore } from "../platform/device-store.ts";
-import { isNewer, lookAtTalk, type TalkInput, type TalkLook, type TalkNumber } from "./talk-keys.ts";
+import { isNewer, lookAtRotated, lookAtTalk, type TalkInput, type TalkLook, type TalkNumber } from "./talk-keys.ts";
 import { inTurn } from "./turns.ts";
 
 interface Note {
@@ -97,6 +97,28 @@ export async function lookAndNote(store: DeviceStore, input: Omit<TalkInput, "pa
   const { past } = await read(store, me);
   const look = await lookAtTalk({ ...input, past });
   if (look.state === "ready") {
+    await noteCard(store, me, look.number);
+  }
+  return look;
+}
+
+/**
+ * The home computer's look (./talk-keys.ts `lookAtRotated`): only the card its own lock-out owes, past the number a line that started over left as
+ * every look is, and noted as every look's card is, so the card goes into the person's chats later, from this device or another (the chats spec, rule
+ * 18). Undefined when none is owed, or when the one that stands is from before the line started over.
+ *
+ * The home computer writes no `past` of its own: only a phone starts a line over (./line-over.ts). Where the backend held no line, that phone sends the
+ * next card right after the new statement 0, and a look here in between notes the card from before, as any device's look would that didn't start it.
+ * That is harmless, since no chat goes by this note for which card it puts in: each puts in the card the record serves, and only where its log has no
+ * entry of the person's with it (../chats/sending.ts `isCardIn`). A log that has it refuses it with the new line but in the two cases of crypto objects
+ * rule 381, and one that hasn't takes it as it takes any newer card of the same identity and count, then the next card after it on the same line
+ * (../chats/held-chat.test.ts, ../chats/card-in-chats.test.ts). Nothing here goes to anyone else, so no contact's check of a card changes by it.
+ */
+export async function lookAtOwedAndNote(store: DeviceStore, input: Omit<TalkInput, "past">): Promise<TalkLook | undefined> {
+  const me = encodeBase64url(input.device.account());
+  const { past } = await read(store, me);
+  const look = await lookAtRotated({ ...input, past });
+  if (look?.state === "ready") {
     await noteCard(store, me, look.number);
   }
   return look;

@@ -428,6 +428,29 @@ describe.skipIf(testBuild() === undefined)("a lock-out in a group", () => {
   });
 });
 
+describe.skipIf(testBuild() === undefined)("a member's pause, set before 1.6 (rules 17 and 44)", () => {
+  it("refuses their own sends alone, and has the group ask their own object again, once in 60000 ms, until a lift is taken", async () => {
+    const { group, passes } = await GroupChat.joined(2);
+    const [ana, ben] = [person(group, 0), person(group, 1)];
+    await group.says(ana, { ...ana.said, paused: true, head: 9 });
+    await group.api.tellPaused({ account: ana.id, paused: true, head: 9 });
+    const asks = async () => (await group.told(ana, "asked")).length;
+    const before = await asks();
+    expectTaken(await group.say(passOf(passes, 1), ben, { renew: true }));
+    expectRefused(await group.say(passOf(passes, 0), ana), "paused");
+    await eventually(async () => expect(await asks()).toBe(before + 1));
+    later(30_000);
+    expectRefused(await group.say(passOf(passes, 0), ana), "paused");
+    // Of 1.6 now: its lift has a lower number, which is taken since the group asked for it so.
+    await group.says(ana, { ...ana.said, paused: false, head: 2 });
+    later(30_000);
+    expectRefused(await group.say(passOf(passes, 0), ana), "paused");
+    await eventually(async () => expect(await group.rows("SELECT paused, head FROM members WHERE account = ?", ana.id)).toEqual([{ paused: 0, head: 9 }]));
+    expectTaken(await group.say(passOf(passes, 0), ana));
+    expect(await asks()).toBe(before + 2);
+  });
+});
+
 describe.skipIf(testBuild() === undefined)("a member who waits for their note", () => {
   it("signs no member entry but `leave`", async () => {
     const { group, passes } = await GroupChat.joined(3);

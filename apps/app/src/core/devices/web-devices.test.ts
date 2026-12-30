@@ -8,9 +8,11 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import { describe, expect, it } from "vitest";
 import { AppDevice } from "../device/app-device.ts";
 import { fakeKeys } from "../device/test-keys.ts";
+import { writeTalkOff } from "../people/talk-routes.ts";
 import { memoryStore } from "../platform/device-store.ts";
 import { postHead, registerDevice } from "../recovery/backend.ts";
 import { devicesRoutes } from "./backend.ts";
+import { DevicesCore } from "./devices-core.ts";
 import { payWraps } from "./lapsed-wraps.ts";
 import { readRecords, writeRecord } from "./records.ts";
 import { removeDevice, resumeRemoval } from "./removal.ts";
@@ -37,7 +39,13 @@ async function started() {
   const routes = devicesRoutes(target);
 
   /** A computer approved as a web device: its head stored and kept, its registration and its sealed record written. */
-  async function addWeb(input: { readonly label: string; readonly scopes?: readonly string[]; readonly named?: readonly string[]; readonly be?: boolean }) {
+  async function addWeb(input: {
+    readonly label: string;
+    readonly scopes?: readonly string[];
+    readonly named?: readonly string[];
+    readonly be?: boolean;
+    readonly talk?: boolean;
+  }) {
     const browser = await crypto();
     const exp = now() + 90_000;
     const made = browserOf(browser, exp);
@@ -65,7 +73,7 @@ async function started() {
       device.devices(),
       routes,
       { kind: "device", id, version: 0 },
-      { label: input.label, synced: input.be ?? false, scopes: input.named ?? scopes },
+      { label: input.label, synced: input.be ?? false, scopes: input.named ?? scopes, ...(input.talk === undefined ? {} : { talk: input.talk }) },
     );
     expect(written.ok).toBe(true);
     joined.pairing.drop();
@@ -276,5 +284,120 @@ describe("a computer whose days ran out", () => {
     const before = headsAt(world);
     expect(await world.remove(gone.bytes)).toEqual({ ok: false, code: "lapsed" });
     expect(headsAt(world)).toBe(before);
+  });
+});
+
+describe("a browser's chats on Devices (the chats spec, rule 55, item 1)", () => {
+  /** The device list of the world's phone, with a source that takes chats back as this-device.ts gives one: writing the record, as the real one does first. */
+  function listOf(world: Awaited<ReturnType<typeof started>>, talk: { taken: Uint8Array[]; again: number }) {
+    const core = new DevicesCore({
+      device: async () => world.device.devices(),
+      current: async () => world.device.devices(),
+      target: world.target,
+      store: world.store,
+      platform: "ios",
+      label: () => "iPhone",
+      erase: async () => undefined,
+      now: () => world.clock.at,
+      takeChatsBack: async (browser) => {
+        talk.taken.push(browser);
+        return writeTalkOff(world.target, world.device, browser);
+      },
+      talkAgain: () => {
+        talk.again += 1;
+      },
+    });
+    return core;
+  }
+
+  it("offers to take back a browser's chats only where its record says it has them, and taking them back writes its record no", async () => {
+    const world = await started();
+    const given = await world.addWeb({ label: "Chrome on Work Mac", talk: true });
+    const not = await world.addWeb({ label: "Chrome on Home Mac" });
+    const talk = { taken: [] as Uint8Array[], again: 0 };
+    const core = listOf(world, talk);
+    await core.refresh();
+    const web = (id: string) => core.getSnapshot().devices.find((each) => each.id === id)?.web;
+    expect(web(given.id)).toMatchObject({ talk: true, canTakeChats: true });
+    expect(web(not.id)?.talk).toBeUndefined();
+    expect(web(not.id)?.canTakeChats).toBeUndefined();
+    expect(await core.takeChatsBack(not.id)).toBe(false);
+    expect(await core.takeChatsBack(given.id)).toBe(true);
+    expect(talk.taken.map((each) => encodeBase64url(each))).toEqual([given.id]);
+    // its record says no now, with every other fact it held, and it stays on the account
+    const kept = await readRecords(world.device.devices(), world.routes, "device");
+    const record = kept.ok ? kept.value.find((each) => each.id === given.id) : undefined;
+    expect(record?.names).toEqual({ label: "Chrome on Work Mac", synced: false, scopes: SIX, talk: false });
+    expect(web(given.id)).toBeDefined();
+    expect(web(given.id)?.canTakeChats).toBeUndefined();
+    expect(world.lastScopes().devices).toContain(given.id);
+    core.dispose();
+  });
+
+  it("asks for the card's turn after it removes a browser, without waiting for it", async () => {
+    const world = await started();
+    const gone = await world.addWeb({ label: "Chrome on Work Mac", talk: true });
+    const talk = { taken: [] as Uint8Array[], again: 0 };
+    const core = listOf(world, talk);
+    await core.refresh();
+    world.clock.at += DAY;
+    expect(await core.remove(gone.id)).toBe(true);
+    expect(talk.again).toBe(1);
+    core.dispose();
+  });
+
+  it("one that didn't finish says what is true: once the record says no, the rest finishes by itself; before, try again", async () => {
+    const world = await started();
+    const given = await world.addWeb({ label: "Chrome on Work Mac", talk: true });
+    const core = (writes: boolean) =>
+      new DevicesCore({
+        device: async () => world.device.devices(),
+        current: async () => world.device.devices(),
+        target: world.target,
+        store: world.store,
+        platform: "ios",
+        label: () => "iPhone",
+        erase: async () => undefined,
+        now: () => world.clock.at,
+        takeChatsBack: async (browser) => {
+          if (writes) {
+            expect(await writeTalkOff(world.target, world.device, browser)).toEqual({ ok: true });
+          }
+          return { ok: false, code: writes ? "not_turned" : "network" };
+        },
+      });
+    const before = core(false);
+    await before.refresh();
+    expect(await before.takeChatsBack(given.id)).toBe(false);
+    expect(before.getSnapshot().problem?.line).toBe("Can't reach Sylo right now. Check your connection and try again.");
+    expect(before.getSnapshot().devices.find((each) => each.id === given.id)?.web?.canTakeChats).toBe(true);
+    before.dispose();
+    const after = core(true);
+    await after.refresh();
+    expect(await after.takeChatsBack(given.id)).toBe(false);
+    expect(after.getSnapshot().problem?.line).toBe("Sylo will finish this shortly. To cut it off now, remove this browser.");
+    expect(after.getSnapshot().devices.find((each) => each.id === given.id)?.web?.canTakeChats).toBeUndefined();
+    after.dispose();
+  });
+
+  it("without a source that takes chats back, offers none", async () => {
+    const world = await started();
+    const given = await world.addWeb({ label: "Chrome on Work Mac", talk: true });
+    const core = new DevicesCore({
+      device: async () => world.device.devices(),
+      current: async () => world.device.devices(),
+      target: world.target,
+      store: world.store,
+      platform: "ios",
+      label: () => "iPhone",
+      erase: async () => undefined,
+      now: () => world.clock.at,
+    });
+    await core.refresh();
+    const web = core.getSnapshot().devices.find((each) => each.id === given.id)?.web;
+    expect(web?.talk).toBe(true);
+    expect(web?.canTakeChats).toBeUndefined();
+    expect(await core.takeChatsBack(given.id)).toBe(false);
+    core.dispose();
   });
 });

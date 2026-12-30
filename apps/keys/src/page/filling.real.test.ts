@@ -4,7 +4,7 @@
 // operations, as key-page.real.test.ts is.
 import { webcrypto } from "node:crypto";
 import { type DevDevice, SyloCrypto } from "@sylo/crypto";
-import { loadModule } from "@sylo/crypto/node";
+import { loadKeyPageModule } from "@sylo/crypto/node";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { SigninFrame } from "@sylo/protocol/client/frames";
 import { STAGING_EDGE_HOST } from "@sylo/protocol/deployments";
@@ -17,7 +17,7 @@ import { world as makeWorld, T0 } from "./relay.fixture.ts";
 import { FakeSocket } from "./socket.fixture.ts";
 import { ORIGIN, PASSWORD, settle } from "./unlocked.fixture.ts";
 
-const available = realCore(SyloCrypto.instantiate(await loadModule(), { environment: "staging" })) !== undefined;
+const available = realCore(SyloCrypto.instantiate(await loadKeyPageModule(), { environment: "staging" })) !== undefined;
 const API = "https://api.staging.e2e.test";
 
 function made<T>(outcome: ({ readonly ok: true } & T) | { readonly ok: false; readonly code: string }): { readonly ok: true } & T {

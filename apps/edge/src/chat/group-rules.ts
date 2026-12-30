@@ -422,8 +422,11 @@ function setWanted(parts: readonly Part[], log: CheckedLog | undefined): boolean
     case "name":
     case "invite":
     case "invite cards":
+    case "join":
     case "join cards":
     case "admin leave":
+      // a `join` alone is one entry, which a body may hold (rule 39): the joiner's own card entry is due only where their newest card here came `brought`,
+      // and another of the card their own entry has is `entry_broken` (the crypto objects spec, rule 381), as for someone who left and is invited again
       return false;
     case "cards make":
     case "rename":
@@ -836,7 +839,8 @@ export function admitGroupSend(
 
 /**
  * Rule 45's `unopened` in a group. With `set`, rule 11's word that the newest set didn't open, which counts once and never from its maker. Without, an epoch whose
- * secret the account lacks: one whose set names an entry at or after its newest invite, once for each epoch (`not_due` otherwise). Gives what to store, or nothing.
+ * secret the account lacks: one whose set names an entry at or after its newest invite, once for each epoch, and none while the newest set leaves the account
+ * out (`not_due` otherwise). Gives what to store, or nothing.
  */
 export function groupUnopened(
   view: ChatView,
@@ -852,6 +856,11 @@ export function groupUnopened(
   const earlier = view.group?.setAt(epoch);
   const from = inviteOf(view.log, account);
   if (earlier === undefined || from === undefined || earlier.log < from || view.group?.lacked(account, epoch) === true) {
+    throw new Refused("not_due");
+  }
+  // while the newest set leaves the account out (rule 44) no set can hand them an epoch (`missed` is for those in `to`): a word said then isn't spent, or the
+  // one word they have for that epoch, the one they were out of among them, would be gone before anyone could answer it. Once a set takes them back it counts
+  if ((view.set?.out ?? []).some((each) => each.account === account)) {
     throw new Refused("not_due");
   }
   return "lacked";

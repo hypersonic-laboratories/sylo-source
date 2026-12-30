@@ -36,7 +36,8 @@ export const useDeletionCore = (...rest: Rest<typeof deletionCore>): ReturnType<
 
 export interface DeletionState {
   readonly snapshot: DeletionSnapshot;
-  ask(): Promise<DeletionOutcome>;
+  /** `first` runs once the person's check passed and before the request goes (./deletion-core.ts). */
+  ask(first?: () => Promise<boolean>): Promise<DeletionOutcome>;
   cancel(): Promise<DeletionOutcome>;
   refresh(): Promise<void>;
 }
@@ -51,7 +52,7 @@ export function useDeletion(core: DeletionCore | undefined): DeletionState {
   return useMemo(
     () => ({
       snapshot,
-      ask: () => core?.ask() ?? Promise.resolve(UNAVAILABLE),
+      ask: (first) => core?.ask(first) ?? Promise.resolve(UNAVAILABLE),
       cancel: () => core?.cancel() ?? Promise.resolve(UNAVAILABLE),
       refresh: () => core?.refresh() ?? Promise.resolve(),
     }),

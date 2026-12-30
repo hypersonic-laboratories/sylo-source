@@ -231,13 +231,20 @@ function isPackage(params: Readonly<Record<string, string | number>>): boolean {
   return typeof params.id === "string" && isPackageId(params.id);
 }
 
+/**
+ * The alerts a home account's relay asks for (rule 161, step 1): `people`, for another person's item it stored (rule 111), and `chat`, a
+ * chat's sealed alert a bell brought it, as the relay serves the person's chats whole (rule 238; the home spec, rule 12).
+ */
+const RELAY_ALERTS: ReadonlySet<string> = new Set(["people", "chat"]);
+
 // Rule 161's step 1: the edge's key, which a home account's relay holds, on every route that takes an intent, a package's read and delete
-// among them (from 1.29), and on `post_intent` and `post_notify`, but for the alert of another person's item, which the relay stored and asks for. An edge that kept a scope secret from before the move reads no later backup
-// here and deletes none: only the home makes and keeps them, and the cloud reads them once a head has dropped the home.
+// among them (from 1.29), and on `post_intent` and `post_notify`, but for the alerts that another person sent something, an item or a
+// message in a chat, which the relay asks for. An edge that kept a scope secret from before the move reads no later backup here and deletes
+// none: only the home makes and keeps them, and the cloud reads them once a head has dropped the home.
 function serviceRefused(check: HomeCheck): boolean {
   const { route, body } = check;
   if (route.name === "post_notify") {
-    return (body as { readonly kind: string }).kind !== "people";
+    return !RELAY_ALERTS.has((body as { readonly kind: string }).kind);
   }
   return route.intent === "needed" || route.name === "post_intent";
 }

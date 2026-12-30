@@ -561,6 +561,19 @@ describe("a tapped notification's kind", () => {
     expect(tappedChatLink(null, { aps: {}, kind: "message", from })).toBeUndefined();
   });
 
+  it("opens a group's alert at its group, whose id the extension put beside the kind", () => {
+    const ref = "G".repeat(22);
+    expect(tappedChatLink(null, { aps: {}, kind: "chat", alert: "AAAA", group: ref })).toBe(`notice?k=chat&g=${ref}`);
+    expect(tappedChatLink(null, { aps: {}, kind: "chat", group: `g.${ref}` })).toBe("notice?k=chat");
+    // shown in front unless that group is the one open
+    const payload = { aps: {}, kind: "chat", group: ref };
+    expect([shownInFront(null, payload, `g.${ref}`), shownInFront(null, payload, `g.${"H".repeat(22)}`), shownInFront(null, payload, "S".repeat(43))]).toEqual([
+      false,
+      true,
+      true,
+    ]);
+  });
+
   it("shows a chat's alert with the app in front unless its chat is the one open, and no other kind", () => {
     const sam = "S".repeat(43);
     const kim = "K".repeat(43);

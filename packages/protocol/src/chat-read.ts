@@ -45,6 +45,8 @@ const now = z.object({
   closed: z.boolean(),
   removals: removed,
   marks: z.array(mark).exactOptional(),
+  /** The object's clock (rule 10); absent from an object before it was given, which the reader takes as unknown. */
+  at: count.exactOptional(),
 });
 /** Where a chat stands, as its object says it: the newest of each thing, its newest removal by its number and its message's id among them. */
 export type ChatNowRead = z.infer<typeof now>;
@@ -58,7 +60,7 @@ const keySet = z.object({ epoch: number, set: z.string(), unopened: z.boolean() 
 export const chatPageRead = z.object({ messages: z.array(row), now });
 export type ChatPageRead = z.infer<typeof chatPageRead>;
 /** `GET /chat/{name}/log`. */
-export const chatLogRead = z.object({ entries: z.array(z.string()), newest: entry });
+export const chatLogRead = z.object({ entries: z.array(z.string()), newest: entry, at: count.exactOptional() });
 export type ChatLogRead = z.infer<typeof chatLogRead>;
 /** `GET /chat/{name}/keys`. */
 export const chatKeysRead = z.object({ sets: z.array(keySet) });

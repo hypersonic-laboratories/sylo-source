@@ -390,7 +390,12 @@ function DiffBody({ folder, file, wrap }: { folder: string; file: ChangedFile; w
               <tr key={r.at} data-kind={r.line.kind}>
                 <td className="cx-no">{r.line.old ?? ""}</td>
                 <td className="cx-no">{r.line.new ?? ""}</td>
-                <td className="cx-text" aria-label={r.line.kind === "add" ? t`Added` : r.line.kind === "del" ? t`Removed` : undefined}>
+                <td
+                  className="cx-text"
+                  aria-label={
+                    r.line.kind === "add" ? t`Added` : r.line.kind === "del" ? t({ message: "Removed", context: "a line taken out of a file" }) : undefined
+                  }
+                >
                   <Code row={r} lang={lang} />
                 </td>
               </tr>

@@ -1,8 +1,8 @@
 // The web app's question to the extension: answered only for the build's app origins and the one request, from the id and name the Sylo app gives.
-import { PRODUCTION_APP_ORIGIN, STAGING_APP_ORIGIN } from "@sylo/protocol/deployments";
-import { DEV_APP_ORIGIN } from "@sylo/protocol/deployments-dev";
+import { PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE } from "@sylo/protocol/deployments";
+import { DEV_APP_ORIGIN, DEV_KEY_PAGE } from "@sylo/protocol/deployments-dev";
 import { describe, expect, it, vi } from "vitest";
-import { appOrigins, connectableMatches, isAppOrigin } from "../src/app-origins.ts";
+import { appOrigins, connectableMatches, isAppOrigin, refusedOrigins } from "../src/app-origins.ts";
 import { ownAddresses, pairBuild } from "../src/pair-build.ts";
 import { answerWhere } from "../src/where.ts";
 
@@ -84,5 +84,32 @@ describe("the app origins of a build", () => {
     expect(isAppOrigin("http://localhost:8081", local)).toBe(true);
     expect(isAppOrigin("https://localhost:8081", local)).toBe(false);
     expect(isAppOrigin("http://localhost.evil.example", local)).toBe(false);
+  });
+});
+
+// The browser-box spec, change `no-sylo-origins`: the app and key page origins every build's tabs never load, and those of the deployment it was built for.
+describe("the app and key page origins a build refuses", () => {
+  const six = [PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE, DEV_APP_ORIGIN, DEV_KEY_PAGE];
+
+  it("are production's, staging's and dev's in every build, store or not", () => {
+    for (const [env, inStore] of [
+      ["production", false],
+      ["production", true],
+      ["staging", false],
+      ["staging", true],
+      ["local", false],
+    ] as const) {
+      expect(refusedOrigins({ env }, inStore), `${env} ${inStore}`).toEqual(expect.arrayContaining(six));
+    }
+    expect(refusedOrigins({ env: "production" })).toEqual(six);
+  });
+
+  it("add each app origin the build answers and that deployment's key page, and nothing on this machine", () => {
+    const staging = refusedOrigins({ env: "staging" });
+    for (const origin of appOrigins({ env: "staging" })) {
+      expect(staging).toContain(origin);
+    }
+    expect(staging).toEqual([...six, "https://app.jack.sylo.im", "https://keys.jack.sylo.im"]);
+    expect(refusedOrigins({ env: "local" })).toEqual(six);
   });
 });

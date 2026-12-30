@@ -448,6 +448,17 @@ export function webDeviceAskingWords(label: string, place: Place | undefined, we
   };
 }
 
+/**
+ * The approval sheet's one line for a computer asking to sign in for the person, where the build has chats (backend API spec, rule 152; the chats spec, rule 55):
+ * that this browser gets their chats too, can read and send in them once unlocked, and that a browser extension allowed on that page can read them while it is.
+ */
+export function webDeviceTalkWords(): { readonly label: string; readonly line: string } {
+  return {
+    label: t`Chats with people`,
+    line: t`This browser gets your chats too. Once it's unlocked it can read and send in them, and a browser extension allowed on that page can read them while it's unlocked.`,
+  };
+}
+
 /** The approval sheet's words for a browser whose offer says `label`, seen at `place`: the device's, with how long and how it ends. */
 export interface WebAskingWords extends AskingWords {
   /** The two lengths to pick from, by name. */

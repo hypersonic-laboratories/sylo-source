@@ -10930,6 +10930,7 @@ msgid "Use password"
 msgstr "Use password"
 
 #: src/features/library/storage/parts.tsx
+msgctxt "space, after a size"
 msgid "used"
 msgstr "used"
 

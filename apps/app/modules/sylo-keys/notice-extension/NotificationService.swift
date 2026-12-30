@@ -73,19 +73,27 @@ final class NotificationService: UNNotificationServiceExtension {
       return Self.withoutSender(pushed)
     }
     content.title = shown.title
+    if let subtitle = shown.subtitle {
+      content.subtitle = subtitle
+    }
     if !shown.body.isEmpty {
       content.body = shown.body
     }
     content.threadIdentifier = shown.thread
+    // a group's alert names no sender beside `kind` but its group's id, which names nobody: its tap opens the group
     var userInfo = content.userInfo
-    userInfo["from"] = shown.from
+    if let from = shown.from {
+      userInfo["from"] = from
+    } else if shown.thread.hasPrefix("g.") {
+      userInfo["group"] = String(shown.thread.dropFirst(2))
+    }
     content.userInfo = userInfo
     return content
   }
 
   /// `content` with no `from` beside `kind`: only a sender the alert keys named may go there (`chatContent`).
   private static func withoutSender(_ content: UNNotificationContent) -> UNNotificationContent {
-    guard content.userInfo["from"] != nil, let copy = content.mutableCopy() as? UNMutableNotificationContent else {
+    guard content.userInfo["from"] != nil || content.userInfo["group"] != nil, let copy = content.mutableCopy() as? UNMutableNotificationContent else {
       return content
     }
     copy.userInfo = ChatAlertContent.withoutSender(copy.userInfo)

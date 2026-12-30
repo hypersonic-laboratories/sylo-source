@@ -24,6 +24,12 @@ export const STORED = {
   seen: "sealed-seen",
   times: "byitself-times",
   pendingRetire: "pending-retire",
+  /** The talk secrets the device's talk wraps gave it, each sealed under the purpose `talk` (crypto objects rule 390). */
+  talk: "sealed-talk",
+  /** The id of the device whose talk wraps this page refuses for good, its chats having been taken back (crypto objects rule 389). */
+  talkRefused: "talk-refused",
+  /** The device's id and the highest number of any own talk card the page checked on its chain: no make goes under a lower one (rule 390). */
+  talkNewest: "talk-newest",
 } as const;
 
 /** The most an unlock lasts (client protocol rule 917, lock.ts). */

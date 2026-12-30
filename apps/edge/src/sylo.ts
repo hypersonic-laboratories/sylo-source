@@ -4605,6 +4605,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       backend: sealed.backend,
       heads: () => this.#headSource(),
       chat: (name) => chatFromSylo(chats, this.env.SYLO_ENV, name),
+      retired: (device) => retiredDevices(this.ctx.storage).has(device),
       relay: this.#relayMode,
       muted: (account) => this.#peers()?.muted(account) === true,
       mute: async (account, muted) => {
@@ -5207,6 +5208,13 @@ export class Sylo extends DurableObject<SyloEnv> {
       loadChain: () => sealed.keys.loadChain(this.#headSource()),
       heads: this.#headSource(),
       log: this.#log,
+      // A web device's retire ends its chat passes as soon as it is recorded, before the backend is told, in a relay as in the cloud (the chats spec, rule 8;
+      // the crypto objects spec, rule 258).
+      recorded: (names: string) => {
+        if (names === "device") {
+          this.#chats?.retired();
+        }
+      },
     };
     return this.#errors.runAsync("sylo.cancel", async () => {
       const answer = await takeEdgeCancel(sides, input);

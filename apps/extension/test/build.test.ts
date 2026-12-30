@@ -14,6 +14,7 @@ import {
 } from "@sylo/protocol/deployments";
 import { afterAll, describe, expect, it } from "vitest";
 import { endpointsFor } from "../../app/src/core/config/endpoints.ts";
+import { refusedOrigins } from "../src/app-origins.ts";
 import { buildHosts } from "../src/build-hosts.ts";
 
 const script = fileURLToPath(new URL("../build.mjs", import.meta.url));
@@ -394,6 +395,10 @@ describe("a production build", () => {
     }
     expect(made.files).not.toContain("dev-link.json");
     expect(made.files).not.toContain("build.json");
+    // The app and key page origins its tabs never load are written into the worker (the browser-box spec, change `no-sylo-origins`).
+    for (const origin of refusedOrigins({ env: "production" }, true)) {
+      expect(made.worker, origin).toContain(origin);
+    }
   }, 30_000);
 
   it("names its two hosts when it is not the store's, and nothing of staging's in its manifest", () => {

@@ -1,7 +1,15 @@
 // A device's requests to its person's own object about their chats (docs/specs/chats/v1.md, rules 6, 37 and 53), each by a request proof and nothing else. The proof
 // is checked here, against the chain this object pinned, whatever the Worker let through.
 import { encodeBase64url } from "@sylo/protocol/base64url";
-import { CHATS_GROUP_KIND, CHATS_KINDS_QUERY, type ChatAnyRowSet, chatPassAskSchema, chatSetAskSchema, MAX_CHATS_BODY } from "@sylo/protocol/chat";
+import {
+  CHATS_GROUP_KIND,
+  CHATS_KINDS_QUERY,
+  type ChatAnyRowSet,
+  chatFreshAskSchema,
+  chatPassAskSchema,
+  chatSetAskSchema,
+  MAX_CHATS_BODY,
+} from "@sylo/protocol/chat";
 import { isWebSocketUpgrade } from "../connect.ts";
 import { chatAnswer } from "./chat-wire.ts";
 import type { Asker, OwnChats, OwnChatsHost } from "./own-chats.ts";
@@ -46,13 +54,19 @@ async function proved(request: Request, target: string, body: Uint8Array, chats:
     return ownChatRefusal("unauthenticated", "stale_request");
   }
   // The proof may name an earlier head: a device the newest one doesn't list is nobody's.
-  if (!keys.listedDevices().some((listed) => encodeBase64url(listed) === encodeBase64url(passed.device))) {
+  const device = encodeBase64url(passed.device);
+  if (!keys.listedDevices().some((listed) => encodeBase64url(listed) === device)) {
+    return ownChatRefusal("unauthenticated", "unknown_key");
+  }
+  // From 1.7 a web device goes on as a full device does (rule 6, step 4), while its entry stands: before its `until`, and no retire recorded. Past either its
+  // keys are no known keys here (the crypto objects spec, rules 251 and 258), on each of the four routes.
+  if (!chats.standing(device)) {
     return ownChatRefusal("unauthenticated", "unknown_key");
   }
   if (chats.proofUsed(passed.nonce)) {
     return ownChatRefusal("unauthenticated", "replayed_request");
   }
-  return keys.fullDevice(passed.device) ? { device: encodeBase64url(passed.device), rotations } : ownChatRefusal("full_device_required");
+  return { device, rotations };
 }
 
 async function passFor(asker: Asker, body: unknown, chats: OwnChats): Promise<Response> {
@@ -74,6 +88,12 @@ async function passFor(asker: Asker, body: unknown, chats: OwnChats): Promise<Re
 }
 
 async function setBy(body: unknown, chats: OwnChats): Promise<Response> {
+  // A nudge (rule 25): it names nobody, and nothing is taken from it but that the backend is asked again. A full device sends it; from 1.7 a web device isn't
+  // refused it (rule 6, step 4), though it blocks and removes nobody and so has nothing to send it for.
+  if (chatFreshAskSchema.safeParse(body).success) {
+    chats.fresh();
+    return chatAnswer(200, {});
+  }
   const asked = chatSetAskSchema.safeParse(body);
   if (!asked.success) {
     return ownChatRefusal("invalid_request");

@@ -49,6 +49,24 @@ const TESTING_ENVS: readonly string[] = ["local", "staging"];
  */
 const WEB_LINK_ENVS: readonly string[] = ["local", "staging"];
 
+/**
+ * Chats in the desktop app's window (`RELEASE.chatsDesktop`): on in a staging build that has chats (the dev environments' among them, which build as
+ * staging), and in a local build that has them and asks with EXPO_PUBLIC_SYLO_CHATS_DESKTOP=on, as `callsMode` lets a build ask; off in every other
+ * build, production's, store review's and one that names no environment included. Pure.
+ */
+export function chatsDesktopOn(chats: boolean, environment: string, asked: string | undefined): boolean {
+  return chats && (environment === "staging" || (environment === "local" && asked === "on"));
+}
+
+/**
+ * Chats in a browser (`RELEASE.chatsWeb`; the chats spec, rule 55): on in a staging build that has chats (the dev environments' among them), and in a
+ * local build that has them and asks with EXPO_PUBLIC_SYLO_CHATS_WEB=on; off in every other build, production's, store review's and one that names no
+ * environment included, whatever they ask. Pure.
+ */
+export function chatsWebOn(chats: boolean, environment: string, asked: string | undefined): boolean {
+  return chats && (environment === "staging" || (environment === "local" && asked === "on"));
+}
+
 /** Phone calls' release state (`RELEASE.calls`): live where a local or staging build asks for it, else coming soon. Pure. */
 export function callsMode(environment: string, asked: string | undefined): "soon" | "on" {
   return asked === "on" && TESTING_ENVS.includes(environment === "" ? "local" : environment) ? "on" : "soon";
@@ -74,6 +92,9 @@ function forStoreReview(): boolean {
   const profile = process.env.EXPO_PUBLIC_SYLO_BUILD_PROFILE;
   return profile === undefined ? rememberedProfile()?.profile === "review" : profile === "review";
 }
+
+/** `RELEASE.chats`, read once: `chatsDesktop` and `chatsWeb` need it. */
+const CHATS: boolean = TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? "") && !forStoreReview();
 
 export const RELEASE = {
   /**
@@ -147,8 +168,10 @@ export const RELEASE = {
    * Chats between two people (core/chats, features/people-chats; multiplayer phase 3). On in staging and local builds, where the team tries them
    * between its own accounts: a phone makes and keeps the chats, the list and the alerts, behind the talk keys it needs. On only where `talkKeys`
    * is, so never in production, whose backend refuses every talk card and every chat's evidence, and whose edge refuses every chat's object in code.
-   * Off, nothing of chats is drawn, made or asked, and nothing the app finds of the talk keys is said anywhere. Web and desktop have no chats yet,
-   * whatever this says (`chatsHere`).
+   * Off, nothing of chats is drawn, made or asked, and nothing the app finds of the talk keys is said anywhere. A browser never has chats, whatever this
+   * says, and the desktop app's window has them only where `chatsDesktop` is on too (`chatsHere`). On, a full device also gives the browsers the person pairs
+   * their chats (core/people/talk-wraps.ts: the pairing sheet's line, the talk wraps, the card's turn when one leaves, Devices' "Take back chats"), which a
+   * browser opens only behind a switch of its own (`chatsWeb`).
    *
    * Off in a build for store review (eas.json's `review` profile, which takes staging's environment): that build goes to Apple and Google, and from
    * there may reach the public, before the steps below are done. The team's TestFlight and Play builds have chats.
@@ -156,7 +179,28 @@ export const RELEASE = {
    * Before it is on in production: a checker on the phone or Apple's word that contacts-only chats need none (design section 9), production push
    * keys, a named person who answers reports, the Terms and privacy lines, an independent security review, and a lock-out proven on a real phone.
    */
-  chats: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? "") && !forStoreReview(),
+  chats: CHATS,
+
+  /**
+   * Chats between people in the desktop app's window (chats spec, rule 54; multiplayer phase 3, PR 14): the store in the app's own data folder, the
+   * window's sockets and requests, and a lock-out at the home that puts its card into the chats. Needs `chats`. On in staging builds, where the team tries
+   * them between its own accounts (docs/ops/chats-run.md, "Desktop and browser chats on staging"), and in a local build that asks for it with
+   * EXPO_PUBLIC_SYLO_CHATS_DESKTOP=on; off in production's, store review's and one that names no environment. Programs the device host runs on a Mac can't
+   * take a picture of the screen on macOS 26 and later alone (the device-host spec, rule 104 (vii); PR 14e), so on a Mac the window has them only from
+   * macOS 26, whatever this says (`chatsDesktopHolds`, read with the app's facts where the session makes the chats); Windows and Linux, whose hosts run
+   * no program, go by this alone. Off, the window makes no chats and asks the device nothing for them, as before.
+   */
+  chatsDesktop: chatsDesktopOn(CHATS, process.env.EXPO_PUBLIC_SYLO_ENV ?? "", process.env.EXPO_PUBLIC_SYLO_CHATS_DESKTOP),
+
+  /**
+   * Chats between people in a browser (the chats spec, rule 55; multiplayer phase 3, PR 15h): a web device the person gave its chats at pairing reads and
+   * writes in them, its keys in its key page (core/chats/web-chats.ts), its store in the app origin's IndexedDB, sealed by the key page. Needs `chats`.
+   * On in staging builds, where the team tries them with a real browser and a real phone (docs/ops/chats-run.md), and in a local build that asks for it
+   * with EXPO_PUBLIC_SYLO_CHATS_WEB=on; off in production's, store review's and one that names no environment. A browser's chats also need the key page's
+   * chat ops (a signed release from PR 15g on): with an older page they say they need an update. Off, a browser makes no chats and asks its key page
+   * nothing for them, as before.
+   */
+  chatsWeb: chatsWebOn(CHATS, process.env.EXPO_PUBLIC_SYLO_ENV ?? "", process.env.EXPO_PUBLIC_SYLO_CHATS_WEB),
 
   /**
    * Linking two people (core/people/people.ts; multiplayer phase 1, the people spec's rules 50 to 60): invites, joining, completing a link,
@@ -431,6 +475,30 @@ export function computerHomeAvailable(facts: HostFacts | undefined): boolean {
     return false;
   }
   return facts.mac ? facts.macos >= COMPUTER_HOME_MIN_MACOS : (facts.windows ?? 0) >= COMPUTER_HOME_MIN_WINDOWS;
+}
+
+/**
+ * The oldest macOS whose desktop app may have chats in its window: the first on which the programs the Mac host runs under its sandbox can't take a picture
+ * of the screen (the device-host spec, rule 104 (vii); PR 14e, measured on 26.5.1). macOS 14 and 15 are not measured.
+ */
+export const CHATS_DESKTOP_MIN_MACOS = 26;
+
+/**
+ * What macOS 26 and later tell a program built with an SDK from before 26, as Big Sur told one 10.16: no macOS 16 to 25 was ever released, so a 16 is a
+ * 26 or later.
+ */
+const MACOS_26_TO_AN_OLDER_SDK = 16;
+
+/**
+ * Whether this computer may have chats in the desktop app's window, beside the build's `RELEASE.chatsDesktop` (the chats spec, rule 54): on a Mac only from
+ * macOS 26, as rule 104 (vii) holds there alone; on Windows and Linux whatever their version, as their hosts run no program (`code_exec` is listed by the
+ * Mac's host alone). With no facts (the app gave none, or none that read), never. `facts` are the app's own (core/desktop/home-facts.ts). Pure.
+ */
+export function chatsDesktopHolds(facts: HostFacts | undefined): boolean {
+  if (facts === undefined) {
+    return false;
+  }
+  return !facts.mac || facts.macos >= CHATS_DESKTOP_MIN_MACOS || facts.macos === MACOS_26_TO_AN_OLDER_SDK;
 }
 
 /** Names of the tabs that are in this build, in table order. */

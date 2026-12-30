@@ -109,18 +109,18 @@ function Item({
         ]
       : entry.kind === "app"
         ? [
-            { key: t`Place`, value: placeWord(entry.group ?? null) ?? t`Not shown` },
+            { key: t({ message: "Place", context: "where it shows in the app" }), value: placeWord(entry.group ?? null) ?? t`Not shown` },
             { key: t`Source`, value: sourceWord(entry.source) },
             { key: t`Kind`, value: kindWord("app") },
           ]
         : entry.kind === "skill"
           ? [
-              { key: t`Now`, value: entry.replaced === true ? t`Replaced` : entry.off === true ? t`Off` : t`On` },
+              { key: t({ message: "Now", context: "how it stands now" }), value: entry.replaced === true ? t`Replaced` : entry.off === true ? t`Off` : t`On` },
               { key: t`Source`, value: sourceWord(entry.source) },
               { key: t`Kind`, value: kindWord("skill") },
             ]
           : [
-              { key: t`Now`, value: entry.active === true ? t`In use` : t`Not in use` },
+              { key: t({ message: "Now", context: "how it stands now" }), value: entry.active === true ? t`In use` : t`Not in use` },
               { key: t`Source`, value: sourceWord(entry.source) },
               { key: t`Kind`, value: kindWord("soul") },
             ];

@@ -183,6 +183,7 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
         ["talk.make_removal", { removal: envelope }],
         ["talk.make_entries", { entries: [envelope, other] }],
         ["talk.make_alert", { alert: envelope }],
+        ["talk.make_group_alert", { body: envelope, parts: [{ account: hash, part: other }] }],
         ["talk.seal_alert_keys", { sealed: envelope }],
         ["talk.make_group", { entries: [envelope], set: envelope, salt: id, meSalt: id }],
         ["talk.make_member_entry", { entry: envelope, salt: null }],
@@ -231,6 +232,8 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
       expect(talk.openGroupName({ chat: group, epoch: 2, set: envelope, card: other, named: nameHash, people })).toEqual({ ok: true, ...names });
       const own = { chat: group, account: hash, n: 5, sealed: envelope, me: prev, epoch: 1, invite: 3 };
       expect(talk.openMemberName(own)).toEqual({ ok: true, name: "Ben", salt: id });
+      const alerting = { ...newest, chat: group, id, words: "Tuesday?", to: [other], at: T0 };
+      expect(talk.makeGroupAlert(alerting)).toEqual({ ok: true, body: envelope, parts: [{ account: hash, part: other }] });
 
       const chainHandle = expect.any(Number);
       const signs = { handle: 900, chain: chainHandle, newest: card };
@@ -272,6 +275,7 @@ export function defineChatTests(runtime: string, load: () => Promise<CompiledMod
           { handle: 900, chat: group, epoch: 2, set: envelope, card: other, named: { n: 2, named: prev }, people: [{ account: hash, n: 5, me: prev }] },
         ],
         ["talk.open_member_name", { handle: 900, ...own }],
+        ["talk.make_group_alert", { ...signs, chat: group, id, words: "Tuesday?", to: [other], at: T0 }],
       ]);
 
       // What a call must be told is never left to a default: a message signed again under a new id would be there twice.

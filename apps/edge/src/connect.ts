@@ -231,7 +231,15 @@ export function keyPageOrigin(deployment: Deployment | undefined, local: string 
   if (deployment === "production" || deployment === "staging") {
     return KEY_PAGE_ORIGINS[deployment];
   }
-  if (deployment !== "local" || local === undefined) {
+  return deployment === "local" ? localOrigin(local) : undefined;
+}
+
+/**
+ * An origin a local deployment names in a var of its own (its key page's, and from the chats spec's 1.7 its app's): exactly an origin, over `https`, or `http`
+ * on `localhost` alone; none for anything else.
+ */
+export function localOrigin(local: string | undefined): string | undefined {
+  if (local === undefined) {
     return undefined;
   }
   try {

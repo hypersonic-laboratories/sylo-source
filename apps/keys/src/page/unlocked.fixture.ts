@@ -2,7 +2,7 @@
 // keeps, and a backend that serves them as `list_records` does. The web device's ops (`web_device.*`) share their bodies with the dev device's, so the
 // engine's seal, the labels and the rollback check are the core's own; only the handle they are called on is a stand-in until the web ops land.
 import { type BundleChain, type DevDevice, type FillKey, type Result, type SeedFillInput, SyloCrypto, type VaultFillInput } from "@sylo/crypto";
-import { loadModule } from "@sylo/crypto/node";
+import { loadKeyPageModule } from "@sylo/crypto/node";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { SigninFrame } from "@sylo/protocol/client/frames";
 import type { ConnectionVault } from "./connection.ts";
@@ -19,7 +19,7 @@ export const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 export const KEY_URI = `otpauth://totp/Example:ana@example.com?secret=${SECRET}&issuer=Example`;
 const START = encodeBase64url(new Uint8Array(16).fill(9));
 
-const module = await loadModule();
+const module = await loadKeyPageModule();
 
 export function ok<T>(outcome: Result<T>): Extract<Result<T>, { ok: true }> {
   if (!outcome.ok) {

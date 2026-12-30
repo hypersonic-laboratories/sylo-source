@@ -381,20 +381,22 @@ run_protocol() {
   SYLO_TESTS=pull-request heavy "vitest protocol" "${pnpm_bin}" exec vitest run --project "edge (workerd)" apps/edge/src/protocol-raise.test.ts
 }
 
-# The crypto module the tests load (crypto/wasm/dist/wasm/sylo_crypto.wasm), for the crypto sources this checkout has now. It is kept under a hash of them,
-# so a branch that leaves crypto alone builds it once per machine. The build is tools/ci/rust.sh's (build_wasm) without the crate gates, whose
-# deny, vet and release-guard checks are CI's; a module built here only feeds these tests and is never shipped.
+# The crypto modules the tests load (crypto/wasm/dist/wasm/sylo_crypto.wasm, the Workers' release module, and sylo_crypto_key_page.wasm, the key
+# page's), for the crypto sources this checkout has now. They are kept under a hash of them, so a branch that leaves crypto alone builds them once
+# per machine. The builds are tools/ci/rust.sh's (build_wasm) without the crate gates, whose deny, vet and release-guard checks are CI's; a
+# module built here only feeds these tests and is never shipped.
 sha256_of() {
   if sha256sum --version 2>&1 | grep -q GNU; then sha256sum
   elif command -v gsha256sum >/dev/null 2>&1; then gsha256sum
   else shasum -a 256; fi
 }
 ensure_wasm() {
-  local wasm=crypto/wasm/dist/wasm/sylo_crypto.wasm key cache cached flags main_tree
+  local wasm=crypto/wasm/dist/wasm/sylo_crypto.wasm key_page=crypto/wasm/dist/wasm/sylo_crypto_key_page.wasm key cache cached cached_key_page flags main_tree
   key="$( (cd crypto && git ls-files -z core wasm/src wasm/Cargo.toml Cargo.toml Cargo.lock rust-toolchain.toml | sort -z | xargs -0 cat) | sha256_of | cut -c1-16)"
   cache="${PREPUSH_WASM_CACHE:-${XDG_CACHE_HOME:-${HOME}/.cache}/sylo-prepush}"
   cached="${cache}/sylo_crypto-${key}.wasm"
-  if [[ -s ${wasm} && -f ${wasm}.key && "$(cat "${wasm}.key")" == "${key}" ]]; then
+  cached_key_page="${cache}/sylo_crypto_key_page-${key}.wasm"
+  if [[ -s ${wasm} && -s ${key_page} && -f ${wasm}.key && "$(cat "${wasm}.key")" == "${key}" ]]; then
     echo "crypto module current (${key})"
     return 0
   fi
@@ -402,8 +404,9 @@ ensure_wasm() {
     echo "${key}" >"${wasm}.key" && echo "crypto module current: CI restored or built it for these sources (${key})" && return 0
   fi
   mkdir -p "$(dirname -- "${wasm}")" "${cache}"
-  if [[ -s ${cached} ]]; then
-    cp -- "${cached}" "${wasm}" && echo "${key}" >"${wasm}.key" && echo "crypto module from the cache (${key})" && return 0
+  if [[ -s ${cached} && -s ${cached_key_page} ]]; then
+    cp -- "${cached}" "${wasm}" && cp -- "${cached_key_page}" "${key_page}" && echo "${key}" >"${wasm}.key" &&
+      echo "crypto module from the cache (${key})" && return 0
   fi
   if [[ -n ${PREPUSH_WASM:-} && -s ${PREPUSH_WASM} ]]; then
     cp -- "${PREPUSH_WASM}" "${wasm}" && echo "using PREPUSH_WASM (${PREPUSH_WASM}), not checked against these sources" && return 0
@@ -412,19 +415,29 @@ ensure_wasm() {
     main_tree="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
     if [[ -n ${main_tree} && -s ${main_tree}/${wasm} ]]; then
       echo "no cargo: using the crypto module built in ${main_tree}, not checked against these sources"
-      cp -- "${main_tree}/${wasm}" "${wasm}" && return 0
+      cp -- "${main_tree}/${wasm}" "${wasm}" || return 1
+      if [[ -s ${main_tree}/${key_page} ]]; then cp -- "${main_tree}/${key_page}" "${key_page}"; fi
+      return 0
     fi
     echo "missing ${wasm}, which the tests load: build it with rustup (brew install rustup; prepush then builds it) or set PREPUSH_WASM to a built copy of sylo_crypto.wasm"
     return 1
   fi
   echo "building the crypto module (${key}; a few minutes the first time on these sources)"
   flags="$(printf '%s\x1f%s' "--remap-path-prefix=${root}=sylo" "--remap-path-prefix=${CARGO_HOME:-${HOME}/.cargo}=cargo-home")"
+  # The Workers' release module (the `workers` feature), then the key page's (none), each copied out before the next build writes the same file.
   (
     cd crypto
     heavy "cargo crypto module" env -u RUSTC_WRAPPER -u RUSTC_WORKSPACE_WRAPPER CARGO_ENCODED_RUSTFLAGS="${flags}" cargo rustc --locked -p sylo-crypto-wasm --target wasm32-unknown-unknown \
-      --profile wasm --crate-type cdylib -- -C link-arg=-zstack-size=131072
+      --profile wasm --crate-type cdylib --features workers -- -C link-arg=-zstack-size=131072
   ) || return 1
-  cp -- crypto/target/wasm32-unknown-unknown/wasm/sylo_crypto_wasm.wasm "${wasm}" && cp -- "${wasm}" "${cached}" && echo "${key}" >"${wasm}.key"
+  cp -- crypto/target/wasm32-unknown-unknown/wasm/sylo_crypto_wasm.wasm "${wasm}" || return 1
+  (
+    cd crypto
+    heavy "cargo crypto key page module" env -u RUSTC_WRAPPER -u RUSTC_WORKSPACE_WRAPPER CARGO_ENCODED_RUSTFLAGS="${flags}" cargo rustc --locked \
+      -p sylo-crypto-wasm --target wasm32-unknown-unknown --profile wasm --crate-type cdylib -- -C link-arg=-zstack-size=131072
+  ) || return 1
+  cp -- crypto/target/wasm32-unknown-unknown/wasm/sylo_crypto_wasm.wasm "${key_page}" && cp -- "${wasm}" "${cached}" &&
+    cp -- "${key_page}" "${cached_key_page}" && echo "${key}" >"${wasm}.key"
 }
 
 run_tests() {

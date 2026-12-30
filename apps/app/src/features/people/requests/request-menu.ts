@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { PeopleBackend } from "@/core/people/backend";
 import type { People } from "@/core/people/people";
+import { groupsFollowPeople } from "@/features/people-chats/groups-follow-people";
 import { PEOPLE_WORDS } from "../people-words";
 import type { RequestDeck } from "./request-deck";
 
@@ -80,6 +81,7 @@ export function createRequestMenu(input: MenuInput): StoreApi<MenuState> {
       const answer = await (contact === undefined ? backend?.block(account) : people?.block(contact))?.catch(() => undefined);
       const ok = answer?.ok === true;
       set(ok ? { busy: undefined, confirming: false } : { busy: undefined, error: PEOPLE_WORDS.failed() });
+      if (ok) groupsFollowPeople();
       return ok;
     },
   }));

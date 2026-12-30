@@ -1,7 +1,7 @@
 // The key page's storage: its own origin's IndexedDB, one object store by name, of byte strings and, for the background key, one WebCrypto key
 // (non-extractable, stored by structured clone). The app's origin can't read it, and a write of several names is one transaction, so a join is
-// stored whole or not at all. A few names are rewritten as the page goes on (the head, the sealed session, the sealed scopes); the rest are
-// add-only.
+// stored whole or not at all. A few names are rewritten as the page goes on (the head, the sealed session, the sealed scopes, the sealed talk
+// secrets and the refusal of a device's talk wraps once its chats were taken back); the rest are add-only.
 //
 // The page's keys live in memory while its storage lives here, and the two must not part: when the database is deleted, upgraded or closed
 // under the page (another tab's sign-out, the person clearing site data, the browser evicting it), the store says so (`onLost`), and the page
@@ -19,6 +19,9 @@ export const REPLACEABLE: ReadonlySet<string> = new Set([
   "byitself-times",
   "pending-retire",
   "lock-ls",
+  "sealed-talk",
+  "talk-refused",
+  "talk-newest",
 ]);
 
 /** The origin's own storage, by name. */

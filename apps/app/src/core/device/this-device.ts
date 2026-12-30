@@ -19,6 +19,7 @@ import type { TakeInSource } from "../desktop/home-commands.ts";
 import { devicesRoutes } from "../devices/backend.ts";
 import type { DevicesSource } from "../devices/devices-core.ts";
 import { removedAt } from "../devices/removed.ts";
+import { appLog } from "../diagnostics/app-log.ts";
 import type { ExportSource } from "../export/export-core.ts";
 import { type AlertCandidate, alertCandidate } from "../notifications/alert-keys.ts";
 import { type PushDevice, pushDevice } from "../notifications/push-device.ts";
@@ -49,8 +50,9 @@ import { pinnedLines } from "../people/pin-history.ts";
 import { type PinSource, pinSource, readPins } from "../people/pin-keeper.ts";
 import { TalkKeeper } from "../people/talk-keeper.ts";
 import type { TalkDevice, TalkLook } from "../people/talk-keys.ts";
-import { lookAndNote, noteInChats, owedToChats } from "../people/talk-owed.ts";
-import { talkRoutes } from "../people/talk-routes.ts";
+import { lookAndNote, lookAtOwedAndNote, noteInChats, owedToChats } from "../people/talk-owed.ts";
+import { talkRoutes, talkWrapRoutes, writeTalkOff } from "../people/talk-routes.ts";
+import { keepTalkWraps, postTalkWraps, takeChatsBack } from "../people/talk-wraps.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { type BackendTarget, fetchChain, postHead } from "../recovery/backend.ts";
 import { type PlatformKitStore, savedKit } from "../recovery/kit-store.ts";
@@ -73,7 +75,7 @@ import { chainAccount } from "./chain-account.ts";
 import { CurrentDevice } from "./current-device.ts";
 import { seeCustody } from "./custody-state.ts";
 import { takeEarlyOpen } from "./early-open.ts";
-import { devicePlatform, deviceProblemOf, type EnrollResult, enrollDevice, type FetchFn } from "./enroll.ts";
+import { type DevicePlatform, devicePlatform, deviceProblemOf, type EnrollResult, enrollDevice, type FetchFn } from "./enroll.ts";
 import { hostFollowed } from "./host-followed.ts";
 import { deviceMakingReport, type MakingReport } from "./making.ts";
 import { reportMoveFailure, reportOpenFailure, reportScopesFailure, reportSetAside } from "./move-report.ts";
@@ -275,6 +277,8 @@ export interface ThisDevice {
         | "takeLine"
         | "lookAgain"
         | "reportLine"
+        | "takeChatsBack"
+        | "talkAgain"
       >
     | undefined;
   /**
@@ -303,6 +307,14 @@ export interface TalkSource {
 /** What goes before a first statement on a phone that keeps talk keys up (core/people/line-over.ts); nothing on any other. */
 function beforeFirstOf(store: DeviceStore, talk: TalkDevice | undefined): Pick<PublishInput, "beforeFirst"> {
   return talk === undefined ? {} : { beforeFirst: noteBeforeFirst(store, talk) };
+}
+
+/**
+ * Whether a line taken here hands on the talk card served with it, which has a lock-out make the next talk keys (crypto objects spec, rule 383): a
+ * phone's always, where it keeps them up; the home computer's for its own lock-out alone; nothing on any other device.
+ */
+function talkTaken(keepsTalk: boolean, owesTalkAtHome: boolean, lockOut: boolean | undefined): { readonly talk?: true } {
+  return keepsTalk || (owesTalkAtHome && lockOut === true) ? { talk: true } : {};
 }
 
 /** `takeLine` as a member, where the build reads the account's line; nothing where it doesn't. */
@@ -376,10 +388,16 @@ export function thisDevice(
     readonly peers?: boolean;
     /**
      * Whether this build keeps up the account's talk keys (the app's `RELEASE.talkKeys`, beside `peers`): a phone makes them and publishes their card,
-     * at its start and after a lock-out, and a full device notes what the chats with a contact go by. Left out, no epoch, record or card is made, and
-     * a lock-out is as it was.
+     * at its start and after a lock-out, the computer that hosts the person's Sylo only after its own lock-out, and a full device notes what the chats
+     * with a contact go by. Left out, no epoch, record or card is made, and a lock-out is as it was.
      */
     readonly talkKeys?: boolean;
+    /**
+     * Whether this build has chats between people (the app's `RELEASE.chats`, beside `talkKeys`): a full device then posts talk wraps for the person's
+     * browsers given chats (crypto objects spec, change `web-talk`), a phone turns the account's talk card when a browser leaves, and Devices takes a
+     * browser's chats back. Left out, nothing of a browser's chats is made or sent, and the pairing sheet offers none.
+     */
+    readonly chats?: boolean;
   } = {},
 ): ThisDevice {
   const making = options.making ?? deviceMakingReport;
@@ -394,8 +412,13 @@ export function thisDevice(
   // The desktop app on the computer that hosts the person's Sylo signs them too where the build offers a lock-out there (client protocol
   // change `rotation-at-home`): the lock-out's handoff, whose head the core makes only at the home (rule 340, step 3), and the card look.
   const signsAtHome = options.lockOutAtHome === true && options.lockOut === true && placeOf(platform) === "desktop";
-  // Only a phone makes talk keys: a lock-out from a computer is one of a build that makes none (rule 383), and a phone makes the next at its start.
+  // Only a phone keeps talk keys up: it makes the account's first card, and a next one (crypto objects spec, rules 357 and 374).
   const keepsTalk = options.talkKeys === true && options.peers === true && signsLine;
+  // Any full device posts a browser's talk wraps at its pairing; only a phone, which makes the account's cards, turns the card and wraps the new one.
+  const wrapsTalk = isWrappingTalk(options);
+  // The home computer makes the next card at its own lock-out, and no other (rule 383): the rotation is begun with word of the card, and its looks
+  // see through the keys it made, at each start until the card is out. It never makes a first card, which needs a line statement it doesn't sign.
+  const talkAtHome = homeTalk(store, platform, options.talkKeys === true && options.peers === true && signsAtHome);
   // What the chats with a contact go by is noted on any device that signs or checks pins, since nothing else can give a pin's place again.
   const notes = options.talkKeys === true ? contactNotes(store) : undefined;
   const lineTaker = (target: BackendTarget): ((device: LineReader, lockOut?: boolean) => Promise<TakenLine>) | undefined =>
@@ -407,7 +430,7 @@ export function thisDevice(
             target,
             here: signsLine || (signsAtHome && lockOut === true),
             ...(lockOut === true ? { lockOut } : {}),
-            ...(keepsTalk ? { talk: true } : {}),
+            ...talkTaken(keepsTalk, talkAtHome !== undefined, lockOut),
           })
       : undefined;
   // On the home computer the look runs only after a rotation made here owes its card (lock-out.ts `cardOwed`, told through `lookAgain`),
@@ -426,11 +449,16 @@ export function thisDevice(
             // keys of its own and no part in talk keys: a crypto core from before them
             return device.custody().keys.kind === "platform" ? { state: "update" } : undefined;
           }
-          return lookAndNote(store, { device: part, target, records: vaultRecords(target), routes: talkRoutes(target, device, platform) });
+          const look = () => lookAndNote(store, { device: part, target, records: vaultRecords(target), routes: talkRoutes(target, device, platform) });
+          return lookWithWraps(store, device, target, look, wrapsTalk);
         },
         report: (code) => reportScopesFailure(`talk:${code}`),
+        // a browser that leaves owes the card a turn at any time, which a later look makes
+        ...keepsLookingFor(wrapsTalk),
       })
     : undefined;
+  // a phone's looks or the home computer's, never both: one is a phone, the other a computer
+  const talkLooks = talk ?? talkAtHome;
   const current = new CurrentDevice({
     // The look that publishes the account's first statement and card where they are missing: a phone's; and the home computer's, only
     // after its own lock-out owes the card, in a build that does. Only a phone names `peers` in what it signs for the chat (sub-intents).
@@ -472,7 +500,7 @@ export function thisDevice(
             }
             return published;
           },
-          ...(talk === undefined ? {} : { talk }),
+          ...(talkLooks === undefined ? {} : { talk: talkLooks }),
           // told where the upkeep of the account's bundle is, under its own code (`record:line_mismatch`): content-free, as that is
           reportRecord: reportScopesFailure,
         }
@@ -497,11 +525,6 @@ export function thisDevice(
   const openKept = async () => ((await store.get(DEVICE_KEY)) === undefined ? undefined : open());
   /** This device, moved to the phone's keys first when it is a phone's dev device and the backend can be reached; tried again until it moves. */
   const ready = (target: BackendTarget) => current.ready(target);
-  /** Whether the session `target` is for names `device`'s account. */
-  const isSessionOf = async (device: AppDevice, target: BackendTarget): Promise<boolean> => {
-    const token = await target.backendToken().catch(() => undefined);
-    return token !== undefined && accountOf(token) === encodeBase64url(device.account());
-  };
   /**
    * This device, ready, when the session `target` is for is its account's; undefined otherwise, so it signs and proves for no other account,
    * and once another device removed it, for none (client protocol, rule 258).
@@ -1167,6 +1190,8 @@ export function thisDevice(
           isCardOwedAtHome = signsAtHome;
           current.lookAgain();
         },
+        // a browser's chats, taken back where this device turns the account's card (a phone, in a build with chats), and the turn after a removal
+        ...chatsBack(wrapsTalk, store, target, talk, () => forSession(target)),
         // content-free, under the site the account's upkeep reports to: which mismatch a lock-out signed past
         reportLine: (code: string) => reportScopesFailure(`record:lock_out:${code}`),
         // After "Remove and lock out" this device's record names the new root key's vault and the rotation head: opened again from it, it
@@ -1243,7 +1268,7 @@ export function thisDevice(
         // the card the account's chats may not have yet, as the look at its talk keys noted it in this device's own store, and the note that they all have it
         cardOwed: (me) => owedToChats(store, encodeBase64url(me)),
         cardInChats: (me, number) => noteInChats(store, encodeBase64url(me), number),
-        cardLooked: (listener) => talk?.subscribe(listener) ?? (() => undefined),
+        cardLooked: (listener) => talkLooks?.subscribe(listener) ?? (() => undefined),
         // the contacts as this device holds them, for the alert keys (core/notifications/alert-keys.ts): each `contact` record's name, the card held under the link
         // it names, the identity of the pin kept of them where it passes its check here, and the backend's list of blocks; nothing an alert brought
         alertPeople: async (me) => {
@@ -1291,6 +1316,8 @@ export function thisDevice(
               };
               return device?.approver({ recipient: depositRecipient(environment, keyReleaseBuildSetting(), options.pin), log });
             },
+            // a browser given chats at its pairing is wrapped every talk record of the account before the pairing counts done (crypto objects spec, rule 389)
+            ...pairingWraps(wrapsTalk, store, (backendToken) => backend(apiOrigin, backendToken), forSession),
           },
   };
 }
@@ -1301,6 +1328,138 @@ export function thisDevice(
  */
 export function looksHere(signsLine: boolean, owedAtHome: boolean, isHomeNow: () => boolean): boolean {
   return signsLine || (owedAtHome && isHomeNow());
+}
+
+/** The home computer's looks at the account's talk keys (`lookAtHome`), in a build that has them (`owes`); none on any other device. */
+function homeTalk(store: DeviceStore, platform: DevicePlatform, owes: boolean): TalkKeeper<AppDevice> | undefined {
+  return owes
+    ? new TalkKeeper<AppDevice>({
+        look: (device, target) => lookAtHome(store, device, target, platform),
+        report: (code) => reportScopesFailure(`talk:${code}`),
+      })
+    : undefined;
+}
+
+/**
+ * The home computer's look at the account's talk keys: the keys its own lock-out made, seen through and their card noted (crypto objects spec, rule 383;
+ * the chats spec, rule 18), and nothing more. No first card and no next one: those stay a phone's (rule 357). On a computer that isn't the home, nothing
+ * is read or sent. Undefined where there is nothing for it to do.
+ */
+export async function lookAtHome(store: DeviceStore, device: AppDevice, target: BackendTarget, platform: DevicePlatform): Promise<TalkLook | undefined> {
+  if (!isHome(device)) {
+    return undefined;
+  }
+  if (!(await isSessionOf(device, target))) {
+    // signed in to another account, or to none: nothing of this device's account is asked for or sent
+    return { state: "waiting", why: "session" };
+  }
+  const part = device.talkDevice();
+  return part === undefined
+    ? undefined
+    : lookAtOwedAndNote(store, { device: part, target, records: vaultRecords(target), routes: talkRoutes(target, device, platform) });
+}
+
+/**
+ * Whether a ready look lets later ones run, an hour apart (core/people/talk-keeper.ts `keepsLooking`): in a build with chats, on a core that turns the card for a
+ * browser, while the chain lists one. A phone with no browser looks only at its start and connections, as before.
+ */
+function keepsLookingFor(wrapsTalk: boolean): { readonly keepsLooking?: (device: AppDevice) => boolean } {
+  return wrapsTalk ? { keepsLooking: (device) => (device.talkWrapDevice()?.webEntries().length ?? 0) > 0 } : {};
+}
+
+/** Whether a build posts a browser's talk wraps: one with chats, which has the talk keys and the card and line they need. */
+function isWrappingTalk(options: { readonly chats?: boolean; readonly talkKeys?: boolean; readonly peers?: boolean }): boolean {
+  return options.chats === true && options.talkKeys === true && options.peers === true;
+}
+
+/**
+ * The phone's look at the account's talk keys with a browser's chats (core/people/talk-wraps.ts `keepTalkWraps`): `look`, then the turn a browser that left
+ * owes the card, and the wraps of the newest record for the browsers given chats. Where the core wraps nothing (below version 7), `look` alone.
+ */
+async function lookWithWraps(
+  store: DeviceStore,
+  device: AppDevice,
+  target: BackendTarget,
+  look: () => Promise<TalkLook>,
+  wrapsTalk: boolean,
+): Promise<TalkLook> {
+  const wraps = wrapsTalk ? device.talkWrapDevice() : undefined;
+  if (wraps === undefined) {
+    return look();
+  }
+  const routes = talkWrapRoutes(target, device, wraps);
+  const kept = await keepTalkWraps({ store, device: wraps, routes, now: Date.now, look, dropLapsed: () => device.dropLapsedAt(target) });
+  if (kept.problem !== undefined) {
+    appLog.record("people.talk", { outcome: "wraps", code: kept.problem });
+  }
+  return kept.look;
+}
+
+/** Devices' part in a browser's chats on a phone: taking them back (core/people/talk-wraps.ts `takeChatsBack`), and the look after a removal. */
+function chatsBack(
+  wrapsTalk: boolean,
+  store: DeviceStore,
+  target: BackendTarget,
+  talk: TalkKeeper<AppDevice> | undefined,
+  forSession: () => Promise<AppDevice | undefined>,
+): Pick<DevicesSource, "takeChatsBack" | "talkAgain"> {
+  if (!wrapsTalk || talk === undefined) {
+    // a computer, or a build without chats: no card is turned here, so no browser's chats are taken back here
+    return {};
+  }
+  return {
+    takeChatsBack: async (browser) => {
+      const device = await forSession();
+      const wraps = device?.talkWrapDevice();
+      if (device === undefined || wraps === undefined) {
+        return { ok: false, code: "unavailable_here" };
+      }
+      return takeChatsBack({
+        store,
+        device: wraps,
+        routes: talkWrapRoutes(target, device, wraps),
+        now: Date.now,
+        browser,
+        writeOff: () => writeTalkOff(target, device, browser),
+        // a look begun after the note, never one under way that read what this device kept before it
+        look: () => talk.lookAfter(device, target),
+      });
+    },
+    talkAgain: () => {
+      void forSession()
+        .then((device) => (device === undefined ? undefined : talk.lookAfter(device, target)))
+        .catch(() => undefined);
+    },
+  };
+}
+
+/** The talk wraps a browser given chats is posted at its pairing, every record of the account, by this device as the session `target` is for. */
+function pairingWraps(
+  wrapsTalk: boolean,
+  store: DeviceStore,
+  backendOf: (backendToken: () => Promise<string>) => BackendTarget,
+  forSession: (target: BackendTarget) => Promise<AppDevice | undefined>,
+): Pick<PairingDevices, "talkWraps"> {
+  if (!wrapsTalk) {
+    return {};
+  }
+  return {
+    talkWraps: (backendToken) => async (browser) => {
+      const target = backendOf(backendToken);
+      const device = await forSession(target);
+      const wraps = device?.talkWrapDevice();
+      if (device === undefined || wraps === undefined) {
+        return { ok: false, code: "unavailable_here" };
+      }
+      return postTalkWraps({ store, device: wraps, routes: talkWrapRoutes(target, device, wraps), now: Date.now }, { to: browser, records: "all" });
+    },
+  };
+}
+
+/** Whether the session `target` is for names `device`'s account. */
+async function isSessionOf(device: AppDevice, target: BackendTarget): Promise<boolean> {
+  const token = await target.backendToken().catch(() => undefined);
+  return token !== undefined && accountOf(token) === encodeBase64url(device.account());
 }
 
 /** Whether the last head of `device`'s own chain names it as the computer that hosts the person's Sylo (crypto objects spec, rule 265). */

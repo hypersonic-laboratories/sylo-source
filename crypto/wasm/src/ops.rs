@@ -59,7 +59,6 @@ use sylo_crypto_core::root::{HeldLogins, Root};
 #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::rotate::{Held as HeldRotation, Pending};
 use sylo_crypto_core::service::ServiceKey;
-#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
 use sylo_crypto_core::talk_handle::Talk;
 use sylo_crypto_core::trace::TraceKey;
 use sylo_crypto_core::vault::Blind;
@@ -191,8 +190,8 @@ pub(crate) enum Object {
     /// A head that changes the trusted set, held back until its line statement is signed (rule 357).
     #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     LineAct(Box<Act>),
-    /// A talk record's keys and the chat secrets opened with them (crypto objects spec, rule 374).
-    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+    /// A talk record's keys and the chat secrets opened with them (crypto objects spec, rule 374): a full device's, on a native instance, and a
+    /// web device's, which holds the talk secret alone, on every instance (rule 390).
     Talk(Box<Talk>),
     /// What opening a chat's alert waits with for the phone key's answer (crypto objects spec, rule 382).
     #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
@@ -441,7 +440,6 @@ impl State {
             "rotation" => (matches!(object, Object::Rotation(_) | Object::HeldRotation(_)), "not a rotation"),
             #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "line_act" => (matches!(object, Object::LineAct(_)), "not a head held for its line statement"),
-            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "talk" => (matches!(object, Object::Talk(_)), "not talk keys"),
             #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "alert_request" => (matches!(object, Object::AlertRequest(_)), "not an alert's request"),
@@ -537,9 +535,8 @@ impl State {
             | Object::Proven(_)
             | Object::ServerKey(_) => Err(misuse("not a dev or platform device")),
             #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
-            Object::Rotation(_) | Object::HeldRotation(_) | Object::LineAct(_) | Object::Talk(_) | Object::AlertRequest(_) => {
-                Err(misuse("not a dev or platform device"))
-            }
+            Object::Rotation(_) | Object::HeldRotation(_) | Object::LineAct(_) | Object::AlertRequest(_) => Err(misuse("not a dev or platform device")),
+            Object::Talk(_) => Err(misuse("not a dev or platform device")),
             #[cfg(feature = "card-pay")]
             Object::CardCode(_) => Err(misuse("not a dev or platform device")),
         }
@@ -745,13 +742,13 @@ impl State {
         if let Some(Object::LineAct(act)) = self.handles.remove(&handle) { Ok(act) } else { Err(misuse(NO_HANDLE)) }
     }
 
-    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     pub(crate) fn talk(&self, handle: u32) -> Result<&Talk, Fault> {
         if let Object::Talk(talk) = self.get(handle)? { Ok(talk) } else { Err(misuse("not talk keys")) }
     }
 
-    /// Runs `operate` on talk keys with the rest of the state at hand (the account's chain), as [`State::with_pairing_and`] does.
-    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+    /// Runs `operate` on talk keys with the rest of the state at hand (the account's chain), as [`State::with_pairing_and`] does. For the
+    /// calls that keep a chat's secret behind the handle, which the Workers' release module (the `workers` feature) leaves out.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors", not(feature = "workers")))]
     pub(crate) fn with_talk<T>(&mut self, handle: u32, operate: impl FnOnce(&mut Talk, &State) -> Result<T, Fault>) -> Result<T, Fault> {
         let taken = if matches!(self.handles.get(&handle), Some(Object::Talk(_))) { self.handles.remove(&handle) } else { None };
         let Some(Object::Talk(mut taken)) = taken else {
@@ -1070,6 +1067,8 @@ fn between_people(operation: &str, args: Args<'_>, state: &mut State, random: &m
             state.platform_mut(args.handle("handle")?)?.talk_stored();
             Ok(results([]))
         }
+        // a talk wrap of a talk secret for a browser the person gave their chats (crypto objects rule 389)
+        ("talk", "seal_wrap") => talk::device::seal_wrap(args, state, random),
         // the calls that put a chat's secret behind a talk handle, and the others (crypto objects rules 374 and 378 to 382)
         ("talk", action @ ("open_key_set" | "make_key_set" | "make_group" | "open_invite")) => chat::device::key_set(action, args, state, random),
         ("talk", action) => chat::device::dispatch(action, args, state, random),
@@ -1079,6 +1078,36 @@ fn between_people(operation: &str, args: Args<'_>, state: &mut State, random: &m
     }
 }
 
+/// The calls of a talk handle a web device's key page makes (crypto objects rule 390; the client protocol's rule 1176): opening a key set, a
+/// message, an invite and a group's names, and making a key set, a message with its alerts, a removal and an entry that brings the other person's
+/// card. What a web device never makes (a group's beginning, a member entry, the phone's alert keys, a talk wrap) is not among them. Only a key
+/// page holds a web device's handle, opened from a talk wrap or its own storage (`web_device`), so they are in the key page's module and the test
+/// build, and the Workers' release module (the `workers` feature) leaves them out; a native instance runs them for a full device's handle too.
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors", not(feature = "workers")))]
+const WEB_TALK: [&str; 11] = [
+    "talk.open_key_set",
+    "talk.make_key_set",
+    "talk.open_invite",
+    "talk.open_message",
+    "talk.seal_message",
+    "talk.open_group_name",
+    "talk.open_member_name",
+    "talk.make_removal",
+    "talk.make_entries",
+    "talk.make_alert",
+    "talk.make_group_alert",
+];
+
+/// [`WEB_TALK`]'s calls, as a native instance runs them for any talk handle.
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors", not(feature = "workers")))]
+fn web_talk(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
+    match operation.split_once('.').map_or("", |(_, action)| action) {
+        action @ ("open_key_set" | "make_key_set" | "open_invite") => chat::device::key_set(action, args, state, random),
+        action => chat::device::dispatch(action, args, state, random),
+    }
+}
+
+#[expect(clippy::too_many_lines, reason = "one arm for each family of calls, which reads as the module's whole surface in one place")]
 fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random, transport: Option<&mut dyn Transport>) -> Result<Tape, Fault> {
     let (family, _) = operation.split_once('.').unwrap_or((operation, ""));
     match family {
@@ -1126,6 +1155,10 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         // account signs its first statement with its identity key for the tools that stand in for a phone; never the release module.
         #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "line" if matches!(operation, "line.first_members" | "line.sign") => peers::statement::dispatch(operation, args, state, random),
+        // what a key page asks of a web device's talk handle (crypto objects rule 390), in every build but the Workers' release module: see
+        // [`WEB_TALK`]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors", not(feature = "workers")))]
+        "talk" if WEB_TALK.contains(&operation) => web_talk(operation, args, state, random),
         #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "line" | "talk" | "alert" => between_people(operation, args, state, random),
         #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
@@ -1268,7 +1301,7 @@ mod tests {
         let (_, after) = run(&mut state, &mut random, "version", vec![]);
         assert_eq!(member(&after, "core"), member(&before, "core"), "the same before and after: it is the build's, not the instance's");
         // A deliberate pin: the change that raises CORE_VERSION (a core that learns what an older one refuses) changes this line with it.
-        assert_eq!(CORE_VERSION, 6);
+        assert_eq!(CORE_VERSION, 7);
     }
 
     #[test]
@@ -1431,9 +1464,15 @@ mod tests {
     #[test]
     fn a_web_devices_calls_take_a_web_device_and_no_other_handle() {
         let (mut state, mut random, [dev, chain, ..]) = instance("staging", 0);
-        for operation in
-            ["web_device.epochs", "web_device.seal_rest", "web_device.open_scope_wrap", "web_device.open_login_labels", "web_device.open_lock_item"]
-        {
+        for operation in [
+            "web_device.epochs",
+            "web_device.seal_rest",
+            "web_device.open_scope_wrap",
+            "web_device.open_login_labels",
+            "web_device.open_lock_item",
+            "web_device.seal_chats",
+            "web_device.open_chats",
+        ] {
             let args = vec![
                 ("handle", dev.clone()),
                 ("unlock", dev.clone()),
@@ -1446,6 +1485,9 @@ mod tests {
                 ("id", Tape::text("x")),
                 ("version", Tape::Int(1)),
                 ("seen", Tape::Null),
+                ("slot", Tape::text("chat:1")),
+                ("plaintext", Tape::bytes(&[1; 4])),
+                ("now", Tape::Int(1)),
             ];
             let (status, _) = run(&mut state, &mut random, operation, args);
             assert_eq!(status, Status::Misuse, "{operation}");

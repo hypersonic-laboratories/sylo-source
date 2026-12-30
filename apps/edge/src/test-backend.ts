@@ -469,6 +469,16 @@ export class TestBrowser {
   }
 }
 
+/** The kind a notify body names, or "" for a body that names none. */
+function notifyKind(body: Uint8Array): string {
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
+    return typeof parsed === "object" && parsed !== null && "kind" in parsed && typeof parsed.kind === "string" ? parsed.kind : "";
+  } catch {
+    return "";
+  }
+}
+
 /** The receipt a read was made under, in base64url, for the read's log entry. */
 function receiptOf(granted: Granted): { readonly receipt?: string } {
   return granted.receipt === undefined ? {} : { receipt: encodeBase64url(granted.receipt) };
@@ -804,14 +814,17 @@ export class TestBackend {
     return this.#scoped(received, person, service, granted);
   }
 
-  /** Rule 161, step 1: what the backend refuses the edge's key for an account whose Sylo lives on a computer, all but the alert of another person's item. */
+  /**
+   * Rule 161, step 1: what the backend refuses the edge's key for an account whose Sylo lives on a computer, all but the alert of another person's item and, from
+   * the change `chat-alert-from-a-relay`, a chat's alert.
+   */
   #refuseHome(received: Received, chain: BundleChain): void {
     const matched = matchRoute(received.method, received.target);
     if (!matched.ok || chain.home() === null) {
       return;
     }
     const { route } = matched.matched;
-    const alert = route.name === "post_notify" && new TextDecoder().decode(received.body).includes('"people"');
+    const alert = route.name === "post_notify" && ["people", "chat"].includes(notifyKind(received.body));
     if (route.intent === "needed" || route.name === "post_intent" || (route.name === "post_notify" && !alert)) {
       throw new Refusal(409, "home_account");
     }

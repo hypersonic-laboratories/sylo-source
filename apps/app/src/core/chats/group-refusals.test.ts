@@ -71,14 +71,14 @@ describe.skipIf(noPhoneCore)("a group refuses", async () => {
     return { ana, ben, cy, server, phone, bens };
   };
   /** A set `by` signs at the log's newest entry, sealed to `to`, as a dishonest object would put it in. */
-  const setBy = (
+  const setBy = async (
     by: GroupPhone,
     server: GroupServer,
     name: { readonly name: string; readonly salt: Uint8Array; readonly n: number },
     to: readonly Person[],
     more: object = {},
   ) => {
-    const made = by.talk.group.makeGroupKeySet({
+    const made = await by.talk.group.makeGroupKeySet({
       ...{ newest: by.person.card.bytes, chat: server.chat, epoch: (server.sets.at(-1)?.epoch ?? 0) + 1, others: to.map((each) => each.card.bytes) },
       ...{ log: { n: server.log?.n ?? 0, id: server.log?.id ?? fill(0) }, at: Date.now() },
       group: { out: [], missed: [], names: { ...name, people: [] }, ...more },
@@ -125,13 +125,36 @@ describe.skipIf(noPhoneCore)("a group refuses", async () => {
   const wordsOn = (phone: GroupPhone): readonly string[] =>
     phone.group.view.lines.map((line) => (line.shown.as === "words" ? line.shown.words : `(${line.shown.as})`));
 
+  test("let go of for good while the core seals a message, which answers later, writes nothing more and sends nothing", async () => {
+    const { server, phone } = await group();
+    const talk = phone.talk.group;
+    // the core answers the seal only when the test lets it, as a browser's key page answers by `postMessage`
+    const seal = talk.sealGroupMessage.bind(talk);
+    let give: (() => void) | undefined;
+    talk.sealGroupMessage = (input) =>
+      new Promise((resolve) => {
+        give = () => resolve(seal(input));
+      });
+    const rows = server.rows.length;
+    expect(phone.group.send("Late")).toBe(true);
+    await pass();
+    expect(give).toBeDefined();
+    const writes = phone.shelf.writes;
+    // the chats end here and begin anew on the same store, as after a lock-out
+    phone.group.close(true);
+    give?.();
+    await pass(5000);
+    expect([phone.shelf.writes, server.rows.length]).toEqual([writes, rows]);
+    expect(phone.kept.waiting(server.chat).map(({ words, sealed }) => [words, sealed])).toEqual([["Late", undefined]]);
+  });
+
   test("a set from someone taken out of the group, opened by nobody and sealed under by nobody", async () => {
     const { ben, server, phone, bens } = await group();
     const name = phone.group.head.name as NonNullable<GroupPhone["group"]["head"]["name"]>;
     phone.group.act({ kind: "remove", account: ben.account });
     await pass(1000);
     const rows = server.rows.length;
-    server.forceSet(setBy(bens, server, name, [phone.person]));
+    server.forceSet(await setBy(bens, server, name, [phone.person]));
     phone.group.run();
     await pass(1000);
     expect(phone.group.view.stand).toBe("broken");
@@ -145,7 +168,7 @@ describe.skipIf(noPhoneCore)("a group refuses", async () => {
     const { cy, server, phone } = await group(true);
     const name = phone.group.head.name as NonNullable<GroupPhone["group"]["head"]["name"]>;
     const cys = new GroupPhone(core, server, cy, [phone.person]);
-    server.forceSet(setBy(cys, server, name, [phone.person]));
+    server.forceSet(await setBy(cys, server, name, [phone.person]));
     phone.group.run();
     await pass(1000);
     expect(phone.group.view.stand).toBe("broken");
@@ -156,7 +179,7 @@ describe.skipIf(noPhoneCore)("a group refuses", async () => {
     const { ana, server, phone, bens } = await group();
     const name = phone.group.head.name as NonNullable<GroupPhone["group"]["head"]["name"]>;
     // Ben's set leaves Ana out of `to`: it doesn't name the members
-    server.forceSet(setBy(bens, server, name, []));
+    server.forceSet(await setBy(bens, server, name, []));
     phone.group.run();
     await pass(1000);
     expect(phone.group.view.stand).toBe("broken");
@@ -176,7 +199,7 @@ describe.skipIf(noPhoneCore)("a group refuses", async () => {
     const { ben, server, phone, bens } = await group();
     const name = phone.group.head.name as NonNullable<GroupPhone["group"]["head"]["name"]>;
     // epoch 1 names Ana's make, before Ben's invite
-    server.forceSet(setBy(phone, server, name, [ben], { missed: [{ account: ben.account, epoch: 1 }] }));
+    server.forceSet(await setBy(phone, server, name, [ben], { missed: [{ account: ben.account, epoch: 1 }] }));
     bens.group.run();
     await pass(1000);
     expect(bens.group.view.stand).toBe("broken");
@@ -241,7 +264,7 @@ describe.skipIf(noPhoneCore)("a group refuses", async () => {
     const { ana, server, phone, bens } = await group();
     const name = phone.group.head.name as NonNullable<GroupPhone["group"]["head"]["name"]>;
     server.notes = [{ account: b64(ana.account), statements: [b64(fill(9, 200))] }];
-    server.forceSet(setBy(bens, server, name, [], { out: [{ account: ana.account, n: 5, id: fill(8) }] }));
+    server.forceSet(await setBy(bens, server, name, [], { out: [{ account: ana.account, n: 5, id: fill(8) }] }));
     phone.group.run();
     await pass(1000);
     expect(phone.group.head.notes).toEqual([]);

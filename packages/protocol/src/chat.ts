@@ -209,6 +209,8 @@ export interface ChatNow {
   readonly closed: boolean;
   /** In a group, the gone marks (rule 46): each account, and the epoch from whose next one on the mark counts. */
   readonly marks?: readonly ChatGoneMark[];
+  /** The object's clock as it answered (rule 10): a device signs a member entry's `at` by it (rule 39). */
+  readonly at: number;
 }
 
 /** A gone mark in a group (rule 46): the account, and the epoch that was newest when the mark was set. */
@@ -232,6 +234,8 @@ export interface ChatPage {
 export interface ChatLogPage {
   readonly entries: readonly string[];
   readonly newest: { readonly n: number; readonly id: string };
+  /** The object's clock as it answered (rule 10): an invited person's first member entry, their join, is signed by it (rule 39). */
+  readonly at: number;
 }
 
 /** A key set as it is kept. `unopened`: the person who didn't make it said it didn't open, so the next message brings a new one (rule 11). */
@@ -290,6 +294,23 @@ export const OWN_CHATS_PATH_PREFIX = "/chats/";
 export const CHATS_PROOF_HEADER = "sylo-proof";
 /** The longest body of these routes. */
 export const MAX_CHATS_BODY = 1024;
+
+// The desktop app's window (rules 37 and 54, from 1.4): a web view sets no header on a socket, and its page is of another origin than the edge's.
+
+/**
+ * The window's two origins, a Mac's and Linux's and then Windows': with, from 1.7, the app's origin of the deployment (rule 55; the edge's `appOrigin`), the
+ * only pages of another origin the chats' routes answer, and the only ones whose socket's offer of a pass or proof is taken. Every Tauri app's window has one
+ * of them, so the origin proves nothing about who asks.
+ */
+export const WINDOW_ORIGINS: readonly string[] = Object.freeze(["tauri://localhost", "https://tauri.localhost"]);
+/** The subprotocol a chat's socket and the list's are offered by, which the edge answers with whenever an upgrade offers it. */
+export const CHAT_SUBPROTOCOL = "sylo.chat";
+/** Beside `CHAT_SUBPROTOCOL`, the window's offer in place of the header: this, then the pass in base64url, to a chat's socket. */
+export const CHAT_PASS_OFFER = "sylo.pass.";
+/** And this, then the request proof in base64url, to the list's socket. */
+export const CHATS_PROOF_OFFER = "sylo.proof.";
+/** The longest offer taken, the whole of `Sec-WebSocket-Protocol`, as the client protocol's is; a request proof fits in it. */
+export const MAX_CHAT_OFFER = 4096;
 /** How many rows a page of the list holds at most (rule 29). */
 export const CHATS_PAGE = 200;
 /**
@@ -329,6 +350,13 @@ export const chatSetAskSchema = z.union([
   z.strictObject({ chat: groupName, alerts: z.enum(chatAlerts) }),
 ]);
 export type ChatSetAsk = z.infer<typeof chatSetAskSchema>;
+
+/**
+ * `POST /chats/{account}/set` from 1.6 (rules 25 and 37): `fresh`, `true`, alone and for no chat, from a full device once the backend took a block, an unblock or a
+ * removal. It names nobody: the own object only asks the backend for its answer again, at most once in 10000 ms. Answered `{}`.
+ */
+export const chatFreshAskSchema = z.strictObject({ fresh: z.literal(true) });
+export type ChatFreshAsk = z.infer<typeof chatFreshAskSchema>;
 
 /** Each code a request to the person's own object may be refused with, and its status (the spec's Errors). */
 export const ownChatRefusals = {

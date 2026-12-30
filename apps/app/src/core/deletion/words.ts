@@ -83,6 +83,8 @@ export function pendingWords(due: number): { readonly title: string; readonly bo
 export function problemWords(problem: string): string | undefined {
   switch (problem) {
     case "cancelled":
+    case "groups_unreached":
+      // the screen names the groups itself
       return undefined;
     case "unavailable":
       return t`Set up Face ID, a fingerprint or a passcode on this phone to confirm it's you.`;

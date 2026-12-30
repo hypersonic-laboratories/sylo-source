@@ -189,6 +189,10 @@
       "files": { "maxSize": 2097152 }
     },
     {
+      "includes": ["docs/specs/*/v*.openapi.json"],
+      "files": { "maxSize": 4194304 }
+    },
+    {
       "includes": ["apps/desktop/src-tauri/src/hands/scripts/**"],
       "javascript": { "globals": ["Application", "ObjC", "$"] }
     },

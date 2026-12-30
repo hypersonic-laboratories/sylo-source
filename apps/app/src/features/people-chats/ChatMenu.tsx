@@ -15,7 +15,7 @@ import { MenuRow, menuKeys, useFirstItemFocus } from "@/features/chat/MenuRow";
 import { CARD_PAD, CARD_W, cardPlace, itemHeight, type RowFrame } from "@/features/sidechats/menu-place";
 import { useLanguageUpdates } from "@/i18n/updates";
 import { useHoldCelebrations } from "@/state/celebration-holds";
-import { Glass } from "@/ui";
+import { Glass, Text } from "@/ui";
 import { useFontScale } from "@/ui/useFontScale";
 import type { ChatMenuItem } from "./chat-acts";
 
@@ -26,6 +26,7 @@ export function ChatMenu({
   at,
   lifted,
   items,
+  note,
   onClose,
 }: {
   /** What a screen reader hears as it opens: whose chat it is for. */
@@ -35,6 +36,8 @@ export function ChatMenu({
   /** The held row, lit where it is over a dimmed page; none from a button, whose menu ends where the button does. */
   lifted?: ReactNode;
   items: readonly ChatMenuItem[];
+  /** A quiet line under the items: where something this device doesn't offer is done (a browser's Block). */
+  note?: string;
   onClose: () => void;
 }) {
   useLanguageUpdates();
@@ -59,7 +62,8 @@ export function ChatMenu({
     }, ms(CLOSE_MS));
   };
   const isFromRow = lifted !== undefined;
-  const place = cardPlace(isFromRow ? at : { ...at, x: at.x + at.width - CARD_W }, items.length, screen, insets, height);
+  // a note takes about a row's room, for where the card fits
+  const place = cardPlace(isFromRow ? at : { ...at, x: at.x + at.width - CARD_W }, items.length + (note === undefined ? 0 : 1), screen, insets, height);
   return (
     <Modal transparent visible animationType="none" onRequestClose={() => close()} statusBarTranslucent {...(WEB ? ({ "aria-label": label } as object) : null)}>
       <FloatScope>
@@ -128,6 +132,11 @@ export function ChatMenu({
                   }}
                 />
               ))}
+              {note === undefined ? null : (
+                <Text variant="footnote" color="secondary" style={styles.note} testID="menu-note">
+                  {note}
+                </Text>
+              )}
             </Glass>
           </Animated.View>
         )}
@@ -145,4 +154,6 @@ const styles = StyleSheet.create({
   // the lit box stands at the row's window place, a physical left (measureInWindow), so the row goes back by the same physical side, in right-to-left too
   row: { marginLeft: -LIFT_IN },
   card: { borderRadius: radius.panel, paddingVertical: CARD_PAD },
+  // its words start where a row's do: the row's 6 in from the card, and its own 12 (features/chat/MenuRow)
+  note: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4 },
 });

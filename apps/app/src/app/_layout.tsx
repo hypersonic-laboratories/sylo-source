@@ -353,6 +353,11 @@ function RootStack() {
                 <Stack.Screen name="chats/index" />
                 <Stack.Screen name="chats/[id]" />
                 <Stack.Screen name="chats/new" options={detailOptions} />
+                {/* Groups: one group, and three sheets: a new group, an invite before joining, and a group's page */}
+                <Stack.Screen name="chats/groups/[id]" />
+                <Stack.Screen name="chats/groups/new" options={detailOptions} />
+                <Stack.Screen name="chats/groups/invite/[id]" options={detailOptions} />
+                <Stack.Screen name="chats/groups/page/[id]" options={detailOptions} />
                 {/* A routine, opened from Tasks' Routines (or the Journal): its edit page, the app's one sheet over the page it came from */}
                 <Stack.Screen name="routine/[id]" options={detailOptions} />
                 {/* the pod's live browser: full screen, a true modal across folds. The web lies it over the page you are on: a wide window

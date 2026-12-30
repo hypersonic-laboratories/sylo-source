@@ -170,7 +170,13 @@ fn main() {
             hands::commands::start(app.handle());
             // This computer's keys and the crypto core's instances, before the page can ask for them.
             let identifier = app.config().identifier.clone();
-            app.manage(Arc::new(Native::new(keys::open(app.handle())).with_home(move || home::facts(&identifier))));
+            // The store of the person's chats with people in the app's local data folder (`chats::shelf`): made by the page's first value, not here.
+            let native = Native::new(keys::open(app.handle())).with_home(move || home::facts(&identifier));
+            let native = match app.path().app_local_data_dir() {
+                Ok(data) => native.with_chats(sylo_desktop::chats::shelf::Shelf::in_app_data(&data)),
+                Err(_) => native,
+            };
+            app.manage(Arc::new(native));
             notify::start(app.handle());
             #[cfg(target_os = "windows")]
             home::commands::watch_away(app.config().identifier.clone());

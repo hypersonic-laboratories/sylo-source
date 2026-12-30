@@ -19,6 +19,7 @@ import { endUnusedInvites, holdUnusedInvites, unusedInvitesHeld } from "./invite
 import { type CardOutcome, checkHeadLine, markRotated, storeHeadLine, takeCard } from "./person-record.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { pruneWraps } from "./scope-wraps.ts";
+import { pruneTalkWraps } from "./talk-wraps.ts";
 
 /** A page of heads stops before its heads would pass this many bytes, but holds at least one (rule 23). */
 export const BUNDLE_PAGE_BYTES = 4_194_304;
@@ -495,8 +496,8 @@ async function storeGenesis(client: pg.PoolClient, checkers: Checkers, posted: P
   return ok({ seq: 0, id: encodeBase64url(verified.head), ...(posted.card === null ? {} : { card: "no_line" }) });
 }
 
-// What a stored head does to the devices (rules 140, 148 and 149), in the transaction that stores it: the wraps of a web entry it drops, and of an
-// epoch it drops, go with it; a device it no longer lists is removed; and the sessions of each web entry it lists end with the entry's `until`.
+// What a stored head does to the devices (rules 140, 148, 149 and 244), in the transaction that stores it: the wraps of a web entry it drops, its
+// talk wraps too, and those of an epoch it drops, go with it; a device it no longer lists is removed; and the sessions of each web entry it lists end with the entry's `until`.
 async function settleDevices(
   client: pg.PoolClient,
   userId: string,
@@ -504,6 +505,7 @@ async function settleDevices(
 ): Promise<void> {
   const { before, now: listedNow, at } = heads;
   await pruneWraps(client, userId, listedNow);
+  await pruneTalkWraps(client, userId, listedNow);
   if (before?.ok === true) {
     const kept = new Set(listedNow.devices.map((device) => encodeBase64url(device)));
     await removeDevices(

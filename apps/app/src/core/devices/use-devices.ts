@@ -156,6 +156,8 @@ export interface DevicesState extends DevicesSnapshot {
   seenWords(): void;
   /** Gives a device or a login a new name: its sealed record again, nothing signed (devices-core.ts `rename`). */
   rename(target: RenameTarget, text: string): Promise<RenameResult>;
+  /** Takes a browser's chats back, the browser kept on the account (devices-core.ts `takeChatsBack`): true once done. */
+  takeChatsBack?(id: string): Promise<boolean>;
 }
 
 const NO_STORE = (): (() => void) => () => undefined;
@@ -179,6 +181,7 @@ export function useDevices(core: DevicesCore | undefined): DevicesState {
       dismissRotated: () => void core?.dismissRotated(),
       seenWords: () => void core?.seenWords(),
       rename: (target, text) => core?.rename(target, text) ?? Promise.resolve({ ok: false, code: "unavailable_here", line: renameLine("unavailable_here") }),
+      takeChatsBack: (id) => core?.takeChatsBack(id) ?? Promise.resolve(false),
     }),
     [snapshot, core],
   );

@@ -32,6 +32,7 @@ import {
   responseSchemas,
   routes,
   SCOPE,
+  TALK_WRAPS_PER_DEVICE,
 } from "./routes.ts";
 
 describe("decodeRequest", () => {
@@ -78,6 +79,40 @@ describe("decodeRequest", () => {
     expect(put(`${device}/vault/1`, JSON.stringify({ envelope: encodeBase64url(new Uint8Array(8193)) }))).toMatchObject({ ok: false });
     expect(decodeRequest({ credentials: "bearer", method: "GET", target: `/v1/scope-wraps/${device}`, proof })).toMatchObject({ ok: true, params: { device } });
     expect(decodeRequest({ credentials: "bearer", method: "GET", target: `/v1/scope-wraps/${device}` })).toEqual({ ok: false, code: "proof_required" });
+  });
+
+  test("takes a talk wrap's target with the device, the count of rotations and the number, each in its range (rule 244)", () => {
+    const device = encodeBase64url(new Uint8Array(16));
+    const envelope = encodeBase64url(new Uint8Array(200));
+    const put = (path: string, text = JSON.stringify({ envelope })) =>
+      decodeRequest({ credentials: "bearer", method: "PUT", target: `/v1/talk-wraps/${path}`, body: text, proof });
+    expect(put(`${device}/0/1`)).toMatchObject({
+      ok: true,
+      caller: "app",
+      route: { name: "put_talk_wrap" },
+      params: { device, rotations: 0, n: 1 },
+      body: { envelope: new Uint8Array(200) },
+    });
+    expect(put(`${device}/4294967295/4294967295`)).toMatchObject({ ok: true, params: { rotations: 4_294_967_295, n: 4_294_967_295 } });
+    for (const bad of ["0/0", "01/1", "-1/1", "1/01", "4294967296/1", "1/4294967296", "1.5/1", "x/1"]) {
+      expect(put(`${device}/${bad}`), bad).toEqual({ ok: false, code: "invalid_request" });
+    }
+    expect(put(`${device}/0/1`, JSON.stringify({ envelope: encodeBase64url(new Uint8Array(1024)) }))).toMatchObject({ ok: true });
+    expect(put(`${device}/0/1`, JSON.stringify({ envelope: encodeBase64url(new Uint8Array(1025)) }))).toEqual({ ok: false, code: "invalid_request" });
+    expect(put(`${device}/0/1`, JSON.stringify({ envelope, extra: 1 }))).toEqual({ ok: false, code: "invalid_request" });
+    expect(put(`AAAA/0/1`)).toEqual({ ok: false, code: "invalid_request" });
+    for (const method of ["GET", "DELETE"]) {
+      const target = `/v1/talk-wraps/${device}`;
+      expect(decodeRequest({ credentials: "bearer", method, target, proof }), method).toMatchObject({ ok: true, params: { device } });
+      expect(decodeRequest({ credentials: "bearer", method, target }), method).toEqual({ ok: false, code: "proof_required" });
+      expect(decodeRequest({ credentials: "signature", method, target }), method).toEqual({ ok: false, code: "caller_not_allowed" });
+    }
+    expect(responseSchemas.get_talk_wraps.safeParse({ wraps: [{ rotations: 0, n: 1, envelope: "AAAA" }] }).success).toBe(true);
+    expect(responseSchemas.get_talk_wraps.safeParse({ wraps: [{ rotations: 0, n: 0, envelope: "AAAA" }] }).success).toBe(false);
+    expect(
+      responseSchemas.get_talk_wraps.safeParse({ wraps: Array.from({ length: TALK_WRAPS_PER_DEVICE + 1 }, () => ({ rotations: 0, n: 1, envelope: "AAAA" })) })
+        .success,
+    ).toBe(false);
   });
 
   test("reads whether an account was purged with no credential, and with none other", () => {
@@ -338,7 +373,7 @@ describe("the route table", () => {
     expect(() => closeTarget(`d.${encodeBase64url(new Uint8Array(32))}`)).toThrow(RangeError);
   });
 
-  test("every app write takes a request proof, and nothing else does but a web device's read of its own scope wraps (rule 149)", () => {
+  test("every app write takes a request proof, and nothing else does but a web device's read of its own scope wraps and talk wraps (rules 149 and 244)", () => {
     const writes = [
       "put_device",
       "delete_device",
@@ -375,6 +410,9 @@ describe("the route table", () => {
       "put_card",
       "put_line",
       "put_talk_card",
+      "put_talk_wrap",
+      "get_talk_wraps",
+      "delete_talk_wraps",
       "post_slack_link_confirm",
       "delete_slack_link",
     ];

@@ -4,7 +4,7 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import { describe, expect, test } from "vitest";
 import { noPhoneCore } from "../device/test-core.ts";
 import { memoryStore } from "../platform/device-store.ts";
-import { lookAndNote, newestNoted, noteCard, noteInChats, notePast, owedToChats } from "./talk-owed.ts";
+import { lookAndNote, lookAtOwedAndNote, newestNoted, noteCard, noteInChats, notePast, owedToChats } from "./talk-owed.ts";
 import { Life, newPhone, type Phone, start, talkInput } from "./test-talk.ts";
 
 const ME = "account";
@@ -85,5 +85,26 @@ describe.skipIf(noPhoneCore)("the look that notes", () => {
     expect(await lookAndNote(phone.store, talkInput(phone))).toMatchObject({ state: "ready", number: at(0, 2) });
     expect(await lookAndNote(phone.store, talkInput(phone))).toMatchObject({ state: "ready", number: at(0, 2) });
     expect(phone.backend.talk).toHaveLength(2);
+  });
+
+  test("on the home computer, a card from before a line that started over is never noted owed, and the next is once a phone made it", async () => {
+    const phone = await newPhone();
+    await lookAndNote(phone.store, talkInput(phone));
+    // the home computer's own store, which noted no card yet: told the card that stands, it notes it owed
+    const told = memoryStore();
+    expect(await lookAtOwedAndNote(told, talkInput(phone))).toMatchObject({ state: "ready", number: at(0, 1) });
+    expect(await owedToChats(told, meOf(phone))).toEqual(at(0, 1));
+    // one where its line started over first: the card from before is one no chat takes with the new line, and the next is a phone's to make
+    const home = memoryStore();
+    await notePast(home, meOf(phone), at(0, 1));
+    expect(await lookAtOwedAndNote(home, talkInput(phone))).toBeUndefined();
+    expect([await newestNoted(home, meOf(phone)), await owedToChats(home, meOf(phone))]).toEqual([undefined, undefined]);
+    expect(phone.backend.talk).toHaveLength(1);
+    // a phone makes it, and the home computer notes that one, which meets the note
+    await notePast(phone.store, meOf(phone), at(0, 1));
+    expect(await lookAndNote(phone.store, talkInput(phone))).toMatchObject({ state: "ready", number: at(0, 2) });
+    expect(await lookAtOwedAndNote(home, talkInput(phone))).toMatchObject({ state: "ready", number: at(0, 2) });
+    expect(await owedToChats(home, meOf(phone))).toEqual(at(0, 2));
+    expect(JSON.parse((await home.get(`sylo.people.talk-owed.${meOf(phone)}`)) ?? "{}")).not.toHaveProperty("past");
   });
 });

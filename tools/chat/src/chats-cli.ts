@@ -1,10 +1,11 @@
 // `pnpm chat people chats-run --user <a> --with <b>`: two dev users, each on a scripted phone (./chats-phone.ts), write to each other through a deployment's real
-// edge and backend, and the run says for each step what it saw (./chats-path.ts). Staging, a dev environment or a local stack, as every step of `people`. The run
-// sheet is docs/ops/chats-run.md.
+// edge and backend, and the run says for each step what it saw (./chats-path.ts). `chats-home-run` is the same two with the first one's Sylo moved to a scripted
+// computer of theirs mid-chat (./chats-home.ts). Staging, a dev environment or a local stack, as every step of `people`. The run sheet is docs/ops/chats-run.md.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SyloCrypto } from "@sylo/crypto";
 import { STAGING_LINK_HOST } from "@sylo/protocol/deployments";
+import { HomePath } from "./chats-home.ts";
 import { ChatsPath, type PhoneSide, type StoredFile, type Watched } from "./chats-path.ts";
 import { ChatPhone, given, phoneFile, savedPhone, settleLockOut, stored } from "./chats-phone.ts";
 import { ChatServer } from "./chats-server.ts";
@@ -32,6 +33,8 @@ export interface ChatsRun {
   readonly watch?: string;
   /** A file a deployment's edge events go to while the run runs (`pnpm edge:tail`), for its log step. */
   readonly tail?: string;
+  /** For `chats-home-run`: wait out the 10 minutes of rule 32 for real, for the bell with no nudge. */
+  readonly bound?: boolean;
 }
 
 export interface ChatsIo {
@@ -108,6 +111,15 @@ export async function runChats(run: ChatsRun, io: ChatsIo): Promise<boolean> {
   const server = new ChatServer({ edge: `${url.protocol === "wss:" ? "https" : "http"}://${url.host}` });
   const [a, b] = [await phoneOf(run, run.user, io), await phoneOf(run, run.other, io)];
   return await new ChatsPath({ a, b, server, say: io.say, watched: watchedOf(run, io) }).run();
+}
+
+/** Runs the path with the first user's Sylo on their computer; whether every step that ran passed. */
+export async function runChatsHome(run: ChatsRun, io: ChatsIo): Promise<boolean> {
+  const url = new URL(edgeOf(run.env, io));
+  const edge = `${url.protocol === "wss:" ? "https" : "http"}://${url.host}`;
+  const server = new ChatServer({ edge });
+  const [a, b] = [await phoneOf(run, run.user, io), await phoneOf(run, run.other, io)];
+  return await new HomePath({ a, b, server, edge, say: io.say, watched: watchedOf(run, io), bound: run.bound === true }).run();
 }
 
 /** What the run looks at beside the routes: a local stack's logs, pushes and databases, or a deployment's edge events as a tail wrote them. */

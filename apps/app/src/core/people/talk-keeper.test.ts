@@ -125,3 +125,68 @@ describe("a look asked for", () => {
     expect(await keeper.lookNow({}, TARGET)).toBeUndefined();
   });
 });
+
+describe("where a browser's chats keep the looks going (./talk-wraps.ts)", () => {
+  /** A keeper whose looks are ready, and keep going for the devices `keeps` says. */
+  function keeping(keeps: (device: object) => boolean) {
+    const clock = { now: 1_000_000 };
+    const looks: object[] = [];
+    const keeper = new TalkKeeper<object>({
+      look: async (device) => {
+        looks.push(device);
+        return READY;
+      },
+      now: () => clock.now,
+      keepsLooking: keeps,
+    });
+    return { clock, looks, keeper };
+  }
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 10; i += 1) {
+      await Promise.resolve();
+    }
+  };
+
+  test("a device with a browser listed is looked at again an hour after it was ready, and one with none is not", async () => {
+    for (const listed of [true, false]) {
+      const { clock, looks, keeper } = keeping(() => listed);
+      const phone = {};
+      keeper.look(phone, TARGET);
+      await settle();
+      clock.now += 30 * MINUTE;
+      keeper.look(phone, TARGET);
+      await settle();
+      expect(looks).toHaveLength(1);
+      clock.now += 31 * MINUTE;
+      keeper.look(phone, TARGET);
+      await settle();
+      expect(looks).toHaveLength(listed ? 2 : 1);
+    }
+  });
+
+  test("lookAfter never answers with a look under way: it waits for that one, then begins its own", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const looks: number[] = [];
+    const keeper = new TalkKeeper<object>({
+      look: async () => {
+        looks.push(looks.length);
+        if (looks.length === 1) {
+          await held;
+        }
+        return { ...READY, number: { rotations: 0, n: looks.length } };
+      },
+    });
+    const phone = {};
+    const running = keeper.lookNow(phone, TARGET);
+    const now = keeper.lookNow(phone, TARGET);
+    const after = keeper.lookAfter(phone, TARGET);
+    release();
+    expect(await running).toMatchObject({ number: { n: 1 } });
+    expect(await now).toMatchObject({ number: { n: 1 } });
+    expect(await after).toMatchObject({ number: { n: 2 } });
+    expect(looks).toEqual([0, 1]);
+  });
+});

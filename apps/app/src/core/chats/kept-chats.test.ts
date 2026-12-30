@@ -23,7 +23,7 @@ const listed: ChatListRow = {
 } as ChatListRow;
 
 /** One thing a device is given of its chat. */
-type Step = (held: HeldChat) => unknown;
+type Step = (held: HeldChat) => Promise<unknown>;
 
 /** A chat as a device is given it, step by step, and what it reads when it goes on from what it has. */
 interface Given {
@@ -38,56 +38,56 @@ interface Given {
 const SLOW_MS = 60_000;
 
 describe("the store of chats", () => {
-  test("keeps the list, what waits to be sent in its order, and the read places, over a restart", () => {
+  test("keeps the list, what waits to be sent in its order, and the read places, over a restart", async () => {
     const shelf = new MemoryShelf();
     const store = storeOn(shelf);
     expect([store.list(), store.reads(), store.waiting(CHAT), store.waitingChats()]).toEqual([[], {}, [], []]);
     const waiting = [{ ...words("One"), reply: made("a message", 16) }, words("Two")];
-    expect(store.keepList([listed])).toBe(true);
-    expect(store.keepReads({ [CHAT]: { seq: 2, count: 1 } })).toBe(true);
-    expect(store.keepWaiting(CHAT, waiting)).toBe(true);
+    expect(await store.keepList([listed])).toBe(true);
+    expect(await store.keepReads({ [CHAT]: { seq: 2, count: 1 } })).toBe(true);
+    expect(await store.keepWaiting(CHAT, waiting)).toBe(true);
     const again = storeOn(shelf);
     expect(again.list()).toEqual([listed]);
     expect(again.reads()).toEqual({ [CHAT]: { seq: 2, count: 1 } });
     expect(again.waiting(CHAT)).toEqual(waiting);
     expect(again.waitingChats()).toEqual([CHAT]);
-    expect(again.keepWaiting(CHAT, [])).toBe(true);
+    expect(await again.keepWaiting(CHAT, [])).toBe(true);
     expect(storeOn(shelf).waitingChats()).toEqual([]);
   });
 
-  test("says when a write isn't kept, and still has what was there", () => {
+  test("says when a write isn't kept, and still has what was there", async () => {
     const shelf = new MemoryShelf();
     const store = storeOn(shelf);
-    expect(store.keepWaiting(CHAT, [words("One")])).toBe(true);
+    expect(await store.keepWaiting(CHAT, [words("One")])).toBe(true);
     shelf.room = shelf.writes;
-    expect(store.keepWaiting(CHAT, [words("One"), words("Two")])).toBe(false);
+    expect(await store.keepWaiting(CHAT, [words("One"), words("Two")])).toBe(false);
     expect(store.waiting(CHAT)).toEqual([words("One")]);
     expect(storeOn(shelf).waiting(CHAT)).toEqual([words("One")]);
   });
 
-  test("takes a first write for kept only once the shelf can find it again", () => {
+  test("takes a first write for kept only once the shelf can find it again", async () => {
     const shelf = new MemoryShelf();
     // the chats' numbers go down with their index, then the words, and the index that would name them doesn't
     shelf.room = 3;
-    expect(storeOn(shelf).keepWaiting(CHAT, [words("One")])).toBe(false);
+    expect(await storeOn(shelf).keepWaiting(CHAT, [words("One")])).toBe(false);
     expect(storeOn(shelf).waiting(CHAT)).toEqual([]);
   });
 
-  test("takes nothing for kept in a chat whose number the shelf refused", () => {
+  test("takes nothing for kept in a chat whose number the shelf refused", async () => {
     const shelf = new MemoryShelf();
     shelf.refused = 1;
     const store = storeOn(shelf);
-    expect(store.keepWaiting(CHAT, [words("One")])).toBe(false);
-    expect(store.keepWaiting(CHAT, [words("One")])).toBe(true);
+    expect(await store.keepWaiting(CHAT, [words("One")])).toBe(false);
+    expect(await store.keepWaiting(CHAT, [words("One")])).toBe(true);
     expect(storeOn(shelf).waiting(CHAT)).toEqual([words("One")]);
   });
 
-  test("writes a slot it has already with one write, and reads none of a form it doesn't know", () => {
+  test("writes a slot it has already with one write, and reads none of a form it doesn't know", async () => {
     const shelf = new MemoryShelf();
     const store = storeOn(shelf);
-    store.keepReads({ [CHAT]: { seq: 1, count: 1 } });
+    await store.keepReads({ [CHAT]: { seq: 1, count: 1 } });
     const before = shelf.writes;
-    store.keepReads({ [CHAT]: { seq: 2, count: 2 } });
+    await store.keepReads({ [CHAT]: { seq: 2, count: 2 } });
     expect(shelf.writes).toBe(before + 1);
     const kept = new TextDecoder().decode(shelf.getBytes("s:1"));
     expect(kept).toContain('"form":1');
@@ -95,36 +95,36 @@ describe("the store of chats", () => {
     expect(storeOn(shelf).reads()).toEqual({});
   });
 
-  test("never takes one chat's words for another's, though the list of chats was lost and their numbers begin again", () => {
+  test("never takes one chat's words for another's, though the list of chats was lost and their numbers begin again", async () => {
     const shelf = new MemoryShelf();
-    storeOn(shelf).keepWaiting(CHAT, [words("For Sam alone")]);
+    await storeOn(shelf).keepWaiting(CHAT, [words("For Sam alone")]);
     // the list of chats: the first slot written after the owner and the index
     shelf.setBytes("s:1", new TextEncoder().encode("{}"));
     const store = storeOn(shelf);
     expect(store.waiting(CHAT)).toEqual([]);
-    expect(store.keepReads({})).toBe(true);
-    store.place("d.another").keepMessages(0, []);
+    expect(await store.keepReads({})).toBe(true);
+    await store.place("d.another").keepMessages(0, []);
     expect(store.waiting("d.another")).toEqual([]);
     expect(storeOn(shelf).waiting("d.another")).toEqual([]);
   });
 
-  test("lets nothing go for room", () => {
+  test("lets nothing go for room", async () => {
     const shelf = new MemoryShelf();
     const store = storeOn(shelf);
     const long = "word ".repeat(400_000);
     for (const each of ["a", "b", "c", "d", "e", "f"]) {
-      expect(store.keepWaiting(`d.${each}`, [words(long)])).toBe(true);
+      expect(await store.keepWaiting(`d.${each}`, [words(long)])).toBe(true);
     }
     expect(storeOn(shelf).waitingChats()).toHaveLength(6);
   });
 
-  test("reads as empty and takes nothing once closed", () => {
+  test("reads as empty and takes nothing once closed", async () => {
     const store = storeOn(new MemoryShelf());
-    store.keepWaiting(CHAT, [words("One")]);
+    await store.keepWaiting(CHAT, [words("One")]);
     store.close();
     expect(store.waiting(CHAT)).toEqual([]);
-    expect(store.keepWaiting(CHAT, [words("Two")])).toBe(false);
-    expect(store.keepWaiting(CHAT, [])).toBe(false);
+    expect(await store.keepWaiting(CHAT, [words("Two")])).toBe(false);
+    expect(await store.keepWaiting(CHAT, [])).toBe(false);
   });
 });
 
@@ -140,7 +140,7 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
     return (sets, shut) => ({
       open: (message) => {
         if (message.epoch === shut || sets?.includes(message.epoch) === false) {
-          return { ok: false, code: message.epoch === shut ? "shut" : "no_set" };
+          return Promise.resolve({ ok: false, code: message.epoch === shut ? "shut" : "no_set" });
         }
         const answer = answers.get(b64u(message.id)) ?? real.open(message);
         answers.set(b64u(message.id), answer);
@@ -172,11 +172,11 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
         (held) => held.takeNewer(rows.slice(100), opener),
         (held) => held.takeOlder(rows.slice(0, 61), opener),
       ],
-      goOn: (held) => {
-        held.takeEntries(1, entries, opener);
-        held.takeNewer(rows.slice(held.newest.seq), opener);
-        held.takeOlder(rows.slice(0, held.low - 1), opener);
-        held.openAgain(opener);
+      goOn: async (held) => {
+        await held.takeEntries(1, entries, opener);
+        await held.takeNewer(rows.slice(held.newest.seq), opener);
+        await held.takeOlder(rows.slice(0, held.low - 1), opener);
+        await held.openAgain(opener);
       },
       writes: 19,
     };
@@ -257,16 +257,16 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
         (held) => held.openAgain(by()),
         (held) => held.takeNow(now),
       ],
-      goOn: (held) => {
-        held.takeLines(world.lines);
-        held.takeEntries(1, entries, by());
+      goOn: async (held) => {
+        await held.takeLines(world.lines);
+        await held.takeEntries(1, entries, by());
         // it asks for the removals by their numbers alone: a message held isn't read again
-        held.takeNewer(asked.slice(held.newest.seq === 0 ? 1 : held.newest.seq), by(), now.removals);
-        held.takeOlder(asked.slice(0, held.low - 1), by());
-        held.takeRemovals(numbered.slice(held.removals), { after: held.removals });
-        held.openAgain(by());
-        held.takeEpoch(3);
-        held.takeNow(now);
+        await held.takeNewer(asked.slice(held.newest.seq === 0 ? 1 : held.newest.seq), by(), now.removals);
+        await held.takeOlder(asked.slice(0, held.low - 1), by());
+        await held.takeRemovals(numbered.slice(held.removals), { after: held.removals });
+        await held.openAgain(by());
+        await held.takeEpoch(3);
+        await held.takeNow(now);
       },
       writes: 34,
     };
@@ -278,13 +278,14 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
   ] as const;
   const [[, first]] = given;
   const { world } = first;
-  const give = (held: HeldChat, all: readonly Step[] = first.steps): void => {
+  const give = async (held: HeldChat, all: readonly Step[] = first.steps): Promise<void> => {
     for (const step of all) {
-      step(held);
+      await step(held);
     }
   };
-  const openOf = (of: World, shelf: MemoryShelf): HeldChat => new HeldChat(core, of.pair, storeOn(shelf).place(of.pair.chat), of.lines);
-  const open = (shelf: MemoryShelf): HeldChat => openOf(world, shelf);
+  /** The chat as a start opens it: once what holding it against the lines changed is kept. */
+  const openOf = (of: World, shelf: MemoryShelf): Promise<HeldChat> => HeldChat.open(core, of.pair, storeOn(shelf).place(of.pair.chat), of.lines);
+  const open = (shelf: MemoryShelf): Promise<HeldChat> => openOf(world, shelf);
   const seen = (held: HeldChat): unknown => ({
     low: held.low,
     newest: held.newest,
@@ -296,19 +297,19 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
   /** Every message that is held, with what stands in its place. */
   const standing = (held: HeldChat): readonly string[] =>
     Array.from({ length: held.newest.seq - held.low + 1 }, (_, at) => `${held.low + at} ${held.shown(held.low + at).as}`);
-  const wholeOf = (chat: Given): unknown => {
-    const held = openOf(chat.world, new MemoryShelf());
-    give(held, chat.steps);
+  const wholeOf = async (chat: Given): Promise<unknown> => {
+    const held = await openOf(chat.world, new MemoryShelf());
+    await give(held, chat.steps);
     return seen(held);
   };
-  const whole = wholeOf(first);
+  const whole = await wholeOf(first);
 
-  test("enters each state a message can wait in, or end in", () => {
+  test("enters each state a message can wait in, or end in", async () => {
     const { steps: all, world: of } = late();
-    const held = openOf(of, new MemoryShelf());
+    const held = await openOf(of, new MemoryShelf());
     const stood = new Set<string>();
     for (const step of all) {
-      step(held);
+      await step(held);
       for (const each of standing(held)) {
         stood.add(each);
       }
@@ -328,23 +329,23 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
     ]);
   });
 
-  test("is all there after a restart", () => {
+  test("is all there after a restart", async () => {
     const shelf = new MemoryShelf();
-    const held = open(shelf);
-    give(held);
+    const held = await open(shelf);
+    await give(held);
     expect(held.newest.seq).toBe(120);
     expect(held.low).toBe(1);
     expect(seen(held)).toEqual(whole);
-    expect(seen(open(shelf))).toEqual(whole);
+    expect(seen(await open(shelf))).toEqual(whole);
   });
 
-  test.for(given)("%s is whole after a stop at any write, and ends as it would have", { timeout: SLOW_MS }, ([, chat]) => {
-    const all = wholeOf(chat);
+  test.for(given)("%s is whole after a stop at any write, and ends as it would have", { timeout: SLOW_MS }, async ([, chat]) => {
+    const all = await wholeOf(chat);
     const stood = new Set<string>();
     const straight = new MemoryShelf();
-    const once = openOf(chat.world, straight);
+    const once = await openOf(chat.world, straight);
     for (const step of chat.steps) {
-      step(once);
+      await step(once);
       for (const each of standing(once)) {
         stood.add(each);
       }
@@ -353,68 +354,68 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
     for (let room = 0; room < chat.writes; room += 1) {
       const shelf = new MemoryShelf();
       shelf.room = room;
-      give(openOf(chat.world, shelf), chat.steps);
+      await give(await openOf(chat.world, shelf), chat.steps);
       // the app ended here: what it goes on from is a chat as it stood at some moment before, and each message stands as it once did
       shelf.room = Number.POSITIVE_INFINITY;
-      const next = openOf(chat.world, shelf);
+      const next = await openOf(chat.world, shelf);
       expect(next.stand).not.toBe("broken");
       expect(standing(next).filter((each) => !stood.has(each))).toEqual([]);
-      chat.goOn(next);
+      await chat.goOn(next);
       expect(seen(next)).toEqual(all);
-      expect(seen(openOf(chat.world, shelf))).toEqual(all);
+      expect(seen(await openOf(chat.world, shelf))).toEqual(all);
     }
   });
 
-  test.for(given)("%s is whole when the disk refuses any one write, and at a restart at once after it", { timeout: SLOW_MS }, ([, chat]) => {
-    const all = wholeOf(chat);
+  test.for(given)("%s is whole when the disk refuses any one write, and at a restart at once after it", { timeout: SLOW_MS }, async ([, chat]) => {
+    const all = await wholeOf(chat);
     for (let refused = 1; refused <= chat.writes; refused += 1) {
       const shelf = new MemoryShelf();
       shelf.refused = refused;
-      const held = openOf(chat.world, shelf);
-      give(held, chat.steps);
-      const next = openOf(chat.world, shelf);
-      chat.goOn(next);
+      const held = await openOf(chat.world, shelf);
+      await give(held, chat.steps);
+      const next = await openOf(chat.world, shelf);
+      await chat.goOn(next);
       expect(seen(next)).toEqual(all);
       // and the one that went on writes what was refused with its next look
-      held.takeLines(chat.world.lines);
+      await held.takeLines(chat.world.lines);
       expect(seen(held)).toEqual(all);
-      expect(seen(openOf(chat.world, shelf))).toEqual(all);
+      expect(seen(await openOf(chat.world, shelf))).toEqual(all);
     }
   });
 
-  test("is whole after a disk that refused one write took the next ones, and then the app ended", { timeout: SLOW_MS }, () => {
+  test("is whole after a disk that refused one write took the next ones, and then the app ended", { timeout: SLOW_MS }, async () => {
     const [, [, chat]] = given;
-    const all = wholeOf(chat);
+    const all = await wholeOf(chat);
     for (let refused = 1; refused < chat.writes; refused += 1) {
       for (let more = 1; more <= 4; more += 1) {
         const shelf = new MemoryShelf();
         shelf.refused = refused;
         shelf.room = refused + more;
-        give(openOf(chat.world, shelf), chat.steps);
+        await give(await openOf(chat.world, shelf), chat.steps);
         shelf.room = Number.POSITIVE_INFINITY;
-        const next = openOf(chat.world, shelf);
-        chat.goOn(next);
+        const next = await openOf(chat.world, shelf);
+        await chat.goOn(next);
         expect(seen(next)).toEqual(all);
       }
     }
   });
 
-  test("keeps going while the disk is full, and writes all of it once there is room", () => {
+  test("keeps going while the disk is full, and writes all of it once there is room", async () => {
     const shelf = new MemoryShelf();
-    const held = open(shelf);
+    const held = await open(shelf);
     const [begin, ...rest] = first.steps;
-    begin?.(held);
+    await begin?.(held);
     shelf.room = shelf.writes;
     for (const step of rest) {
-      step(held);
+      await step(held);
     }
     expect(seen(held)).toEqual(whole);
     shelf.room = Number.POSITIVE_INFINITY;
-    held.takeLines(world.lines);
-    expect(seen(open(shelf))).toEqual(whole);
+    await held.takeLines(world.lines);
+    expect(seen(await open(shelf))).toEqual(whole);
   });
 
-  test("writes a head that was refused when it is given again, though nothing in it moved", () => {
+  test("writes a head that was refused when it is given again, though nothing in it moved", async () => {
     const shelf = new MemoryShelf();
     const place = storeOn(shelf).place(CHAT);
     const head: ChatHead = {
@@ -429,47 +430,47 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
       removals: { n: 0 },
       gone: false,
     };
-    expect(place.keepHead(head)).toBe(true);
+    expect(await place.keepHead(head)).toBe(true);
     shelf.refused = shelf.writes + 1;
-    expect(place.keepHead({ ...head, epoch: 2 })).toBe(false);
-    expect(place.keepHead({ ...head, epoch: 2 })).toBe(true);
+    expect(await place.keepHead({ ...head, epoch: 2 })).toBe(false);
+    expect(await place.keepHead({ ...head, epoch: 2 })).toBe(true);
     expect(storeOn(shelf).place(CHAT).head()?.epoch).toBe(2);
   });
 
-  test("let go of, writes its head again though it is the same one", () => {
+  test("let go of, writes its head again though it is the same one", async () => {
     const store = storeOn(new MemoryShelf());
     const place = store.place(CHAT);
-    new HeldChat(core, world.pair, place, world.lines);
+    await HeldChat.open(core, world.pair, place, world.lines);
     const head = place.head();
-    store.forget(CHAT);
+    await store.forget(CHAT);
     expect(place.head()).toBeUndefined();
-    new HeldChat(core, world.pair, place, world.lines);
+    await HeldChat.open(core, world.pair, place, world.lines);
     expect(place.head()).toEqual(head);
   });
 
-  test("with a part that is gone says so, and once let go of begins again, with what waits to be sent there still kept", () => {
+  test("with a part that is gone says so, and once let go of begins again, with what waits to be sent there still kept", async () => {
     const shelf = new MemoryShelf();
-    const held = open(shelf);
-    give(held);
+    const held = await open(shelf);
+    await give(held);
     const store = storeOn(shelf);
-    store.keepWaiting(world.pair.chat, [words("Not sent yet")]);
-    store.place(world.pair.chat).keepMessages(0, []);
-    expect(() => open(shelf).shown(5)).toThrow("isn't in this device's store");
-    store.forget(world.pair.chat);
-    const again = open(shelf);
+    await store.keepWaiting(world.pair.chat, [words("Not sent yet")]);
+    await store.place(world.pair.chat).keepMessages(0, []);
+    await expect(open(shelf).then((chat) => chat.shown(5))).rejects.toThrow("isn't in this device's store");
+    await store.forget(world.pair.chat);
+    const again = await open(shelf);
     expect([again.newest.seq, again.log]).toEqual([0, null]);
     expect(storeOn(shelf).waiting(world.pair.chat)).toEqual([words("Not sent yet")]);
     // nothing else of the chat is left behind on the shelf: the owner, the index, the chats' numbers, what waits, and the head begun again
     expect(shelf.values.size).toBe(5);
   });
 
-  test("writes nothing when nothing changed", () => {
+  test("writes nothing when nothing changed", async () => {
     const shelf = new MemoryShelf();
-    const held = open(shelf);
-    give(held);
+    const held = await open(shelf);
+    await give(held);
     const before = shelf.writes;
-    held.takeLines(world.lines);
-    held.takeNow({ newest: { seq: 0, run: "A".repeat(43) }, log: { n: 0, id: "A".repeat(43) }, gone: false, removals: { n: 0 } });
+    await held.takeLines(world.lines);
+    await held.takeNow({ newest: { seq: 0, run: "A".repeat(43) }, log: { n: 0, id: "A".repeat(43) }, gone: false, removals: { n: 0 } });
     expect(shelf.writes).toBe(before);
   });
 });

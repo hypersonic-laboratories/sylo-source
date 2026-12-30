@@ -77,6 +77,11 @@ export interface ApproveSnapshot {
   readonly access?: "full" | "guest";
   /** The name the person typed for the computer a web login is for ("Which computer is this?"), as typed; empty means the browser's own name stands. */
   readonly computer?: string;
+  /**
+   * Whether the browser asking to sign in for the person gets their chats too (the chats spec, rule 55, item 1; backend API spec, rule 152): the sheet's one
+   * line, on until the person turns it off (`chooseTalk`). Absent where the line isn't offered: a build without chats, or a device that can't wrap them.
+   */
+  readonly talk?: boolean;
   /** Why the last approval didn't go, with the sheet still up: the check dismissed, none set up, keys still moving. */
   readonly problem?: string;
   readonly ended?: PairingEnd;
@@ -107,6 +112,13 @@ export interface ApproveCoreInput {
   readonly changed?: (id: string) => void;
   /** The routes that put a web entry's scope wraps (backend API spec, rule 149), at the latest sources; none where this build can't. */
   readonly wrapRoutes?: () => DevicesRoutes | undefined;
+  /**
+   * Posts a talk wrap of every talk record of the account for the web device `browser` (crypto objects spec, rule 389), at the latest sources; none where this
+   * build has no chats. What the sheet's chats line gives, before the pairing counts done.
+   */
+  readonly talkWraps?: () =>
+    | ((browser: Uint8Array) => Promise<{ readonly ok: true; readonly count: number } | { readonly ok: false; readonly code: string }>)
+    | undefined;
   /**
    * Takes the account's served line, checked against `device`'s own chain, just before an approval is signed (crypto objects spec, rule
    * 357), where the build reads one (`RELEASE.peers`). Left out, or answering undefined, an approval is made as it always was.
@@ -557,7 +569,20 @@ export class ApproveCore {
     if (opened.web !== null) {
       held.web = opened.web;
     }
-    this.#set({ step: "asking", asking: { kind: "device", label: opened.label, ...place, ...(opened.web === null ? {} : { web: opened.web }) } });
+    // the chats line, on by default, only where this build has chats and this device wraps them; a browser paired otherwise has none
+    const offersTalk = opened.web !== null && this.#device?.wrapsTalk === true && this.#input.talkWraps?.() !== undefined;
+    this.#set({
+      step: "asking",
+      asking: { kind: "device", label: opened.label, ...place, ...(opened.web === null ? {} : { web: opened.web }) },
+      talk: offersTalk ? true : undefined,
+    });
+  }
+
+  /** Whether the browser asking gets the person's chats too, set on the sheet before approving; fixed once its head is signed. */
+  chooseTalk(on: boolean): void {
+    if (this.#snapshot.step === "asking" && this.#snapshot.talk !== undefined && this.#held?.signed === undefined) {
+      this.#set({ talk: on });
+    }
   }
 
   /**
@@ -608,6 +633,7 @@ export class ApproveCore {
     await this.#named(device, "device", approved.device, undefined, held.web);
     if (held.web !== undefined) {
       await this.#wrapped(run, device, approved.head, approved.device);
+      await this.#talkWrapped(run, approved.device);
     }
     this.#changed(approved.device);
     appLog.record("pairing.done", { side: "approver", role: this.#snapshot.role });
@@ -854,6 +880,23 @@ export class ApproveCore {
   }
 
   /**
+   * The talk wraps a browser given chats is owed at its pairing (crypto objects spec, rule 389): one of each talk record of the account, posted after its record
+   * says `talk` and it registered. One that doesn't go never undoes the approval: the phone's next look at the talk keys wraps every record for a browser it
+   * has no note of wrapping for.
+   */
+  async #talkWrapped(run: number, browser: Uint8Array): Promise<void> {
+    const post = this.#snapshot.talk === true ? this.#input.talkWraps?.() : undefined;
+    if (post === undefined) {
+      return;
+    }
+    const posted = await post(browser).catch(() => ({ ok: false as const, code: "threw" }));
+    this.#live(run);
+    // content-free: how many went, or the code; none or fewer than the account's records are made up by the phone's next look, which wraps every record for a
+    // browser it has no note of wrapping for (core/people/talk-wraps.ts)
+    appLog.record("pairing.done", { side: "approver", ...(posted.ok ? { talk: "wrapped", count: posted.count } : { talk: "owed", code: posted.code }) });
+  }
+
+  /**
    * The sealed record of the new device, or of the web login by its grant's id (backend API spec, rule 138): the label its offer gave, as its
    * own word, and where the edge saw it, for every device's list. One that doesn't go never undoes the approval, and is kept to be written
    * again at the device list's next look (pending-records.ts).
@@ -872,6 +915,8 @@ export class ApproveCore {
       ...(own ? { own: true as const } : {}),
       ...(asking.place === undefined ? {} : { place: asking.place }),
       ...(web === undefined ? {} : { synced: web.be, scopes: [...web.scopes] }),
+      // whether the person left the sheet's chats line on (backend API spec, rule 152): a record without it says no
+      ...(web === undefined || this.#snapshot.talk === undefined ? {} : { talk: this.#snapshot.talk }),
     };
     const written = await writeRecord(device.listing(), this.#input.backend, { kind, id: recordId(id), version: 0 }, names).catch(() => undefined);
     // A web device's record is the only copy of its scopes, and a computer that hosts the Sylo may be away as a device is added: either way the

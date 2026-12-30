@@ -29,7 +29,10 @@ import { contains, realRandom, type Watched, watched, withFixedOffset, withRando
 
 /** The modules and vector file the tests read, as each runtime reaches them. */
 export interface BoundaryFixtures {
+  /** The Workers' release module (sylo_crypto.wasm). */
   readonly release: () => Promise<CompiledModule>;
+  /** The key page's release module (sylo_crypto_key_page.wasm). */
+  readonly keyPage: () => Promise<CompiledModule>;
   readonly vectors: () => Promise<CompiledModule>;
   /** The crypto objects vector file's parts, in order. */
   readonly cryptoObjects: readonly string[];
@@ -55,6 +58,24 @@ const INHERITED = /^\w+ comes from a prototype or a class's getter, not the obje
 const SEAL_TOO_LONG = /^a seal's arguments take more than \d+ bytes, which leaves room to open its envelope in a call of maxCallBytes, \d+$/;
 
 type Approval = Parameters<BundleChain["verifyApproval"]>[0];
+
+/** The calls a key page makes with a web device's talk handle (crypto objects rule 390; client protocol rule 1176): the key page's module has
+ * them, and the Workers' release module leaves them out. */
+export const WEB_TALK = [
+  "talk.open_key_set",
+  "talk.make_key_set",
+  "talk.open_invite",
+  "talk.open_message",
+  "talk.seal_message",
+  "talk.open_group_name",
+  "talk.open_member_name",
+  "talk.make_removal",
+  "talk.make_entries",
+  "talk.make_alert",
+  "talk.make_group_alert",
+] as const;
+/** A browser's store of chats sealed and opened (crypto objects rule 199; client protocol rule 1176): the key page's module's, likewise. */
+export const WEB_CHATS = ["web_device.seal_chats", "web_device.open_chats"] as const;
 
 /** What a call throws for a member the caller's object holds only through a prototype or a class's getter. */
 function inherited(name: string): SyloCryptoError {
@@ -481,7 +502,7 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
       }
     });
 
-    test("the module checks an account's own talk card and has no call that makes, opens or uses talk keys (crypto objects rules 373 to 382)", async () => {
+    test("the module checks an account's own talk card and has no call that makes or opens a full device's talk keys (crypto objects rules 373 to 391)", async () => {
       const w = watched(await fixtures.release(), { environment: "staging" });
       const { device, chain } = account(w.crypto);
       expect(chain.verifyOwnTalkCard(new Uint8Array(1))).toEqual({ ok: false, code: "malformed" });
@@ -496,24 +517,40 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
         "device.rotated_talk",
         "device.talk_stored",
         "talk_card.verify",
-        "talk.open_key_set",
-        "talk.make_key_set",
-        "talk.seal_message",
-        "talk.open_message",
-        "talk.make_removal",
-        "talk.make_entries",
-        "talk.make_alert",
+        "talk_card.turn_owed",
+        "talk.seal_wrap",
         "talk.seal_alert_keys",
         "talk.make_group",
         "talk.make_member_entry",
-        "talk.open_invite",
-        "talk.open_group_name",
-        "talk.open_member_name",
         "alert.request",
         "alert.open",
         "chat.card_good",
       ]) {
         expect(rawCall(w, operation, { handle }), operation).toEqual({ status: 2, value: `no operation \`${operation}\`` });
+      }
+    });
+
+    test("the key page's module has the calls a key page makes with a web device's talk handle and its store of chats, and the Workers' module none of them (crypto objects rules 199 and 390, client protocol rule 1176)", async () => {
+      // A web device's handle comes only from a talk wrap or the key page's own storage: no handle of another kind is taken for it.
+      const keyPage = watched(await fixtures.keyPage(), { environment: "staging" });
+      const workers = watched(await fixtures.release(), { environment: "staging" });
+      const handleIn = (w: Watched): TapeValue => {
+        account(w.crypto).device.deviceEntry();
+        return w.calls.at(-1)?.[1].handle ?? null;
+      };
+      const [keyPageHandle, workersHandle] = [handleIn(keyPage), handleIn(workers)];
+      for (const operation of WEB_TALK) {
+        expect(rawCall(keyPage, operation, { handle: keyPageHandle }), operation).toEqual({ status: 2, value: "not talk keys" });
+        expect(rawCall(workers, operation, { handle: workersHandle }), operation).toEqual({ status: 2, value: `no operation \`${operation}\`` });
+      }
+      for (const operation of WEB_CHATS) {
+        expect(rawCall(keyPage, operation, { handle: keyPageHandle }), operation).toEqual({ status: 2, value: "not a web device" });
+        expect(rawCall(workers, operation, { handle: workersHandle }), operation).toEqual({ status: 2, value: `no operation \`${operation}\`` });
+      }
+      // A talk wrap opened, and the talk secret behind a web device's handle sealed and opened again, stay in both.
+      for (const operation of ["web_device.open_talk_wrap", "web_device.seal_talk_rest", "web_device.open_talk_rest"]) {
+        expect(rawCall(keyPage, operation, { handle: keyPageHandle }), operation).toEqual({ status: 2, value: "not a web device" });
+        expect(rawCall(workers, operation, { handle: workersHandle }), operation).toEqual({ status: 2, value: "not a web device" });
       }
     });
 
@@ -530,7 +567,7 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
       expect(() => w.crypto.signLineStatement({ members })).toThrow(SyloCryptoError);
     });
 
-    test("what only a full device does is in the test build, for the app's own tests of a phone's part, and in no release module", async () => {
+    test("what only a full device does is in the test build, for the app's own tests of a phone's part, and in neither release module", async () => {
       for (const operation of [
         "background.prepare",
         "contact_card.seal",
@@ -549,13 +586,11 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
         "device.make_talk",
         "device.open_talk",
         "talk_card.verify",
-        "talk.make_key_set",
+        "talk_card.turn_owed",
+        "talk.seal_wrap",
         "talk.seal_alert_keys",
         "talk.make_group",
         "talk.make_member_entry",
-        "talk.open_invite",
-        "talk.open_group_name",
-        "talk.open_member_name",
         "alert.request",
         "alert.open",
         "chat.card_good",
@@ -564,6 +599,7 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
         const phone = watched(await fixtures.vectors(), { environment: "staging", allowTestInputs: true });
         expect(rawCall(phone, operation, {}), operation).not.toEqual(missing);
         expect(rawCall(watched(await fixtures.release(), { environment: "staging" }), operation, {}), operation).toEqual(missing);
+        expect(rawCall(watched(await fixtures.keyPage(), { environment: "staging" }), operation, {}), operation).toEqual(missing);
       }
     });
 

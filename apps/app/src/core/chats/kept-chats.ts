@@ -1,11 +1,14 @@
 // What this device keeps of the person's chats: the list's rows, what waits to be sent and to be said as read, and of each chat its log, its messages and
 // what was checked of them. All of it lies in slots of one sealed shelf (./chat-shelf.ts), and stays there until it is wiped: nothing is let go for room.
+//
+// A read answers at once, from what the store opened (./sealed-chats.ts). A write is read back at once too, and says by its promise, once it is sealed on the
+// shelf after the writes before it, whether it was kept: false leaves what was there.
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { ChatListRow } from "@sylo/protocol/chat";
-import type { SealedCache } from "../cache/sealed-cache.ts";
 import type { GroupPlace } from "./group-kept.ts";
 import type { ChatHead, ChatPlace, EarlyRemoval } from "./held-chat.ts";
 import type { HeldMessage } from "./messages.ts";
+import type { SealedChats } from "./sealed-chats.ts";
 
 /** A message as it was signed and sealed, with what its request carries beside it: sent as it is until the chat answers (the chats spec, rule 9). */
 export interface SealedMessage {
@@ -128,18 +131,37 @@ const keptOf =
     typeof value === "object" && value !== null && Reflect.get(value, "form") === FORM && Reflect.get(value, "chat") === chat;
 
 export class KeptChats {
-  #cache: SealedCache | undefined;
+  #cache: SealedChats | undefined;
+  /** The cache, after it was closed too: what it took still goes to the shelf, unless it is discarded. */
+  readonly #settling: SealedChats;
   /** Each chat's head as it was last written. */
   readonly #heads = new Map<string, string>();
   #chats: readonly string[];
 
-  constructor(cache: SealedCache) {
+  constructor(cache: SealedChats) {
     this.#cache = cache;
+    this.#settling = cache;
     this.#chats = this.#read<readonly string[]>(null, CHATS) ?? [];
   }
 
   /** From here on it reads as empty and takes nothing: the shelf was wiped, or is another account's. */
   close(): void {
+    this.#cache?.close();
+    this.#let();
+  }
+
+  /** As `close`, and what it took and hasn't written yet goes nowhere: the shelf is wiped, or is another account's. */
+  discard(): void {
+    this.#settling.discard();
+    this.#let();
+  }
+
+  /** Settles once every write it took has gone to the shelf, or given up: a store opened again on the same shelf reads what this one was told it keeps. */
+  settled(): Promise<void> {
+    return this.#settling.settled();
+  }
+
+  #let(): void {
     this.#cache = undefined;
     this.#chats = [];
     this.#heads.clear();
@@ -154,7 +176,7 @@ export class KeptChats {
     return this.#read<readonly ChatListRow[]>(null, LIST) ?? [];
   }
 
-  keepList(rows: readonly ChatListRow[]): boolean {
+  keepList(rows: readonly ChatListRow[]): Promise<boolean> {
     return this.#write(null, LIST, rows);
   }
 
@@ -163,7 +185,7 @@ export class KeptChats {
     return this.#read<Readonly<Record<string, ReadPlace>>>(null, READS) ?? {};
   }
 
-  keepReads(reads: Readonly<Record<string, ReadPlace>>): boolean {
+  keepReads(reads: Readonly<Record<string, ReadPlace>>): Promise<boolean> {
     return this.#write(null, READS, reads);
   }
 
@@ -172,7 +194,7 @@ export class KeptChats {
     return this.#read<readonly Uint8Array[]>(null, OWN_LINE) ?? [];
   }
 
-  keepOwnLine(statements: readonly Uint8Array[]): boolean {
+  keepOwnLine(statements: readonly Uint8Array[]): Promise<boolean> {
     return this.#write(null, OWN_LINE, statements);
   }
 
@@ -182,7 +204,7 @@ export class KeptChats {
     return isCardWalk(kept) ? kept : undefined;
   }
 
-  keepCardWalk(walk: KeptCardWalk): boolean {
+  keepCardWalk(walk: KeptCardWalk): Promise<boolean> {
     return this.#write(null, CARD_WALK, walk);
   }
 
@@ -192,12 +214,11 @@ export class KeptChats {
   }
 
   /** Keeps what waits there now; false when it isn't kept, and then what was there still is. */
-  keepWaiting(chat: string, waiting: readonly WaitingMessage[]): boolean {
+  keepWaiting(chat: string, waiting: readonly WaitingMessage[]): Promise<boolean> {
     if (waiting.length > 0) {
       return this.#keep(chat, waitingOf, waiting);
     }
-    this.#cache?.drop(waitingOf(this.#chats.indexOf(chat)));
-    return this.isOpen;
+    return this.#drop(waitingOf(this.#chats.indexOf(chat)));
   }
 
   /** The removals that wait to go in a chat, in the order they were made. */
@@ -205,12 +226,11 @@ export class KeptChats {
     return this.#of<readonly WaitingRemoval[]>(chat, removingOf) ?? [];
   }
 
-  keepRemoving(chat: string, removing: readonly WaitingRemoval[]): boolean {
+  keepRemoving(chat: string, removing: readonly WaitingRemoval[]): Promise<boolean> {
     if (removing.length > 0) {
       return this.#keep(chat, removingOf, removing);
     }
-    this.#cache?.drop(removingOf(this.#chats.indexOf(chat)));
-    return this.isOpen;
+    return this.#drop(removingOf(this.#chats.indexOf(chat)));
   }
 
   /** The chats where a message waits. */
@@ -252,8 +272,7 @@ export class KeptChats {
         if (steps.length > 0) {
           return this.#keep(chat, groupStepsOf, steps);
         }
-        this.#cache?.drop(groupStepsOf(this.#chats.indexOf(chat)));
-        return this.isOpen;
+        return this.#drop(groupStepsOf(this.#chats.indexOf(chat)));
       },
       entries: () => this.#entries(chat),
       addEntries: (held, added) => this.#addEntries(chat, held, added),
@@ -267,22 +286,30 @@ export class KeptChats {
     );
   }
 
-  /** Lets go of what was read of a chat, so it is read again from its object as a new device reads it. What waits to be sent there stays. */
-  forget(chat: string): void {
+  /**
+   * Lets go of what was read of a chat, so it is read again from its object as a new device reads it. What waits to be sent there stays. It is gone from here
+   * at once, and from the shelf once the promise is settled.
+   */
+  async forget(chat: string): Promise<void> {
     this.#heads.delete(chat);
     const at = this.#chats.indexOf(chat);
     // the head first: without it nothing else of the chat counts
-    for (const slot of [headOf(at), groupHeadOf(at), ...READ_AGAIN.flatMap((kind) => this.#cache?.slotsOf(`${kind}:${at}`) ?? [])]) {
-      this.#cache?.drop(slot);
-    }
+    const slots = [headOf(at), groupHeadOf(at), ...READ_AGAIN.flatMap((kind) => this.#cache?.slotsOf(`${kind}:${at}`) ?? [])];
+    await Promise.all(slots.map((slot) => this.#cache?.drop(slot)));
   }
 
-  #keepHead(chat: string, head: ChatHead): boolean {
+  /** Lets go of a slot, once the shelf did: true while the store is open. */
+  async #drop(slot: string): Promise<boolean> {
+    await this.#cache?.drop(slot);
+    return this.isOpen;
+  }
+
+  async #keepHead(chat: string, head: ChatHead): Promise<boolean> {
     const text = JSON.stringify(head, written);
     if (this.#heads.get(chat) === text) {
       return this.isOpen;
     }
-    if (!this.#keep(chat, headOf, head)) {
+    if (!(await this.#keep(chat, headOf, head))) {
       return false;
     }
     this.#heads.set(chat, text);
@@ -304,12 +331,12 @@ export class KeptChats {
     return this.#of<readonly Uint8Array[]>(chat, (at) => entriesOf(at, chunk)) ?? [];
   }
 
-  #addEntries(chat: string, held: number, added: readonly Uint8Array[]): boolean {
+  async #addEntries(chat: string, held: number, added: readonly Uint8Array[]): Promise<boolean> {
     const from = Math.floor(held / ENTRIES_TOGETHER);
     const all = [...this.#chunk(chat, from).slice(0, held % ENTRIES_TOGETHER), ...added];
     for (let done = 0; done < all.length; done += ENTRIES_TOGETHER) {
       const chunk = from + done / ENTRIES_TOGETHER;
-      if (!this.#keep(chat, (at) => entriesOf(at, chunk), all.slice(done, done + ENTRIES_TOGETHER))) {
+      if (!(await this.#keep(chat, (at) => entriesOf(at, chunk), all.slice(done, done + ENTRIES_TOGETHER)))) {
         return false;
       }
     }
@@ -322,15 +349,30 @@ export class KeptChats {
     return at === -1 ? undefined : this.#read<T>(chat, slot(at));
   }
 
-  #keep(chat: string, slot: (at: number) => string, value: unknown): boolean {
+  /**
+   * Keeps a chat's slot, the chat's number first where it has none yet. Both are taken at once, so the slot reads back at once and a slot of another chat kept
+   * meanwhile gets the next number; the number is let go of again where the shelf refused it and nothing came after it. Where it was refused the slot counts
+   * for nothing: it is of a chat no number names, and a slot always says whose it is.
+   */
+  async #keep(chat: string, slot: (at: number) => string, value: unknown): Promise<boolean> {
+    if (!this.isOpen) {
+      return false;
+    }
+    let listed: Promise<boolean> | undefined;
     if (!this.#chats.includes(chat)) {
       const chats = [...this.#chats, chat];
-      if (!this.#write(null, CHATS, chats)) {
-        return false;
-      }
       this.#chats = chats;
+      listed = this.#write(null, CHATS, chats).then((isTaken) => {
+        if (!isTaken && this.#chats === chats) {
+          this.#chats = chats.slice(0, -1);
+        }
+        return isTaken;
+      });
     }
-    return this.#write(chat, slot(this.#chats.indexOf(chat)), value);
+    const keeping = this.#write(chat, slot(this.#chats.indexOf(chat)), value);
+    const isListed = listed === undefined || (await listed);
+    const isKept = await keeping;
+    return isListed && isKept;
   }
 
   #read<T>(chat: string | null, slot: string): T | undefined {
@@ -338,9 +380,9 @@ export class KeptChats {
     return kept === undefined ? undefined : (revived(kept.value) as T);
   }
 
-  #write(chat: string | null, slot: string, value: unknown): boolean {
+  #write(chat: string | null, slot: string, value: unknown): Promise<boolean> {
     const json = JSON.stringify({ form: FORM, chat, value }, written);
-    return this.#cache?.writeJson(slot, new TextEncoder().encode(json)) ?? false;
+    return this.#cache?.writeJson(slot, new TextEncoder().encode(json)) ?? Promise.resolve(false);
   }
 }
 

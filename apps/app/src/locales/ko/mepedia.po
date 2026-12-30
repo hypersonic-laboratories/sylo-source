@@ -613,7 +613,7 @@ msgstr "{count, plural, other {항목 #개를 휴지통으로 옮겼어요}}"
 #: src/features/library/TrashEntry.tsx
 #: src/features/library/TrashScreen.tsx
 msgid "{count, plural, one {# item} other {# items}}"
-msgstr "{count, plural, other {항목 #개}}"
+msgstr "{count, plural, other {#개 항목}}"
 
 #: src/features/mepedia/noted/import-view.ts
 msgid "{count, plural, one {1 fact brought in from {source} on {on}.} other {# facts brought in from {source} on {on}.}}"
@@ -796,7 +796,7 @@ msgstr "{first} 및 {last}"
 #: src/features/mepedia/growth/story.ts
 #: src/features/mepedia/pages/view.ts
 msgid "{first} and {second}"
-msgstr "{first} 및 {second}"
+msgstr "{first}, {second}"
 
 #: src/features/mepedia/noted/view.ts
 msgid "{first} Its words last changed on {date} at {stamp}."
@@ -2504,7 +2504,7 @@ msgstr "사실 추가 또는 기억 가져오기"
 
 #: src/features/mepedia/PictureControl.tsx
 msgid "Add a picture"
-msgstr "사진 추가"
+msgstr "이미지 추가"
 
 #: src/features/mepedia/PictureControl.tsx
 msgid "Add a picture for {pageName}"
@@ -3314,7 +3314,7 @@ msgstr "이 항목 변경"
 
 #: src/features/library/details.ts
 msgid "Changed"
-msgstr "수정됨"
+msgstr "변경됨"
 
 #: src/features/mepedia/history.ts
 msgid "Changed a sensitive fact"
@@ -3376,7 +3376,7 @@ msgstr "액세스 키와 비밀 키를 확인해 주세요."
 
 #: src/features/library/trash.ts
 msgid "Check your connection, then try again."
-msgstr "연결을 확인한 뒤 다시 시도하세요."
+msgstr "연결을 확인한 뒤 다시 시도해 주세요."
 
 #: src/features/mepedia/noted/import-view.ts
 #: src/features/mepedia/noted/view.ts
@@ -3554,7 +3554,7 @@ msgstr "내 공간을 사용 중인 항목을 닫아요"
 
 #: src/features/library/words.ts
 msgid "Code"
-msgstr "인증 번호"
+msgstr "코드"
 
 #: src/features/mepedia/deep/DryRunCard.tsx
 msgid "COMES OVER"
@@ -6429,7 +6429,7 @@ msgstr "월"
 #: src/features/library/FilePreview.tsx
 #: src/features/library/TrashScreen.tsx
 msgid "More"
-msgstr "더보기"
+msgstr "더 보기"
 
 #: src/features/library/LibraryWide.tsx
 msgid "More actions"
@@ -6486,7 +6486,7 @@ msgstr "아래로 이동"
 
 #: src/features/library/drive-nav.ts
 msgid "Move here"
-msgstr "여기로 이동"
+msgstr "여기로 옮기기"
 
 #: src/features/library/locked/real-world.ts
 msgid "Move into Locked"
@@ -6896,7 +6896,7 @@ msgstr "Business, Enterprise, Healthcare 워크스페이스에서는 사용할 �
 
 #: src/features/mepedia/noted/view.ts
 msgid "Not available yet"
-msgstr "아직 사용할 수 없어요"
+msgstr "아직 쓸 수 없어요"
 
 #: src/features/mepedia/pages/written-view.ts
 msgid "not connected"
@@ -7182,7 +7182,7 @@ msgstr "아직 볼 게 없어요. 내 사일로가 내 삶의 사람과 장소�
 
 #: src/features/library/storage/bucket.ts
 msgid "Nothing was added."
-msgstr "추가된 게 없어요."
+msgstr "추가된 것이 없어요."
 
 #: src/features/mepedia/sources/view.ts
 msgid "Nothing was forgotten. Each fact also came from somewhere else, so they stay."
@@ -8484,7 +8484,7 @@ msgstr "작업 이름 변경"
 
 #: src/features/mepedia/noted/fact-detail.ts
 msgid "Replaced"
-msgstr "교체됨"
+msgstr "대체됨"
 
 #: src/features/mepedia/noted/view.ts
 msgid "Replaced {words}"
@@ -9750,7 +9750,7 @@ msgstr "처리되지 않았어요. 계속하기를 다시 눌러 보세요."
 
 #: src/features/library/add-to-music.ts
 msgid "That didn’t work. Try again."
-msgstr "잘 안 됐어요. 다시 시도해 주세요."
+msgstr "잘되지 않았어요. 다시 시도해 주세요."
 
 #: src/features/mepedia/deep/read-export.ts
 msgid "That doesn’t look like an export from one of these apps. Choose the zip you downloaded, without opening it."
@@ -10930,6 +10930,7 @@ msgid "Use password"
 msgstr "비밀번호 사용"
 
 #: src/features/library/storage/parts.tsx
+msgctxt "space, after a size"
 msgid "used"
 msgstr "사용"
 
@@ -11887,7 +11888,7 @@ msgstr "내 사일로가 지금 쓸 수 있는 양을 모두 썼어요. 나중�
 
 #: src/features/library/add-to-music.ts
 msgid "Your Sylo is busy. Try again in a moment."
-msgstr "내 사일로가 바쁜 중이에요. 잠시 후 다시 시도해 주세요."
+msgstr "내 사일로가 바빠요. 잠시 후 다시 시도해 주세요."
 
 #: src/features/library/drive-ops.ts
 #: src/features/library/locked/real-world.ts

@@ -12,7 +12,7 @@ export interface TalkSecretsInput {
   /** The vault's live `talk` records; it throws when they can't be read. */
   readonly records: () => Promise<readonly StoredItem[]>;
   /** Opens a record in the core; undefined for one that doesn't open here. */
-  readonly openTalk: (record: StoredItem) => HeldTalk | undefined;
+  readonly openTalk: (record: StoredItem) => Promise<HeldTalk | undefined>;
 }
 
 export class TalkSecrets {
@@ -58,9 +58,16 @@ export class TalkSecrets {
       return false;
     }
     for (const record of records.filter(({ id }) => !this.#held.has(id))) {
-      const talk = this.#input.openTalk(record);
-      if (talk !== undefined) {
+      const talk = await this.#input.openTalk(record);
+      if (this.#isClosed) {
+        // closed while the core opened it: the secrets leave the core's memory at once, as those held did
+        talk?.drop();
+        return false;
+      }
+      if (talk !== undefined && !this.#held.has(record.id)) {
         this.#held.set(record.id, talk);
+      } else {
+        talk?.drop();
       }
     }
     return true;

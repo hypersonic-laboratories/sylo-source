@@ -49,6 +49,7 @@ msgstr "A playlist holds {songs} songs."
 
 #. placeholder {0}: chosen.length
 #: src/apps/music/AddSheet.tsx
+msgctxt "a number of songs"
 msgid "Add {0}"
 msgstr "Add {0}"
 
@@ -160,6 +161,7 @@ msgid "Go to artist"
 msgstr "Go to artist"
 
 #: src/apps/music/MakeSheet.tsx
+msgctxt "a song's length"
 msgid "How long"
 msgstr "How long"
 
@@ -189,6 +191,7 @@ msgstr "Lyrics"
 
 #: src/apps/music/LibraryScreen.tsx
 #: src/apps/music/ListScreen.tsx
+msgctxt "songs"
 msgid "Made by your Sylo"
 msgstr "Made by your Sylo"
 
@@ -433,6 +436,7 @@ msgid "Upbeat synth-pop about a road trip, female vocals"
 msgstr "Upbeat synth-pop about a road trip, female vocals"
 
 #: src/apps/music/MakeSheet.tsx
+msgctxt "who sings a song"
 msgid "Voice"
 msgstr "Voice"
 

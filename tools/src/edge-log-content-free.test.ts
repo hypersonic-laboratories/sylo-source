@@ -80,6 +80,8 @@ describe("the edge's logs", () => {
     };
     const edge = shapesIn(readFileSync(`${SRC}log.ts`, "utf8"));
     expect(edge).toContain("sylo\\.bearer");
+    // A chat socket's pass or proof, as the desktop window offers it (the chats spec, rule 37).
+    expect(edge).toContain("sylo\\.(?:pass|proof)\\.");
     expect(shapesIn(readFileSync(TAIL, "utf8"))).toBe(edge);
   });
 

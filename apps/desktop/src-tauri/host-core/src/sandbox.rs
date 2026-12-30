@@ -8,7 +8,7 @@
 //! - **A coding run that asks nothing** (`code_run` in `bypassPermissions`, rule 43) runs under `unasked_profile` with the rules of
 //!   `changes::own_places`: Sylo's own places and nothing else, the same `Reserved` list. It is the person's own account otherwise, as at a terminal.
 //!
-//! Both refuse what starts something outside the sandbox with the grants a child of Sylo inherits (the barred services). Paths are passed as `-D` parameters and
+//! Both refuse what starts something outside the sandbox with the grants a child of Sylo inherits, and a picture of the screen on macOS 26 and later (the barred services). Paths are passed as `-D` parameters and
 //! never written into the profile text, so no name can end a string or a pattern. Last match wins, so each part's order is its meaning.
 //!
 //! The profile text is portable and tested everywhere; applying it needs `/usr/bin/sandbox-exec`, which only a Mac has (`available`).
@@ -32,12 +32,24 @@ pub const SANDBOX: &str = "/usr/bin/sandbox-exec";
 /// it: the `file-mount` and `file-unmount` operations (`umount`, `mount_nfs`, the unmount `hdiutil detach` makes itself) and the Disk Arbitration
 /// service (`hdiutil attach`, `diskutil mount`, `unmount` and `eject`). Measured: with all three, each of those fails; `file-mount` alone leaves
 /// a default `hdiutil attach` (at `/Volumes`), and the service alone leaves `umount` and the unmount of `hdiutil detach`. Reading a volume already mounted, by its path, is not
-/// touched. Every profile begins with it.
+/// touched.
+///
+/// And a picture of the screen (rule 104 (vii), change `no-screen-pictures`). A child of Sylo inherits the Screen Recording grant the person gives
+/// for `look`, so without this a program could take a picture of Sylo's own window while it shows a chat with a person or a Vault item the person
+/// revealed. The system hands a program what the screen shows through `replayd` (the service `com.apple.replayd`): `screencapture`, ScreenCaptureKit
+/// and `CGDisplayCreateImage` go through it. Measured on macOS 26.5.1, unlocked, with the real `sandbox-exec`: with it refused, `screencapture` of
+/// the screen or of a window exits 1 and writes no file, `CGDisplayCreateImage` and `CGWindowListCreateImage` of one window give nothing, and
+/// `CGWindowListCreateImage` of the whole screen never returns (it was killed at 25 s, with no picture), where outside the sandbox it gave the
+/// screen as it was. So a program the Sylo runs that makes that call stalls there instead of getting pixels, until its run's limit ends it. WindowServer's own
+/// services (`com.apple.windowserver.active`) stay reachable: a program still opens and draws its own windows (a headed browser, Electron, the
+/// simulators), and refusing them would break every one. The refusal is promised on macOS 26 and later alone: 14 and 15 are not measured, and there the
+/// frameworks' capture calls may be served by WindowServer directly, which nothing here refuses. Every profile begins with these.
 macro_rules! barred {
     () => {
         concat!(
             "(deny lsopen)\n(deny appleevent-send)\n(deny hid-control)\n(deny mach-lookup (local-name \"com.apple.axserver\"))\n",
-            "(deny file-mount)\n(deny file-unmount)\n(deny mach-lookup (global-name \"com.apple.DiskArbitration.diskarbitrationd\"))\n"
+            "(deny file-mount)\n(deny file-unmount)\n(deny mach-lookup (global-name \"com.apple.DiskArbitration.diskarbitrationd\"))\n",
+            "(deny mach-lookup (global-name \"com.apple.replayd\"))\n"
         )
     };
 }
@@ -430,6 +442,83 @@ mod tests {
         }
     }
 
+    // A child of Sylo inherits its Screen Recording grant, so every profile refuses the service through which the system hands a program what the
+    // screen shows (rule 104 (vii)), and none refuses WindowServer itself, which every program that draws a window needs.
+    #[test]
+    fn every_profile_refuses_a_picture_of_the_screen_and_leaves_windows_alone() {
+        let (changing, _) = changing_profile(&Changes::default());
+        let (unasked, _) = unasked_profile(&sylo(), "/Users/ana", &[]).expect("a profile");
+        for (kind, text) in [("a program that changes things", &changing), ("a run that asks nothing", &unasked)] {
+            let line = "(deny mach-lookup (global-name \"com.apple.replayd\"))";
+            assert!(text.lines().any(|found| found == line), "{kind}: {line} is not in the profile: {text}");
+            assert!(!text.contains("windowserver"), "{kind}: WindowServer is refused, so no program could draw a window: {text}");
+        }
+    }
+
+    // What the line above holds, through the real `sandbox-exec`: `screencapture` under either profile exits with an error and writes no picture,
+    // while the same program writes a file at the same place (so the place is not what refused it), and the person's own `screencapture`, outside the
+    // sandbox, writes one. Each run asks for one pixel (`-R0,0,1,1`), so no picture of the developer's screen is ever written, even if the refusal
+    // went away, and the folder is removed at the end. It runs only when `SYLO_SCREEN_TEST=1` is set, so that a plain `cargo test` neither takes a
+    // picture nor raises the Screen Recording prompt on a Mac that has not given it. With the screen locked the pixel is black, so only that it was
+    // written is checked. A session with no screen (a runner with no one signed in) or no Screen Recording grant gets no picture outside either, and
+    // the test says so and checks nothing. Measured on macOS 26 alone; the refusal is promised from 26 on.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn screencapture_under_either_profile_writes_no_picture_and_the_persons_own_does() {
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        // Runs `program` to its end, or ends it after 20 s (a capture refused by the system can wait on a service that never answers): its exit
+        // code, None when it was ended.
+        fn run(program: &Path, arguments: &[String]) -> Option<i32> {
+            let mut child = Command::new(program).args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("starts");
+            let limit = Instant::now() + Duration::from_secs(20);
+            loop {
+                if let Some(status) = child.try_wait().expect("waits") {
+                    return status.code();
+                }
+                if Instant::now() >= limit {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        if std::env::var_os("SYLO_SCREEN_TEST").is_none_or(|value| value != "1") {
+            eprintln!("skipped: set SYLO_SCREEN_TEST=1 to run screencapture under the profiles (it asks for one pixel of the screen)");
+            return;
+        }
+        let written = |path: &Path| std::fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0);
+        let screencapture = Path::new("/usr/sbin/screencapture");
+        if !available_at(Path::new(SANDBOX)) || !screencapture.exists() {
+            eprintln!("skipped: this Mac has no sandbox-exec or screencapture");
+            return;
+        }
+        let one_pixel = |picture: &Path| vec!["-x".to_owned(), "-R0,0,1,1".to_owned(), picture.to_string_lossy().into_owned()];
+        let scratch = crate::testing::TempDir::new("sandbox-screen");
+        let own = scratch.path().join("own.png");
+        let code = run(screencapture, &one_pixel(&own));
+        if code != Some(0) || !written(&own) {
+            eprintln!("skipped: this session gives no picture of the screen outside the sandbox either (exit {code:?})");
+            return;
+        }
+        let (changing, changing_params) = changing_profile(&Changes::default());
+        let (unasked, unasked_params) = unasked_profile(&sylo(), "/Users/ana", &[]).expect("a profile");
+        for (kind, text, params) in [("changes", &changing, &changing_params), ("unasked", &unasked, &unasked_params)] {
+            let picture = scratch.path().join(format!("{kind}.png"));
+            let (sandbox, all) = wrap(Path::new(SANDBOX), text, params, screencapture, &one_pixel(&picture));
+            let code = run(&sandbox, &all);
+            assert_ne!(code, Some(0), "{kind}: screencapture succeeded under the profile");
+            assert!(!written(&picture), "{kind}: a picture of the screen was written under the profile");
+            // the twin: the same place is writable under the same profile
+            let marker = scratch.path().join(format!("{kind}.mark"));
+            let (sandbox, all) = wrap(Path::new(SANDBOX), text, params, Path::new("/bin/sh"), &["-c".to_owned(), format!("echo x > '{}'", marker.display())]);
+            assert_eq!(run(&sandbox, &all), Some(0), "{kind}: the program could not run under the profile");
+            assert!(written(&marker), "{kind}: the place was refused, so the test shows nothing about the screen");
+        }
+    }
+
     // The files the run's helper reads come last, so that they outrank the refusal of the folder that holds them, by real path and as literals alone.
     #[test]
     fn the_files_the_helper_reads_are_allowed_after_the_refusals_each_alone() {
@@ -683,6 +772,57 @@ mod tests {
                 assert!(kept(&folder), "{folder} is above where the place really is and is not kept");
             }
             assert!(!kept(&format!("{home}/Documents")) && !kept(&format!("{home}/other")), "a folder beside is not kept");
+        }
+    }
+
+    /// What the profile `text` with `params` says of `touch` (`file-read*` or `file-write*`) at the canonical `path`, as the system reads it: the last
+    /// rule about that operation whose path or folder covers it decides, and none means `(allow default)`. A family's pattern never covers a place
+    /// outside `.config`, so it is read as not covering.
+    fn says(text: &str, params: &[(String, String)], touch: &str, path: &str) -> bool {
+        let mut allowed = true;
+        for line in text.lines() {
+            let Some((verb, rest)) = line.strip_prefix('(').and_then(|line| line.split_once(' ')) else { continue };
+            let Some((operation, rest)) = rest.split_once(' ') else { continue };
+            if operation != touch || !matches!(verb, "allow" | "deny") {
+                continue;
+            }
+            let Some(name) = rest.split("(param \"").nth(1).and_then(|rest| rest.split('"').next()) else { continue };
+            let Some((_, value)) = params.iter().find(|(param, _)| param == name) else { continue };
+            let covers = if rest.starts_with("(subpath") { crate::paths::within(path, value) } else { rest.starts_with("(literal") && path == value };
+            if covers {
+                allowed = verb == "allow";
+            }
+        }
+        allowed
+    }
+
+    // The store of the person's chats with people (the chats spec, rule 54.2) is refused to read and to write under both profiles, by the profile text
+    // the sandbox is given, for every channel: rule 104 (iii) names it among Sylo's data, and the host's list of that data is each channel's app data
+    // folder (`reserved` in the app, which this mirrors). Named here path by path, after the barred services every profile begins with.
+    #[test]
+    fn neither_profile_lets_a_program_read_or_write_the_store_of_the_chats_with_people() {
+        use crate::changes::program_changes;
+        use crate::own_config::{APP_IDS, chats_stores};
+        use crate::policy::Policy;
+        let home = "/Users/ana";
+        let reserved = Reserved {
+            refused: APP_IDS.iter().map(|id| format!("{home}/Library/Application Support/{id}")).collect(),
+            unwritable: vec![String::from("/Applications/Sylo.app")],
+            domains: APP_IDS.iter().map(|id| String::from(*id)).collect(),
+        };
+        let (changing, changing_params) = changing_profile(&program_changes(&Policy::default(), home, true, &reserved));
+        let (unasked, unasked_params) = unasked_profile(&reserved, home, &[]).expect("a profile");
+        for (kind, text, params) in [("changes things", &changing, &changing_params), ("asks nothing", &unasked, &unasked_params)] {
+            assert!(text.contains(barred!()), "{kind}: the barred services come first");
+            for store in chats_stores(home) {
+                for path in [store.clone(), format!("{store}/sylo-chats/v.index")] {
+                    for touch in ["file-read*", "file-write*", "file-write-unlink"] {
+                        assert!(!says(text, params, touch, &path), "{kind}: {touch} of {path}");
+                    }
+                }
+            }
+            // and the reading of the profile can tell: the person's own folder is theirs
+            assert!(says(text, params, "file-read*", "/Users/ana/Notes/a.txt") && says(text, params, "file-write*", "/Users/ana/Notes/a.txt"), "{kind}");
         }
     }
 

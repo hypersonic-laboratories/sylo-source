@@ -16,6 +16,12 @@ export interface TalkKeeperInput<Device> {
   /** Told, once each, the content-free code of a look that found an epoch that isn't the person's, or that threw. */
   readonly report?: (failure: string) => void;
   readonly now?: () => number;
+  /**
+   * Whether a look that found the account ready still lets the next ones run, `LATER_MS` apart: where a look also turns the account's card for a browser that
+   * left and wraps it for the ones given chats (./talk-wraps.ts `keepTalkWraps`), which another device's head can make due at any time. Asked of the device
+   * after each look that found it ready, so one with no browser listed stops looking as before.
+   */
+  readonly keepsLooking?: (device: Device) => boolean;
 }
 
 export class TalkKeeper<Device extends object> {
@@ -48,6 +54,17 @@ export class TalkKeeper<Device extends object> {
       if (of === device) {
         return came;
       }
+    }
+    return this.#run(device, target);
+  }
+
+  /**
+   * A look begun now, never one that runs already: that one may have read what this device keeps (the number a next card must be past, the chain) before the
+   * caller changed it. It waits for any look under way to end first, so two never run at once.
+   */
+  async lookAfter(device: Device, target: BackendTarget): Promise<TalkLook | undefined> {
+    while (this.#running !== undefined) {
+      await this.#running.look;
     }
     return this.#run(device, target);
   }
@@ -86,7 +103,7 @@ export class TalkKeeper<Device extends object> {
       look = { state: "waiting", why: code };
     }
     this.#after = at + waitOf(look);
-    this.#readyFor = look?.state === "ready" ? device : undefined;
+    this.#readyFor = look?.state === "ready" && this.#input.keepsLooking?.(device) !== true ? device : undefined;
     this.#seen = { device, look };
     if (look !== undefined && look.state !== "ready") {
       appLog.record("people.talk", { outcome: look.state, code: look.state === "waiting" ? look.why : "none" });

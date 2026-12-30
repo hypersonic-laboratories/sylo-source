@@ -69,7 +69,13 @@ interface Wrapping {
   calls: number;
 }
 
-async function world(wrapping?: Wrapping): Promise<World> {
+/** What the build's talk wraps (core/people/talk-wraps.ts) were asked for: each browser, and the step the sheet was at then. */
+interface Talking {
+  readonly browsers: string[];
+  readonly steps: string[];
+}
+
+async function world(wrapping?: Wrapping, talking?: Talking): Promise<World> {
   const time = clock();
   const keys = fakeKeys();
   const store = memoryStore();
@@ -100,9 +106,11 @@ async function world(wrapping?: Wrapping): Promise<World> {
               return { ok: true, value: { devices, logins: [] } };
             },
           }) as unknown as DevicesRoutes;
-  const approve = new ApproveCore({
+  const approve: ApproveCore = new ApproveCore({
     device: async () => {
-      const device = approverDevice.approver();
+      const plain = approverDevice.approver();
+      // a device that wraps talk secrets: a phone's native core of change `web-talk`
+      const device = talking === undefined ? plain : { ...plain, wrapsTalk: true };
       return wrapping === undefined
         ? device
         : {
@@ -118,6 +126,15 @@ async function world(wrapping?: Wrapping): Promise<World> {
     now: time.now,
     wait: time.wait,
     ...(wrapRoutes === undefined ? {} : { wrapRoutes }),
+    ...(talking === undefined
+      ? {}
+      : {
+          talkWraps: () => async (browser: Uint8Array) => {
+            talking.browsers.push(encodeBase64url(browser));
+            talking.steps.push(approve.getSnapshot().step);
+            return { ok: true as const, count: 1 };
+          },
+        }),
   });
   return { time, between, approverDevice, approve, keys, store, down, approvals };
 }
@@ -224,6 +241,82 @@ describe("a computer joining as a web device through the phone signed in", () =>
     // not before the third look, which is the first that lists the entry
     expect(wrapping.paid.length).toBe(1);
     expect(wrapping.seen[0]).toBeGreaterThanOrEqual(3);
+  });
+
+  it("gives the computer the person's chats by default: the sheet's line is on, the record says talk, and every record is wrapped before it counts done", async () => {
+    const talking: Talking = { browsers: [], steps: [] };
+    const w = await world(undefined, talking);
+    const shown = await computerShows(w, { be: false, bs: false });
+    w.approve.type();
+    w.approve.setTyped(shown.code);
+    w.approve.submit();
+    const claim = shown.run();
+    await until(() => w.approve.getSnapshot().step === "asking");
+    expect(w.approve.getSnapshot().talk).toBe(true);
+    w.approve.approve();
+    const claimed = await claim;
+    const opened = claimed.pairing.openTransfer({ box: claimed.transfer, heads: [...w.between.heads] });
+    if (!opened.ok || opened.joined !== "web") {
+      throw new Error(opened.ok ? opened.joined : opened.code);
+    }
+    expect((await w.between.joiner.postHead(claimed.session.backendToken, opened.head)).ok).toBe(true);
+    await until(() => w.approve.getSnapshot().step === "added");
+    const id = encodeBase64url(claimed.entry.id as Uint8Array);
+    expect(talking.browsers).toEqual([id]);
+    // asked while the pairing was still being finished, never after it said done
+    expect(talking.steps).toEqual(["adding"]);
+    const sealed = w.between.records.get(`device/${id}`);
+    const seam = w.approverDevice.devices();
+    const plain = sealed === undefined ? undefined : seam.openRecord("core", { use: "record", scope: "core", kind: "device", id, version: 1 }, sealed);
+    expect(plain === undefined ? undefined : seam.decodeValue(plain, 4096)).toMatchObject({ label: LABEL, talk: true });
+  });
+
+  it("gives it none when the person turns the line off: the record says talk false, and nothing is wrapped", async () => {
+    const talking: Talking = { browsers: [], steps: [] };
+    const w = await world(undefined, talking);
+    const shown = await computerShows(w, { be: false, bs: false });
+    w.approve.type();
+    w.approve.setTyped(shown.code);
+    w.approve.submit();
+    const claim = shown.run();
+    await until(() => w.approve.getSnapshot().step === "asking");
+    w.approve.chooseTalk(false);
+    expect(w.approve.getSnapshot().talk).toBe(false);
+    w.approve.approve();
+    const claimed = await claim;
+    const opened = claimed.pairing.openTransfer({ box: claimed.transfer, heads: [...w.between.heads] });
+    if (!opened.ok || opened.joined !== "web") {
+      throw new Error(opened.ok ? opened.joined : opened.code);
+    }
+    expect((await w.between.joiner.postHead(claimed.session.backendToken, opened.head)).ok).toBe(true);
+    await until(() => w.approve.getSnapshot().step === "added");
+    expect(talking.browsers).toEqual([]);
+    const id = encodeBase64url(claimed.entry.id as Uint8Array);
+    const sealed = w.between.records.get(`device/${id}`);
+    const seam = w.approverDevice.devices();
+    const plain = sealed === undefined ? undefined : seam.openRecord("core", { use: "record", scope: "core", kind: "device", id, version: 1 }, sealed);
+    expect(plain === undefined ? undefined : seam.decodeValue(plain, 4096)).toMatchObject({ label: LABEL, talk: false });
+  });
+
+  it("offers no chats line where the device wraps nothing, and its record says nothing of talk", async () => {
+    const w = await world();
+    const seen: unknown[] = [];
+    w.approve.subscribe(() => {
+      const now = w.approve.getSnapshot();
+      if (now.step === "asking") {
+        seen.push(now.talk);
+      }
+    });
+    const done = await approved(w, { be: false, bs: false });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((each) => each === undefined)).toBe(true);
+    const id = encodeBase64url(done.entry.id as Uint8Array);
+    const sealed = w.between.records.get(`device/${id}`);
+    const seam = w.approverDevice.devices();
+    const plain = sealed === undefined ? undefined : seam.openRecord("core", { use: "record", scope: "core", kind: "device", id, version: 1 }, sealed);
+    expect(plain === undefined ? undefined : seam.decodeValue(plain, 4096)).not.toHaveProperty("talk");
+    done.joined.webDevice.drop();
+    done.joined.chain.drop();
   });
 
   it("web_flag_sent: the approval of a web computer says web: true", async () => {

@@ -84,27 +84,47 @@ export async function openChatAlert(host: ChatAlertHost, data: NoticeTaskData): 
       throw new Error("previews are off");
     }
     const now = host.now();
-    const opened = await host.openAlert(alert, now);
-    if (opened === undefined) {
-      throw new Error("the alert didn't open");
-    }
+    const opened = drawable(await host.openAlert(alert, now));
     // looked up and kept before a word is drawn, so two copies that arrive together don't both get past it
     if (host.alertSeen(opened.id)) {
       settle();
       return "seen";
     }
     host.rememberAlert(opened.id);
-    if (host.inFront(opened.from) || !(await host.signedIn().catch(() => false))) {
+    // a group's screen says it is in front by the group's name, a chat's by the other person's account
+    if (host.inFront(opened.group === undefined ? opened.from : opened.chat) || !(await host.signedIn().catch(() => false))) {
       settle();
       return "dropped";
     }
-    const { name, words, from, chat, id, at } = opened;
-    await host.showChat({ chat, from, name, words, id, at: Math.min(at, now), nid });
+    const { words, from, chat, id, at, group } = opened;
+    await host.showChat({ chat, from, name: senderOf(opened), words, id, at: Math.min(at, now), nid, ...(group === undefined ? {} : { group: group.name }) });
     return "shown";
   } catch {
     await host.showGeneric("chat", nid).catch(() => undefined);
     return "generic";
   }
+}
+
+/**
+ * An opened alert whose words may be drawn; throws for one that didn't open, and for a group's whose sender has no name: with no sender under it, it would
+ * look like a direct chat's under a name any member may give the group ("New message" instead).
+ */
+function drawable(opened: OpenedAlert | undefined): OpenedAlert {
+  if (opened === undefined) {
+    throw new Error("the alert didn't open");
+  }
+  if (opened.group !== undefined && opened.name === "") {
+    throw new Error("a group's sender with no name");
+  }
+  return opened;
+}
+
+/**
+ * Whom an opened alert is drawn as from: the name the person's own device keeps for a contact; in a group, a member who is no contact by the name they gave
+ * themselves, marked as their own word with "~" (the chats spec, rule 48). A group's alert with no name never gets this far (`openChatAlert`).
+ */
+export function senderOf(opened: OpenedAlert): string {
+  return opened.group?.own === true ? `~${opened.name}` : opened.name;
 }
 
 /** The spec the notification module draws from an opened notice. */

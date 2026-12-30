@@ -19,14 +19,19 @@ describe("pass_kind, the chats spec's vectors", () => {
       }
       return value;
     };
-    const kind = passKind({
+    // Where the person's Sylo lives is still an input, handed over as it is, and counts for nothing from 1.6 (rule 7); so does `full` from 1.7, which stands for
+    // a full device or a listed web device, as every asker is once rule 6's steps 3 and 4 passed.
+    const facts = {
       full: fact("full"),
       contact: fact("contact"),
       restricted: fact("restricted"),
       terms: fact("terms"),
       home: fact("home"),
       listed: fact("listed"),
-    });
+    };
+    // No case holds a device that is neither: it failed rule 6's step 3, and never asks for a pass.
+    expect(facts.full).toBe(true);
+    const kind = passKind(facts);
     expect(kind).toBe("expected" in vector ? vector.expected.get("can") : vector.error);
   });
 

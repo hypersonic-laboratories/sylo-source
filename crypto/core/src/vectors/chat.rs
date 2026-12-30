@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::peers::u32_of;
 use super::{Failure, In, Out, Outcome, Steady, Tape, Tree, misuse, to_map};
-use crate::alert::{self, Alert, GroupMember, Known, KnownGroup};
+use crate::alert::{self, Alert, GroupAlert, GroupMember, Known, KnownGroup};
 use crate::alert_keys::{self, GroupItem, MemberItem, Person};
 use crate::cbor::Map;
 use crate::chat::{self, Epoch, GroupParts, Left, LogPlace, Missed, RunPlace, SetOf};
@@ -16,7 +16,7 @@ use crate::secret::Secret;
 use crate::talk::{AlertKey, Holder, Keys, Number, Unchecked};
 
 /// The operations this file runs.
-pub(super) const OPERATIONS: [&str; 17] = [
+pub(super) const OPERATIONS: [&str; 18] = [
     "direct_chat",
     "chat_run",
     "make_key_set",
@@ -31,6 +31,7 @@ pub(super) const OPERATIONS: [&str; 17] = [
     "verify_card_entries",
     "card_good",
     "make_alert",
+    "make_group_alert",
     "open_alert",
     "seal_alert_keys",
     "open_alert_keys",
@@ -154,6 +155,16 @@ fn make_alert(inputs: In<'_>) -> Outcome {
     let said = Alert { chat: inputs.text("chat")?, id: inputs.array_of("id")?, words: inputs.text("words")?, card, to: &to, at: inputs.uint("at")? };
     let keys = keys_of(inputs, &Unchecked::decode(card)?.card.holder())?;
     Out::new().bytes("alert", &alert::make(&keys, &said, &mut Tape(inputs.bytes("random")?, 0))?).done()
+}
+
+fn make_group_alert(inputs: In<'_>) -> Outcome {
+    let card = inputs.bytes("card")?;
+    let to = inputs.byte_items("to")?.into_iter().map(|card| Ok(Unchecked::decode(card)?.card)).collect::<Result<Vec<_>, Failure>>()?;
+    let said = GroupAlert { chat: inputs.text("chat")?, id: inputs.array_of("id")?, words: inputs.text("words")?, card, to: &to, at: inputs.uint("at")? };
+    let keys = keys_of(inputs, &Unchecked::decode(card)?.card.holder())?;
+    let made = alert::make_group(&keys, &said, &mut Tape(inputs.bytes("random")?, 0))?;
+    let parts = made.parts.iter().map(|(account, part)| Tree::Map(Out::new().bytes("account", account).bytes("part", part).0));
+    Out::new().bytes("body", &made.body).tree("parts", Tree::Array(parts.collect())).done()
 }
 
 /// The alert secret `inputs` gives, with the account and the number it is of.
@@ -280,6 +291,7 @@ pub(super) fn run(operation: &str, inputs: In<'_>) -> Outcome {
         "verify_card_entries" => verify_card_entries(inputs),
         "card_good" => card_good(inputs),
         "make_alert" => make_alert(inputs),
+        "make_group_alert" => make_group_alert(inputs),
         "open_alert" => open_alert(inputs),
         "seal_alert_keys" => seal_alert_keys(inputs),
         "open_alert_keys" => open_alert_keys(inputs),

@@ -238,7 +238,7 @@ const list = () =>
       onOpen: noop,
     }),
   );
-const WHY: readonly WhyNot[] = ["link_again", "not_connected", "closed", "broken", "update", "shut"];
+const WHY: readonly WhyNot[] = ["link_again", "not_connected", "closed", "broken", "update", "shut", "elsewhere"];
 const why = () =>
   createElement(
     WebView,
@@ -314,6 +314,29 @@ describe("a chat's words", () => {
   it("offer a new invite for a link that has to be made again, and nothing to press for the rest", () => {
     const pressed = WHY.filter((each) => html(createElement(InBoxPlace, { why: each, name: "Sam", onInvite: noop })).includes('role="button"'));
     expect(pressed).toEqual(["link_again"]);
+  });
+
+  it("say under an empty chat in a browser what holds there, and a phone's words elsewhere (the chats spec, rule 55.9)", () => {
+    const person = { account: EXAMPLES.empty.account, name: EXAMPLES.empty.name, photo: undefined };
+    const browser = text(html(createElement(FirstMessage, { person, isBrowser: true })));
+    expect(browser).toContain("Your Sylo has no key to this chat. When it uses this computer, it can see this page and type in it.");
+    expect(browser).not.toContain("can’t read");
+    expect(text(html(createElement(FirstMessage, { person })))).toContain("Your Sylo can’t read this chat.");
+  });
+
+  it("say where a browser's chat is begun, with nothing to press, and offer Unlock where a browser's key page is locked", () => {
+    const elsewhere = html(createElement(InBoxPlace, { why: "elsewhere", name: "Sam", onInvite: noop }));
+    expect(text(elsewhere)).toContain("Start this chat in the Sylo app on your phone or computer.");
+    expect(elsewhere).not.toContain('role="button"');
+    let unlocked = 0;
+    const lock = { unlock: () => (unlocked += 1), isUnlocking: false };
+    const locked = html(createElement(InBoxPlace, { why: "shut", name: "Sam", onInvite: noop, lock }));
+    expect(text(locked)).toContain("Unlock to read your chats");
+    expect(text(locked)).not.toContain("can’t be opened");
+    expect(names(locked)).toContain("Unlock");
+    expect(unlocked).toBe(0);
+    // a phone's store that doesn't open has no lock: its words, as before
+    expect(text(html(createElement(InBoxPlace, { why: "shut", name: "Sam", onInvite: noop })))).toContain("This chat can’t be opened right now.");
   });
 });
 

@@ -5,6 +5,36 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **Two release modules: the Workers' and the key page's.** `sylo_crypto.wasm`, which every Worker, the backend, the web app, the extension and
+  the tools load, is now built with the crate's `workers` feature and leaves out the calls a key page makes with a web device's talk handle and
+  its store of chats (the client protocol's rule 1176): `Talk.openKeySet`, `makeKeySet`, `openInvite`, `openMessage`, `sealMessage`,
+  `openGroupName`, `openMemberName`, `makeRemoval`, `makeCardEntries`, `makeAlert` and `makeGroupAlert` (on a web device's handle) and
+  `WebDevice.sealChats` and `openChats`. Each throws there as a call the module has no operation for, as a native instance's calls already do.
+  The new export `@sylo/crypto/sylo_crypto_key_page.wasm` (and `loadKeyPageModule()` from `@sylo/crypto/node`) is the key page's module, the
+  build without the feature, which has them: the same bytes the one module was before. Only apps/keys loads it. A web device's other calls
+  (its rest, unlock, proofs, fills, and `openTalkWrap`, `sealTalkRest` and `openTalkRest`) stay in both. No other caller has to change: none
+  of them made those calls. The Workers' module is 91.5 KiB smaller raw (33.0 KiB compressed): 1689.6 KiB and 605.8 KiB by a local build.
+- **A browser's store of chats** (crypto objects spec, change `web-device-cache`, rule 199). New on `WebDevice`, in the module too:
+  `sealChats({ chain, slot, plaintext, now })` seals one of the store's device-cache envelopes, authenticated, to the current `vault` epoch,
+  with the web device's own id and `slot` as its context, and `openChats({ chain, slot, envelope })` opens one, authentication required. The
+  core makes the context; no scope, context or device comes from the caller. It is the envelope a phone seals for its own store. A slot is 1 to
+  226 characters from `!` to `~` (`malformed` otherwise). The core's version stays 7, and no caller has to change. The module grew by 3.0 KiB
+  raw (0.9 KiB compressed) to 1781.2 KiB and 633.2 KiB by a local build, within its budgets of 1782 and 640 KiB.
+- **A browser's chats** (crypto objects spec, change `web-talk`, rules 389 to 391). The core's version is 7. New on `WebDevice`, in the module too:
+  `openTalkWrap({ rotations, n, envelope })` opens a talk wrap the backend served to a web device's `Talk`, which holds the talk secret alone and
+  gives its number with `pk` and `spk` (`WebTalkKeys`, no `apk`); `sealTalkRest({ talk, rest })` and `openTalkRest({ rest, rotations, n, sealed })`
+  keep that secret in the key page's storage under a `RestKey` of the new purpose `"talk"`. The module now answers, for such a handle alone, the
+  calls a key page makes (the client protocol's rule 1176): `openKeySet`, `makeKeySet`, `openInvite`, `openMessage`, `sealMessage`,
+  `openGroupName`, `openMemberName`, `makeRemoval`, `makeCardEntries` that bring the other person's card, `makeAlert` and `makeGroupAlert`, each
+  checked against the newest card by `pk` and `spk`. A web device's handle refuses `sealAlertKeys`, `makeGroup` and an entry of its own person's
+  as its caller's misuse. On a native instance alone: `Talk.sealWrap({ chain, newest, device, now })` wraps a full device's talk secret for a web
+  entry of the chain's last head, under the account's newest card, and nothing while that card's `head` is past the chain (`stale_bundle`: fetch
+  the chain first) or for keys newer than it (`stale_card`); `BundleChain.talkTurnOwed(card)` says whether the account's card is owed a turn
+  because a browser listed at or after its `head` has left. Every card `makeTalk` and a rotation make carries `ext.head`, and `TalkCard` gives it
+  as `head` (null from a native core before version 7). No caller has to change.
+- **A group's alert, made once** (crypto objects spec, rule 388). On a native instance alone, on `Talk`: `makeGroupAlert({ chain, newest, chat,
+  id, words, to, at })`, the body once and a part for each card of `to`, in its order, each with its account (the chats spec, rule 50). The
+  words are cut until every part makes an alert of 2304 bytes with that body. `makeAlert` stays a direct chat's. No caller has to change.
 - **Groups** (crypto objects spec, change `groups`, rules 384 to 388). The core's version is 6. New on `SyloCrypto`, in the module too:
   `verifyGroupLog({ chat, entries, from, first })`, a group's log, whose `ChatLog` has `group` (`ChatGroup`: the maker, the members, the open
   invites and the hash of the group's name); `checkChatKeySet` gives a group's set's `out`, `missed` and `name`; and `decodeObject` takes
@@ -646,8 +676,13 @@ passes in or gets back (a secret it imports, a plaintext, a dev device's file) a
   const crypto = SyloCrypto.instantiate(await loadModule(), { environment: "staging" });
   ```
 
-`pnpm build:wasm` builds both `.wasm` files into `dist/wasm/` (they aren't committed), once the crate gates have passed in the same checkout
-(the root [`README.md`](../../README.md#set-up)); the Rust job in CI builds them after the crate gates.
+- **The key page** (apps/keys) loads `sylo_crypto_key_page.wasm` instead: its build (`build.mjs`) names that file, its tests take
+  `loadKeyPageModule()`. It is the release module with the calls a key page makes with a web device's talk handle and its store of chats (the
+  client protocol's rule 1176), which `sylo_crypto.wasm` leaves out: only a key page holds such a handle, so no Worker carries a chat's reading
+  side.
+
+`pnpm build:wasm` builds the three `.wasm` files into `dist/wasm/` (they aren't committed), once the crate gates have passed in the same
+checkout (the root [`README.md`](../../README.md#set-up)); the Rust job in CI builds them after the crate gates.
 `sylo_crypto_vectors.wasm` is the test build, with the core's vector dispatcher and the test-only inputs, and with the calls only a full
 device makes (a rotation, a line's statements, a card, talk keys), which the release module leaves out: the app's own tests run a phone's part
 on them. It isn't among the package's exports: the vector tests load it from `dist/wasm/` by path. `instantiate` refuses it unless the caller passes `allowTestInputs: true`, which

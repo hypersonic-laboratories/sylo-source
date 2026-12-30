@@ -38,16 +38,19 @@ import { BlockConfirm, Bones, FirstMessage, InBoxPlace, NotYetPlace, RemoveConfi
 import { type ChatMenuItem, chatActs, chatMenuItems, didNotGo } from "./chat-acts";
 import { accountOf, CHATS_HREF } from "./chat-address";
 import { useChatPeople } from "./chat-people";
-import { fullName, offlineWords, waitsWords } from "./chat-words";
+import { blockElsewhereWords, fullName, lostWords, offlineWords, waitsWords } from "./chat-words";
+import { useDeskFocus } from "./desk-pane";
+import { groupsFollowPeople } from "./groups-follow-people";
 import { useListedState } from "./listed-state";
 import { messageActs } from "./message-acts";
 import { PersonComposer } from "./PersonComposer";
 import { type HeadPerson, PersonHeader } from "./PersonHeader";
 import { PersonRow } from "./PersonRow";
-import { draftFor } from "./person-draft";
+import { draftFor, giveBack } from "./person-draft";
 import { type PersonThread, PersonThreadScope } from "./person-thread";
 import { newestSeen } from "./seen";
 import { createThreadRows, type LaidItem, layRow, type ThreadItem } from "./thread-rows";
+import { useChatsLock } from "./use-chats-lock";
 import { useDayNow } from "./use-day";
 import { useJump } from "./use-jump";
 import { useOlder } from "./use-older";
@@ -127,15 +130,17 @@ export function PersonChat({
   const isAlone = open?.view.isEmpty === true && open.view.writing.may && !isNotYet;
   const [isBlocking, setBlocking] = useState(false);
   const [isBlockBusy, setBlockBusy] = useState(false);
+  // a browser blocks nobody (the chats spec, rule 55.4; the people spec, rule 51), whatever it is handed: its menu says where that is done instead
+  const isBrowser = chats.isBrowser === true;
   const items: ChatMenuItem[] = chatMenuItems(listed, {
     mute: acts.mute,
     hide: acts.hide,
     page: page === undefined ? undefined : () => openSettingsPage(page),
     report: report === undefined ? undefined : () => report(),
-    block: block === undefined ? undefined : () => setBlocking(true),
+    block: block === undefined || isBrowser ? undefined : () => setBlocking(true),
   });
   const confirmBlock = () => {
-    if (block === undefined || isBlockBusy) return;
+    if (block === undefined || isBrowser || isBlockBusy) return;
     setBlockBusy(true);
     void block()
       .catch(() => ({ ok: false }))
@@ -146,7 +151,8 @@ export function PersonChat({
           setNote(didNotGo());
           return;
         }
-        // nobody is told: the chat leaves the list, and the screen goes back to it
+        // nobody is told: the chat leaves the list, and the screen goes back to it; in the person's groups their messages fold
+        groupsFollowPeople(chats);
         announce(PEOPLE_WORDS.blocked(fullName(name)), { shownIn: "live-region" });
         popOr(CHATS_HREF)();
       });
@@ -175,7 +181,15 @@ export function PersonChat({
         onLayout={onHeaderLayout}
       />
       <Toast message={note} onDone={() => setNote(null)} bottom={insets.bottom + NOTE_ROOM} />
-      {menu === null ? null : <ChatMenu label={t`Options for ${fullName(name)}`} at={menu} items={items} onClose={() => setMenu(null)} />}
+      {menu === null ? null : (
+        <ChatMenu
+          label={t`Options for ${fullName(name)}`}
+          at={menu}
+          items={items}
+          {...(isBrowser ? { note: blockElsewhereWords() } : {})}
+          onClose={() => setMenu(null)}
+        />
+      )}
       {isBlocking ? <BlockConfirm name={name} busy={isBlockBusy} onCancel={() => setBlocking(false)} onConfirm={confirmBlock} /> : null}
     </View>
   );
@@ -246,6 +260,11 @@ function Messages({
     [draft],
   );
   const mayWrite = view.writing.may && !isNotYet;
+  // a browser whose key page is locked: Unlock where the box was (./browser-lock.ts)
+  const lock = useChatsLock(chats);
+  // the desktop window: the box takes the typing as the chat opens in the main column (./desk-pane.ts)
+  const isFocused = useScreenFocused();
+  useDeskFocus(field, mayWrite, isFocused);
   const latest = useRef(items);
   latest.current = items;
   const { goTo, stop: stopJump } = useJump(listRef, latest, { hasMore: view.before !== "none", headerH });
@@ -288,8 +307,14 @@ function Messages({
     [store, thread, mayWrite, chat, say, report],
   );
 
+  // a message the store then turned back never goes: its words go back in the box, and the person is told (core/chats/face `send`)
   const send = (words: string): boolean => {
-    const isTaken = chat.send(words, answers?.key);
+    const answered = answers;
+    const isTaken = chat.send(words, answered?.key, () => {
+      giveBack(draft, words, answered);
+      answer(draft.answers);
+      say(lostWords());
+    });
     if (isTaken) answer(undefined);
     return isTaken;
   };
@@ -300,7 +325,7 @@ function Messages({
   ) : writing.may ? (
     <PersonComposer name={name} draft={draft} answers={answers} notes={notes} field={field} onSend={send} onDropAnswer={() => answer(undefined)} />
   ) : (
-    <InBoxPlace why={writing.why} name={name} onInvite={() => openSettingsPage("people")} />
+    <InBoxPlace why={writing.why} name={name} onInvite={() => openSettingsPage("people")} lock={lock} />
   );
   const renderHeld = useCallback(
     (item: ChatItem, prev: ChatItem | undefined) => (
@@ -325,7 +350,13 @@ function Messages({
           onVisibleIdsChange={onVisible}
           onTouched={stopJump}
           empty={
-            items.length > 0 ? undefined : view.isEmpty ? mayWrite ? <FirstMessage person={person} /> : null : view.isOffline || !writing.may ? null : <Bones />
+            items.length > 0 ? undefined : view.isEmpty ? (
+              mayWrite ? (
+                <FirstMessage person={person} isBrowser={chats.isBrowser === true} />
+              ) : null
+            ) : view.isOffline || !writing.may ? null : (
+              <Bones />
+            )
           }
           restsAtFoot={view.before === "none" && !keepPlace}
           composer={composer}

@@ -359,7 +359,8 @@ export const CONTACT_LIMITS = {
  * cards (under one identity) and the first statements an account stores in a UTC day, the `put_line` and the `get_person` requests an
  * account makes in an hour, how long a replaced card or line is kept, the most test pairs a deployment names, and from 1.74 the most
  * different peer signing keys the cards of one epoch the history holds may carry (rule 203). From change `chats`, the talk cards (under one
- * identity) an account stores in a UTC day (rule 236). The same in lab.
+ * identity) an account stores in a UTC day (rule 236). From change `web-own-talk-card`, the reads of its own account's record a web device
+ * makes in an hour, counted apart from the account's (rule 204). The same in lab.
  */
 export const PERSON_LIMITS = {
   page: 256,
@@ -369,9 +370,12 @@ export const PERSON_LIMITS = {
   firstStatementsPerDay: 20,
   lineAttemptsPerHour: 60,
   readsPerHour: 600,
+  webReadsPerHour: 1200,
   keptMs: 7_776_000_000,
   testPairs: 64,
 } as const;
+/** The most talk wraps the backend holds for one web device (rule 244, from change `talk-wraps`): a 1025th is `quota_exceeded`. */
+export const TALK_WRAPS_PER_DEVICE = 1024;
 /** What replaced a card (rule 205): a card of a higher epoch, a rotation, or a line started over. */
 export const cardReplacements = ["card", "rotation", "line"] as const;
 /** A Slack workspace's id, as Slack names it (rule 216). */
@@ -452,6 +456,10 @@ const pathParams = {
   id: idText,
   /** A scope's epoch in a path (`put_scope_wrap`, rule 149): a decimal integer from 1 to 4294967295. */
   epoch: decimal(1, MAX_U32),
+  /** A talk wrap's count of rotations in a path (`put_talk_wrap`, rule 244): a decimal integer from 0 to 4294967295. */
+  rotations: decimal(0, MAX_U32),
+  /** A talk wrap's number in a path (`put_talk_wrap`, rule 244): a decimal integer from 1 to 4294967295. */
+  n: decimal(1, MAX_U32),
   device: z
     .string()
     .length(22)
@@ -513,6 +521,8 @@ export const putCardBodySchema = z.strictObject({ card: bytes(1, 4096) });
 export const putLineBodySchema = z.strictObject({ statement: bytes(1, 2048) });
 /** `put_talk_card` (rule 236): a talk card (crypto objects rule 375), which the backend checks against the stored chain. */
 export const putTalkCardBodySchema = z.strictObject({ card: bytes(1, 2048) });
+/** A talk wrap (rule 244, from change `talk-wraps`; crypto objects rule 389): an envelope of a talk secret, at most 1024 bytes. */
+export const putTalkWrapBodySchema = z.strictObject({ envelope: bytes(1, 1024) });
 /** The highest core version a registration takes (rule 24): far past any the crypto core will say, and within a 32-bit column. */
 export const CORE_VERSION_MAX = 65_535;
 /** A device's registration (rule 24): its platform and, from 1.51, the version of its crypto core, which a device that predates it leaves out. */
@@ -1239,6 +1249,11 @@ export const responseSchemas = {
   put_card: z.looseObject({ epoch: integer(1, MAX_U32), at: time }),
   put_line: z.looseObject({ n: integer(0, MAX_U32), line: encoded(32) }),
   put_talk_card: z.looseObject({ rotations: integer(0, MAX_U32), n: integer(1, MAX_U32), at: time }),
+  put_talk_wrap: empty,
+  get_talk_wraps: z.looseObject({
+    wraps: z.array(z.looseObject({ rotations: integer(0, MAX_U32), n: integer(1, MAX_U32), envelope: encoded() })).max(TALK_WRAPS_PER_DEVICE),
+  }),
+  delete_talk_wraps: empty,
   get_people_self: z.looseObject({
     blocks: z.array(encoded(32)).max(MAX_BLOCKS),
     restricted: z.boolean(),
@@ -1784,6 +1799,18 @@ export const routes: readonly Route[] = [
     proof: true,
     bodyLimit: 4096,
     body: putTalkCardBodySchema,
+  }),
+  // From change `talk-wraps` (rule 244): a web device's talk secrets, which a full device puts and takes back, and the web device alone reads.
+  route("put_talk_wrap", "PUT", "/v1/talk-wraps/{device}/{rotations}/{n}", "Store the wrap of a talk secret for a web device", {
+    ...appOnly,
+    proof: true,
+    bodyLimit: 4096,
+    body: putTalkWrapBodySchema,
+  }),
+  route("get_talk_wraps", "GET", "/v1/talk-wraps/{device}", "The talk wraps held for a web device, read by that device", { ...appOnly, proof: true }),
+  route("delete_talk_wraps", "DELETE", "/v1/talk-wraps/{device}", "Delete every talk wrap of a web device, when its chats are taken back", {
+    ...appOnly,
+    proof: true,
   }),
   route("get_people_self", "GET", "/v1/people/self", "What a person's own Sylo needs to run the route: its blocks, standing, card, contacts and test pairs", {
     callers: SERVICE,

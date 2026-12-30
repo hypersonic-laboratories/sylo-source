@@ -298,13 +298,16 @@ export type NoticeKind = "message" | "card" | "task";
 /**
  * A notification the page asks the app to show while the person isn't looking at the window. The app shows `title` and `body` only while
  * the previews setting is on (it reads the setting itself); off, it shows "Your Sylo" and the fixed words for `kind`.
+ *
+ * `chat` is a message in a chat with a person or a group (the chats spec, rule 54): shown whether or not the window is looked at, as the page decides
+ * that by the chat open in front; titled with the contact's or the group's name, and off, or with no name, it says "New message" and names nobody.
  */
 export interface DesktopNotice {
-  readonly kind: NoticeKind;
-  /** Your Sylo's name. */
+  readonly kind: NoticeKind | "chat";
+  /** Your Sylo's name; for `chat`, the person's own name for the contact, or the group's. */
   readonly title: string;
   readonly body: string;
-  /** `main`, or a side chat's id. */
+  /** `main`, or a side chat's id; for `chat`, a number the page gave the chat for this run, never its name or id (features/people-chats/desk-alerts.ts). */
   readonly chat: string;
 }
 

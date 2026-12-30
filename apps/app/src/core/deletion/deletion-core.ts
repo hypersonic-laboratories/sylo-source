@@ -124,9 +124,13 @@ export class DeletionCore {
     return this.#reading;
   }
 
-  /** Asks for the account's deletion, signed after the person's check on this device. */
-  ask(): Promise<DeletionOutcome> {
-    return this.#change("asking", "POST", DELETION_WORDS.askPrompt, async (answer) => {
+  /**
+   * Asks for the account's deletion, signed after the person's check on this device. `first` runs once the check passed and before the request goes (the
+   * person's groups are handed on then, chats spec rule 47): false, and nothing is asked, with `groups_unreached` as the problem; a check the person
+   * cancelled runs nothing.
+   */
+  ask(first?: () => Promise<boolean>): Promise<DeletionOutcome> {
+    return this.#change("asking", "POST", DELETION_WORDS.askPrompt, first, async (answer) => {
       if (answer.kind !== "deletion" || answer.deletion === undefined) {
         return { ok: false, problem: problemOf(answer) };
       }
@@ -136,7 +140,7 @@ export class DeletionCore {
 
   /** Cancels the account's pending deletion, signed after the person's check on this device. */
   cancel(): Promise<DeletionOutcome> {
-    return this.#change("cancelling", "DELETE", DELETION_WORDS.cancelPrompt, async (answer) => {
+    return this.#change("cancelling", "DELETE", DELETION_WORDS.cancelPrompt, undefined, async (answer) => {
       if (answer.kind === "deletion") {
         await this.#forget();
         this.#set({ status: "none" });
@@ -155,13 +159,22 @@ export class DeletionCore {
     busy: "asking" | "cancelling",
     method: "POST" | "DELETE",
     prompt: string,
+    first: (() => Promise<boolean>) | undefined,
     then: (answer: DeletionAnswer) => Promise<DeletionOutcome>,
   ): Promise<DeletionOutcome> {
     this.#busy = busy;
     this.#changes += 1;
     this.#set(withoutExtras(this.#snapshot));
     const outcome = await this.#sign(method, prompt)
-      .then(async (proof) => ("problem" in proof ? proof : then(await (method === "POST" ? askDeletion : cancelDeletion)(this.#source.target, proof.proof))))
+      .then(async (proof): Promise<DeletionOutcome> => {
+        if ("problem" in proof) {
+          return proof;
+        }
+        if (first !== undefined && !(await first())) {
+          return { ok: false, problem: "groups_unreached" };
+        }
+        return then(await (method === "POST" ? askDeletion : cancelDeletion)(this.#source.target, proof.proof));
+      })
       .catch((): DeletionOutcome => ({ ok: false, problem: "failed" }));
     this.#busy = undefined;
     this.#changes += 1;

@@ -556,8 +556,16 @@ export class ChatStore {
     this.settle(account, "ask");
   }
 
-  /** The state an account's own object told with a head's number, unless a head as new said one before (rule 17). */
-  setPaused(account: string, paused: boolean, head: number): void {
+  /**
+   * The state an account's own object told with a head's number, unless a head as new said one before (rule 17). A lift the chat asked for after it refused a message
+   * for the pause (`lifts`) is taken whatever its number, and the higher of the two numbers is kept: from 1.6 no own object says `paused`, and the one that answers
+   * may have lost the number it gave.
+   */
+  setPaused(account: string, paused: boolean, head: number, lifts = false): void {
+    if (lifts && !paused) {
+      this.#run("UPDATE members SET paused = 0, head = max(head, ?1) WHERE account = ?2", head, account);
+      return;
+    }
     this.#run("UPDATE members SET paused = ?1, head = ?2 WHERE account = ?3 AND head < ?2", paused ? 1 : 0, head, account);
   }
 

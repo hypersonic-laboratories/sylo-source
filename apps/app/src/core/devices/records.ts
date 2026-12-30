@@ -34,6 +34,11 @@ export interface Names {
    */
   readonly synced?: boolean;
   readonly scopes?: readonly string[];
+  /**
+   * A web device's only, from backend API change `talk-wraps` (rule 152; the chats spec, rule 55): whether the person gave this browser their chats with
+   * people, which a full device posts talk wraps for. A record without it, as one an older build wrote, is `false`.
+   */
+  readonly talk?: boolean;
 }
 
 /** A record read and opened: its id, its version, and what it says. */
@@ -99,14 +104,7 @@ export function namesOf(value: unknown): Names | undefined {
   const place: unknown = Reflect.get(value, "place");
   // a machine that isn't an id is read as none, never as a record that doesn't open: the name and place are still the person's
   const machine: unknown = Reflect.get(value, "machine");
-  const synced: unknown = Reflect.get(value, "synced");
-  const scopes: unknown = Reflect.get(value, "scopes");
-  const kept = {
-    ...(isMachineId(machine) ? { machine } : {}),
-    ...webMembers(value),
-    ...(typeof synced === "boolean" ? { synced } : {}),
-    ...(isScopeList(scopes) ? { scopes } : {}),
-  };
+  const kept = { ...(isMachineId(machine) ? { machine } : {}), ...webMembers(value), ...webDeviceMembers(value) };
   if (!isText(label)) {
     return undefined;
   }
@@ -125,6 +123,18 @@ export function namesOf(value: unknown): Names | undefined {
   return { label, place: { country, ...(region === undefined ? {} : { region }), ...(city === undefined ? {} : { city }) }, ...kept };
 }
 
+/** A web device's own members (backend API spec, rule 152): whether its passkey may sync, the scopes of its join, and whether it was given chats. */
+function webDeviceMembers(value: object): Pick<Names, "synced" | "scopes" | "talk"> {
+  const synced: unknown = Reflect.get(value, "synced");
+  const scopes: unknown = Reflect.get(value, "scopes");
+  const talk: unknown = Reflect.get(value, "talk");
+  return {
+    ...(typeof synced === "boolean" ? { synced } : {}),
+    ...(isScopeList(scopes) ? { scopes } : {}),
+    ...(typeof talk === "boolean" ? { talk } : {}),
+  };
+}
+
 /** `names` as the record's canonical CBOR map, through the crypto core; a region or city that doesn't fit is left out, as the edge leaves it. */
 /** A web login's own members: the computer its browser named, and whether the person named it themselves. */
 function webMembers(value: object): Pick<Names, "computer" | "own"> {
@@ -141,6 +151,7 @@ function plaintextOf(device: DevicesDevice, names: Names): Uint8Array | undefine
     ...(names.own === true ? { own: true } : {}),
     ...(typeof names.synced === "boolean" ? { synced: names.synced } : {}),
     ...(isScopeList(names.scopes) ? { scopes: [...names.scopes] } : {}),
+    ...(typeof names.talk === "boolean" ? { talk: names.talk } : {}),
     ...(place === undefined
       ? {}
       : {

@@ -72,6 +72,17 @@ export interface Relay {
     device: Uint8Array,
     prove: Prove,
   ): Promise<Answered<readonly { readonly scope: string; readonly epoch: number; readonly envelope: Uint8Array }[]>>;
+  /** The talk wraps held for this device (backend API rule 244, from change `talk-wraps`), read with its request proof, oldest number first. */
+  getTalkWraps(
+    backendToken: string,
+    device: Uint8Array,
+    prove: Prove,
+  ): Promise<Answered<readonly { readonly rotations: number; readonly n: number; readonly envelope: Uint8Array }[]>>;
+  /**
+   * The newest talk card of the device's own account (backend API rules 148, 204 and 237), read with the session's backend token: its bytes, or null
+   * when the account has none. An answer for another account is `unexpected`. The page takes it on no one's word: it checks it on its own chain.
+   */
+  getOwnTalkCard(backendToken: string, account: Uint8Array): Promise<Answered<Uint8Array | null>>;
   /** Sends a retire statement to the edge (rule 150): no token, the edge verifies the statement. */
   edgeCancel(account: Uint8Array, cancel: Uint8Array): Promise<Answered<Record<string, never>>>;
   /** New session tokens for the claimed session's secret (`/auth/token`). */
@@ -79,6 +90,8 @@ export interface Relay {
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
+/** `get_person`'s `n` past any line's tip, so the record comes with no line statement: the page reads only its talk card. */
+const PAST_EVERY_LINE = 4_294_967_295;
 const MAX_PAGES = 20;
 const CODE = /^[a-z_]{1,40}$/;
 
@@ -243,6 +256,26 @@ export function httpRelay(input: { readonly api: string; readonly edge: string; 
           ? wraps.map((wrap) => ({ scope: wrap.scope, epoch: wrap.epoch, envelope: wrap.envelope ?? new Uint8Array() }))
           : undefined;
       }),
+    getTalkWraps: async (backendToken, device, prove) =>
+      answered(await proven("GET", `/v1/talk-wraps/${encodeBase64url(device)}`, undefined, backendToken, prove), responseSchemas.get_talk_wraps, (data) => {
+        const wraps = data.wraps.map((wrap) => ({ rotations: wrap.rotations, n: wrap.n, envelope: bytesOf(wrap.envelope) }));
+        return wraps.every((wrap) => wrap.envelope !== undefined)
+          ? wraps.map((wrap) => ({ rotations: wrap.rotations, n: wrap.n, envelope: wrap.envelope ?? new Uint8Array() }))
+          : undefined;
+      }),
+    getOwnTalkCard: async (backendToken, account) => {
+      const own = encodeBase64url(account);
+      return answered(
+        await api({ method: "GET", target: `/v1/people/${own}?n=${PAST_EVERY_LINE}`, bearer: backendToken }),
+        responseSchemas.get_person,
+        (data) => {
+          if (data.account !== own) {
+            return undefined;
+          }
+          return data.talk === undefined ? null : bytesOf(data.talk);
+        },
+      );
+    },
     edgeCancel: async (account, cancel) =>
       answered(
         await send(fetchFn, {

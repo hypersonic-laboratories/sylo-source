@@ -574,6 +574,7 @@ export type LogEvent =
   | "cancel.taken"
   | "vault.connection"
   | "cancel.unposted"
+  | "cancel.after_failed"
   | "watch.woke"
   | "watch.facts"
   | "watch.brief"
@@ -832,12 +833,13 @@ export function logEvent(event: LogEvent, fields: LogFields): void {
 export const REDACTED = "redacted";
 
 /**
- * The shapes of a credential in a string: a connection's offered token (`sylo.bearer.`), an Authorization value, and a session token or any JWT
- * (three base64url parts joined by dots, the signature last). No event carries one; a field that ever does is written as `REDACTED`, whatever
- * else it holds, so a mistake in a log site can't put a device's token in Workers Logs or the record.
+ * The shapes of a credential in a string: a connection's offered token (`sylo.bearer.`), a chat socket's offered pass or proof (`sylo.pass.`, `sylo.proof.`),
+ * an Authorization value, and a session token or any JWT (three base64url parts joined by dots, the signature last). No event carries one; a field that ever
+ * does is written as `REDACTED`, whatever else it holds, so a mistake in a log site can't put a device's token in Workers Logs or the record.
  */
 const CREDENTIAL_SHAPES: readonly RegExp[] = Object.freeze([
   /sylo\.bearer\./iu,
+  /sylo\.(?:pass|proof)\./iu,
   /\bbearer\s+\S/iu,
   /[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{40,}/u,
 ]);

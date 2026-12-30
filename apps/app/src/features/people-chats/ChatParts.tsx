@@ -11,13 +11,15 @@ import { useLanguageUpdates } from "@/i18n/updates";
 import { Button, Text } from "@/ui";
 import { Skeleton, SkeletonBlock } from "@/ui/Skeleton";
 import { PEOPLE_WORDS } from "../people/people-words";
-import { blockWords, notYetWords, removeWords, shortName, whyWords } from "./chat-words";
+import type { ChatsLock } from "./browser-lock";
+import { blockWords, noKeyWords, notYetWords, removeWords, shortName, whyWords } from "./chat-words";
+import { LockedPlace } from "./LockedPlace";
 import type { HeadPerson } from "./PersonHeader";
 
 /** The person in the middle of a chat nobody has written in (pt). */
 const FIRST_DISC = 96;
 
-export function FirstMessage({ person }: { person: HeadPerson }) {
+export function FirstMessage({ person, isBrowser = false }: { person: HeadPerson; isBrowser?: boolean }) {
   useLanguageUpdates();
   const first = shortName(person.name);
   return (
@@ -26,8 +28,8 @@ export function FirstMessage({ person }: { person: HeadPerson }) {
       <Text variant="title.large" align="center" accessibilityRole="header" style={styles.title}>
         <Trans>Say hi to {first}</Trans>
       </Text>
-      <Text variant="body" color="secondary" align="center">
-        <Trans>Your Sylo can’t read this chat.</Trans>
+      <Text variant="body" color="secondary" align="center" style={styles.noKey} testID="no-key">
+        {noKeyWords(isBrowser)}
       </Text>
     </View>
   );
@@ -42,9 +44,13 @@ export function Lines({ of }: { of: readonly string[] }) {
   ));
 }
 
-/** Why nothing can be written, where the box was. A new link is the one thing a person can do about any of it here. */
-export function InBoxPlace({ why, name, onInvite }: { why: WhyNot; name: string | undefined; onInvite: () => void }) {
+/**
+ * Why nothing can be written, where the box was. A new link is the one thing a person can do about most of it here; a browser whose key page is locked
+ * (`lock`) is unlocked instead.
+ */
+export function InBoxPlace({ why, name, onInvite, lock }: { why: WhyNot; name: string | undefined; onInvite: () => void; lock?: ChatsLock | undefined }) {
   useLanguageUpdates();
+  if (why === "shut" && lock !== undefined) return <LockedPlace lock={lock} />;
   return (
     <View style={styles.place} testID={`no-box-${why}`}>
       <View style={styles.why} accessibilityLiveRegion="polite">
@@ -153,6 +159,8 @@ const BUBBLE_H = 40;
 const styles = StyleSheet.create({
   first: { alignItems: "center", paddingHorizontal: space[24] },
   title: { marginTop: 20, marginBottom: 6 },
+  // a browser's line runs two: no wider than the lines over the box, so it breaks as a sentence and not under one word
+  noKey: { maxWidth: LINE_W },
   place: { gap: 16, paddingTop: 12, paddingBottom: 8 },
   why: { alignItems: "center", paddingHorizontal: space[24] },
   // the empty view centres what is in it: these fill it, to stand at its foot

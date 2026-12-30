@@ -3,14 +3,19 @@
 // second and the Sylo drops what it holds from that account unopened (rule 40). The backend's list is the person's list: the act's answer is
 // the backend's, and the frame is never awaited by it. Where the Sylo can't be told now (no connection that speaks `contacts`, a computer
 // asleep, an answer that didn't come) nothing is retried here: the Sylo reads the whole blocked list from the backend at each activation,
-// and again once 60 s have passed since its last read (rule 45), so the backend's word reaches it all the same, only later.
+// and again once 60 s have passed since its last read (rule 45), so the backend's word reaches it all the same, only later. The account's own
+// object is nudged as well (`nudge`, the chats spec, rule 25), so a relay whose computer is away asks the backend again within about 10 s.
 import { appLog } from "../diagnostics/app-log.ts";
 import type { PeopleBackend } from "./backend.ts";
 import type { ContactsClient } from "./contacts-client.ts";
 
-/** `people`, whose block and unblock tell the Sylo through `client` once the backend took them; every other call as it was. */
-export function blocksTellSylo(people: PeopleBackend, client: () => Pick<ContactsClient, "set"> | undefined): PeopleBackend {
+/**
+ * `people`, whose block and unblock tell the Sylo through `client` once the backend took them, and then `nudge` the account's own object, which names nobody;
+ * every other call as it was.
+ */
+export function blocksTellSylo(people: PeopleBackend, client: () => Pick<ContactsClient, "set"> | undefined, nudge?: () => void): PeopleBackend {
   const tell = (op: "add" | "remove", account: string): void => {
+    nudge?.();
     const told = client()?.set({ list: "blocked", op, account });
     if (told === undefined) {
       appLog.record("people.pins", { outcome: "not_told", step: op === "add" ? "block" : "unblock", code: "no_chat" });

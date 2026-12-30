@@ -2775,7 +2775,11 @@ msgid "Changed files"
 msgstr "Archivos cambiados"
 
 #: src/apps/code/PanelDock.web.tsx
+msgid "Changes"
+msgstr "Cambios"
+
 #: src/features/hands/words.ts
+msgctxt "an app may change files without asking"
 msgid "Changes"
 msgstr "Cambia"
 
@@ -2811,6 +2815,10 @@ msgstr "chats"
 #: src/features/hub/words.ts
 msgid "Chats"
 msgstr "Chats"
+
+#: src/core/pairing/words.ts
+msgid "Chats with people"
+msgstr "Chats con personas"
 
 #: src/apps/code/readiness.ts
 msgid "Check again"
@@ -3102,9 +3110,13 @@ msgid "Clover"
 msgstr "Trébol"
 
 #: src/apps/registry.ts
-#: src/core/auth/sign-in-screen.tsx
 #: src/features/hub/words.ts
 #: src/nav/tab-table.ts
+msgid "Code"
+msgstr "Código"
+
+#: src/core/auth/sign-in-screen.tsx
+msgctxt "a one-time code you were sent"
 msgid "Code"
 msgstr "Código"
 
@@ -3586,6 +3598,7 @@ msgid "Create section"
 msgstr "Crear sección"
 
 #: src/apps/code/thread/stepGroup.ts
+msgctxt "a step a coding session took"
 msgid "Created"
 msgstr "Creó"
 
@@ -4422,6 +4435,7 @@ msgid "Having trouble"
 msgstr "Con problemas"
 
 #: src/features/routines/default-words.ts
+msgctxt "a routine's name"
 msgid "Heads-up"
 msgstr "Aviso"
 
@@ -5124,6 +5138,10 @@ msgstr "Omite sus horarios hasta que la reanudes. Sigue firmada."
 #: src/core/pairing/words.ts
 msgid "It stays on your account for {days} days and locks after 15 minutes without use. You can renew it from your phone or remove it any time in Devices."
 msgstr "Permanece en tu cuenta durante {days} días y se bloquea tras 15 minutos sin usarse. Puedes renovarla desde tu teléfono o quitarla cuando quieras en Dispositivos."
+
+#: src/core/devices/words.ts
+msgid "It stays on your account, and it can still open the messages sent before this, even ones it hasn't loaded yet. It can't read what's sent once each chat moves to new keys. To cut it off completely, remove it."
+msgstr "Sigue en tu cuenta y todavía puede abrir los mensajes enviados antes de esto, incluso los que aún no ha cargado. No puede leer lo que se envíe cuando cada chat pase a llaves nuevas. Para cortarle el acceso por completo, quítalo."
 
 #: src/core/pairing/words.ts
 msgid "It stays until you end it. Any of your devices can end it. You can rename it in Settings, Devices."
@@ -6177,8 +6195,16 @@ msgid "Never trashes"
 msgstr "Nunca manda a la papelera"
 
 #: src/apps/code/ChangesPane.web.tsx
+msgid "New"
+msgstr "Nuevo"
+
 #: src/apps/code/CodeApp.tsx
+msgctxt "start a new coding session"
+msgid "New"
+msgstr "Nuevo"
+
 #: src/apps/pod/UpdateSheet.tsx
+msgctxt "what an update adds"
 msgid "New"
 msgstr "Novedades"
 
@@ -6662,6 +6688,7 @@ msgid "now"
 msgstr "ahora"
 
 #: src/features/installed/InstalledItemScreen.tsx
+msgctxt "how it stands now"
 msgid "Now"
 msgstr "Ahora"
 
@@ -7348,6 +7375,7 @@ msgid "phone"
 msgstr "teléfono"
 
 #: src/apps/code/BrowserPanel.web.tsx
+msgctxt "a screen size"
 msgid "Phone"
 msgstr "Teléfono"
 
@@ -7421,6 +7449,7 @@ msgid "Pinned"
 msgstr "Fijado"
 
 #: src/features/installed/InstalledItemScreen.tsx
+msgctxt "where it shows in the app"
 msgid "Place"
 msgstr "Lugar"
 
@@ -7827,6 +7856,7 @@ msgid "Remove your bucket first. Files kept there can't move with your Sylo yet.
 msgstr "Primero quita tu bucket. Los archivos guardados allí todavía no pueden moverse con tu Sylo."
 
 #: src/apps/code/ChangesPane.web.tsx
+msgctxt "a line taken out of a file"
 msgid "Removed"
 msgstr "Eliminada"
 
@@ -7915,6 +7945,7 @@ msgid "Replying to: {title}"
 msgstr "Respondiendo a: {title}"
 
 #: src/features/hub/words.ts
+msgctxt "a written report"
 msgid "Report"
 msgstr "Informe"
 
@@ -9444,6 +9475,10 @@ msgstr "Luego Sylo pide conectarse y tú lo apruebas aquí. No hay que escribir 
 msgid "Sylo was moved after it opened. Quit it and open it again to update."
 msgstr "Sylo se movió después de abrirse. Ciérralo y ábrelo de nuevo para actualizar."
 
+#: src/core/devices/words.ts
+msgid "Sylo will finish this shortly. To cut it off now, remove this browser."
+msgstr "Sylo lo terminará en breve. Para cortarle el acceso ahora, quita este navegador."
+
 #: src/core/rotation/words.ts
 msgid "Sylo will make new recovery words and show them once this is done. Your old words stop working."
 msgstr "Sylo creará palabras de recuperación nuevas y las mostrará cuando esto termine. Tus palabras anteriores dejarán de funcionar."
@@ -9474,6 +9509,18 @@ msgstr "Tableta"
 msgid "Tabs"
 msgstr "Pestañas"
 
+#: src/core/devices/words.ts
+msgid "Take back chats"
+msgstr "Retirar los chats"
+
+#: src/core/devices/words.ts
+msgid "Take back chats from this browser?"
+msgstr "¿Retirar los chats de este navegador?"
+
+#: src/core/devices/words.ts
+msgid "Take chats back"
+msgstr "Retirar los chats"
+
 #: src/features/background/BrowserPreview.tsx
 #: src/features/background/footer.ts
 msgid "Take control"
@@ -9486,6 +9533,10 @@ msgstr "Tomar el control de nuevo"
 #: src/features/installed/model.ts
 msgid "Take your messages at any time, while work is running"
 msgstr "Recibir tus mensajes en cualquier momento, aunque haya trabajo en marcha"
+
+#: src/core/devices/words.ts
+msgid "Taking chats back didn't finish. Try again, or remove this browser to cut it off."
+msgstr "No se terminó de retirar los chats. Inténtalo de nuevo, o quita este navegador para cortarle el acceso."
 
 #: src/features/hub/words.ts
 msgid "Tap one to try it."
@@ -10247,6 +10298,10 @@ msgstr "Este navegador no puede ejecutar lo que necesita el inicio de sesión de
 #: src/core/companion/login-words.ts
 msgid "This browser dropped its login, as it does when its disk is full or its site data is cleared. Log in again."
 msgstr "Este navegador perdió su sesión, algo que pasa cuando el disco está lleno o se borran los datos del sitio. Inicia sesión de nuevo."
+
+#: src/core/pairing/words.ts
+msgid "This browser gets your chats too. Once it's unlocked it can read and send in them, and a browser extension allowed on that page can read them while it's unlocked."
+msgstr "Este navegador también recibe tus chats. Una vez desbloqueado puede leerlos y escribir en ellos, y una extensión del navegador con permiso en esa página puede leerlos mientras está desbloqueado."
 
 #: src/core/companion/storage-notice.ts
 #: src/session/StorageNotice.tsx
@@ -11317,6 +11372,7 @@ msgid "used"
 msgstr "usado"
 
 #: src/apps/code/thread/stepGroup.ts
+msgctxt "a step a coding session took"
 msgid "Used"
 msgstr "Usó"
 

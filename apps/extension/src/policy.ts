@@ -1,9 +1,19 @@
 // What the extension decides for itself, whatever the cloud sends: which addresses it never visits, and which keys it never sends. Pure functions of their arguments, so each rule has a test that fails without it.
 import { MAX_UPLOAD_BYTES } from "@sylo/protocol/box/ops";
+import { PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE } from "@sylo/protocol/deployments";
 import { LOCAL } from "./remote-config.ts";
 
 /** Why a call or navigation was turned away, as the `detail` of a `person_active` refusal. `observe_only` is no longer raised here (the edge decides on identity pages first); it stays for older edges. */
-export type Declined = "host_not_allowed" | "private_address" | "observe_only" | "key_refused" | "text_refused" | "hand_over" | "frame_not_allowed" | "no_call";
+export type Declined =
+  | "host_not_allowed"
+  | "private_address"
+  | "sylo_origin"
+  | "observe_only"
+  | "key_refused"
+  | "text_refused"
+  | "hand_over"
+  | "frame_not_allowed"
+  | "no_call";
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // Addresses
@@ -39,6 +49,32 @@ export function isPrivateName(rawHost: string): boolean {
     return true;
   }
   return LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The Sylo app and its key page (the browser-box spec, change `no-sylo-origins`)
+
+/**
+ * The origins of the Sylo app and its key page that every build refuses, whatever it was built for: production's and staging's, from the deployment table.
+ * The dev deployment's, and those of the deployment a build was made for, are written in by the build (app-origins.ts `refusedOrigins`), as no app reads the
+ * dev table at run time.
+ */
+export const SYLO_ORIGINS: readonly string[] = [PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE];
+
+/**
+ * The hosts of `SYLO_ORIGINS` and of the https origins a build adds. A host, not an origin: the same host on another port shares its cookies, so no port
+ * of it is a site Sylo works on. A look-alike (a name under one of them, or a name they sit under) is another host, and loads as any site does.
+ */
+export function syloHosts(added: readonly string[] = []): ReadonlySet<string> {
+  return new Set([...SYLO_ORIGINS, ...added].flatMap((origin) => httpsHostOf(origin) ?? []));
+}
+
+const FLOOR_HOSTS = syloHosts();
+
+/** Whether `host` is the Sylo app's or its key page's: one of `hosts` (`syloHosts`), and always one of production's or staging's. */
+export function isSyloHost(rawHost: string, hosts: ReadonlySet<string> = FLOOR_HOSTS): boolean {
+  const host = normalizeHost(rawHost);
+  return FLOOR_HOSTS.has(host) || hosts.has(host);
 }
 
 /**

@@ -8,7 +8,8 @@
 //   words, that they aren't connected any more. Never that the person left Sylo. Where nothing says why, the Sylo also forgets every
 //   record from and to that account (rule 73); every other end here keeps them, so a report after it still has its evidence.
 // The backend's part is done first; what the Sylo and the records still owe waits in the outbox when they can't be reached (./outbox.ts),
-// such as a Sylo on a computer that is asleep. A phone and the desktop app may remove and block; a web device changes nothing (rule 51).
+// such as a Sylo on a computer that is asleep. Once the backend took the person's own removal or block, their own object is nudged to ask
+// it again (the chats spec, rule 25), so a relay whose computer is away holds it within about 10 s. A phone and the desktop app may remove and block; a web device changes nothing (rule 51).
 // Your Sylo never does any of this (rule 31).
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { appLog } from "../diagnostics/app-log.ts";
@@ -108,6 +109,7 @@ export async function removeContact(ctx: LinksContext, id: string): Promise<Ende
   if (!deleted.ok) {
     return { ok: false, code: codeOf(deleted) };
   }
+  ctx.fresh?.();
   await removeHere(ctx, [contact]);
   return { ok: true };
 }
@@ -123,6 +125,7 @@ export async function blockContact(ctx: LinksContext, id: string): Promise<Ended
   if (!blocked.ok) {
     return { ok: false, code: codeOf(blocked) };
   }
+  ctx.fresh?.();
   await removeHere(ctx, [contact], {
     more: [
       { to: "sylo", list: "blocked", op: "add", account },
@@ -159,6 +162,7 @@ export async function notThem(ctx: LinksContext, id: string): Promise<Ended> {
     const code = codeOf(undone);
     return { ok: false, code: code === "invite_invalid" ? "too_late" : code };
   }
+  ctx.fresh?.();
   await removeHere(ctx, [contact]);
   return { ok: true };
 }

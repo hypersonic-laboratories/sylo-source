@@ -264,7 +264,7 @@ function Panel() {
   const sizes: { key: Viewport; label: string }[] = [
     { key: "responsive", label: t`Responsive` },
     { key: "tablet", label: t`Tablet` },
-    { key: "mobile", label: t`Phone` },
+    { key: "mobile", label: t({ message: "Phone", context: "a screen size" }) },
   ];
   const menuItems: MenuItem[] = [
     { key: "outside", label: t`Open in your browser`, disabled: url === "", run: () => void openOutside(url) },

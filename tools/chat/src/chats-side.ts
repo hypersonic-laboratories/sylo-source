@@ -234,6 +234,11 @@ export class ChatSide {
     return taken(await this.server.set(this.prove, this.me, change), `a change of ${this.user}'s list`).row;
   }
 
+  /** Tells its own object that the backend took a block, an unblock or a removal (rule 25), as the app does where the Sylo lives on a computer. */
+  async nudges(): Promise<void> {
+    taken(await this.server.fresh(this.prove, this.me), `${this.user}'s nudge`);
+  }
+
   // What is known of the two lines (rule 21).
 
   /** The two people's lines and the other's newest talk card, read from the backend and checked. */

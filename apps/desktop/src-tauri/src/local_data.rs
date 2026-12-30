@@ -680,6 +680,31 @@ mod tests {
         );
     }
 
+    // `--remove-local-data` takes the store of the person's chats with people (the chats spec, rule 54.1): it lies in the app's local data folder, which
+    // Tauri names as these do, on every system.
+    #[cfg(unix)]
+    #[test]
+    fn the_store_of_the_chats_with_people_goes_with_the_apps_data() {
+        use crate::hands::own_config::CHATS_STORE;
+        let mac = folders(System::MacOs, "im.sylo.desktop", env(&[("HOME", "/Users/ana")])).expect("folders");
+        let linux = folders(System::Linux, "im.sylo.desktop", env(&[("HOME", "/home/ana"), ("XDG_DATA_HOME", "/data")])).expect("folders");
+        for (found, local) in [(mac, "/Users/ana/Library/Application Support/im.sylo.desktop"), (linux, "/data/im.sylo.desktop")] {
+            let store = PathBuf::from(local).join(CHATS_STORE);
+            assert!(found.contains(&PathBuf::from(local)) && found.iter().any(|folder| store.starts_with(folder)), "{found:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_store_of_the_chats_with_people_goes_with_the_local_folder() {
+        use crate::hands::own_config::CHATS_STORE;
+        let found =
+            folders(System::Windows, "im.sylo.desktop", env(&[("APPDATA", r"C:\Users\ana\AppData\Roaming"), ("LOCALAPPDATA", r"C:\Users\ana\AppData\Local")]))
+                .expect("folders");
+        let store = PathBuf::from(r"C:\Users\ana\AppData\Local\im.sylo.desktop").join(CHATS_STORE);
+        assert!(found.iter().any(|folder| store.starts_with(folder)), "{found:?}");
+    }
+
     #[test]
     fn refuses_without_an_absolute_base_folder() {
         assert_eq!(folders(System::Linux, "im.sylo.desktop", env(&[])), Err(Refusal::Base("HOME")));

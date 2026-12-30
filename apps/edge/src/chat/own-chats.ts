@@ -70,6 +70,13 @@ const listTag = (device: string): string => `${LIST_TAG}:${device}`;
 /** How often an alert the backend didn't take for a fault of its own is asked for again: the phone draws one `id` once (rule 32). */
 const ALERT_TRIES = 3;
 
+/**
+ * How long a held bell's alert may wait for the backend's answer (`#held`): past it the alert is dropped, so one never rings long after its message. A bell of a
+ * chat off the list waits for the regular ask up to `SELF_FRESH_MS` plus the ask's round trip and the alarm's lateness, which the minute over it covers; while
+ * the backend is out of reach, only a newer bell rings.
+ */
+const HELD_MS = SELF_FRESH_MS + 60_000;
+
 /** How many pages of the account's own line a line note reads at most (rule 44): 256 statements each. A lock-out's note is one or two. */
 const NOTE_PAGES = 4;
 
@@ -86,8 +93,10 @@ export interface OwnChatsHost {
   readonly storage: DurableObjectStorage;
   readonly keys: Pick<
     SyloKeys,
-    "account" | "accountUnknown" | "directChat" | "fullDevice" | "home" | "listedDevices" | "loadChain" | "pin" | "rotations" | "verifyRequestProof"
+    "account" | "accountUnknown" | "directChat" | "fullDevice" | "listedDevices" | "loadChain" | "pin" | "rotations" | "verifyRequestProof" | "webEntry"
   >;
+  /** Whether this object recorded a retire of the web device, by its id in base64url (the crypto objects spec, rule 258): for good, here and in a relay alike. */
+  retired(device: string): boolean;
   readonly backend: Pick<SyloBackend, "notifyChat" | "peopleSelf" | "person"> | undefined;
   heads(): HeadSource;
   chat(name: string): ChatApi;
@@ -149,8 +158,11 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
   #leaving: boolean = false;
   /** The ask whose answer is too old for what is wanted (`Want`); a later one isn't. */
   #wantedAfter = 0;
-  /** The newest bell of a chat that isn't in the list, whose alert waits for the backend to say whether the two linked again. In memory alone: it is sealed. */
-  readonly #held = new Map<string, ChatBell>();
+  /**
+   * The newest bell of a chat whose alert waits for the backend's answer: whether the two linked again, for a chat that isn't in the list, or what is so now, when the
+   * last answer is old (rule 32), with when it was held: past `HELD_MS` it is dropped. In memory alone: it is sealed.
+   */
+  readonly #held = new Map<string, { readonly bell: ChatBell; readonly at: number }>();
   /** Line notes read lately, by the statement they follow and the count of lock-outs then, so the groups that ask after one lock-out cost one read (rule 44). */
   readonly #notes = new Map<string, { readonly at: number; readonly said: Promise<GroupNote> }>();
 
@@ -419,15 +431,18 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     return this.#host.keys.rotations() !== rotations;
   }
 
-  /** Counts an ask for a pass (rule 6, step 5): in how many milliseconds there is room again, once there were too many. */
+  /**
+   * Counts an ask for a pass (rule 6, step 5): in how many milliseconds there is room again, once there were too many. Counted after the proof, so only a key the
+   * account's chain lists spends them: from 1.7 a listed web device's too, and whoever holds a copy of its `background` key.
+   */
   passAsked(): number | undefined {
     return this.#store.asked(this.#host.now(), PASS_ASKS, HOUR_MS);
   }
 
   /**
-   * A pass for a full device (rules 5 to 7). The device gets its bytes only once the chat's object took it, and only when the device and the contact stand as they did:
-   * the word that ended either may have reached the chat before the pass did. Then it is ended, and one that is due now is made in its place, once; but none after a
-   * lock-out, whenever since the proof it came.
+   * A pass for a full device, or from 1.7 a web device that stands (`standing`; rules 5 to 7 and 55). The device gets its bytes only once the chat's object took
+   * it, and only when the device and the contact stand as they did: the word that ended either may have reached the chat before the pass did. Then it is ended,
+   * and one that is due now is made in its place, once; but none after a lock-out, whenever since the proof it came.
    */
   async pass(asker: Asker, other: string): Promise<ChatPassGiven | PassRefused> {
     const peer = decodeBase64url(other) ?? new Uint8Array();
@@ -508,6 +523,20 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     return now === undefined ? "not_found" : this.#rowSaid(now);
   }
 
+  /**
+   * A device's nudge (rule 25), a full device's, since a web device blocks and removes nobody: the backend is asked for its answer at once, or once
+   * `SELF_EARLY_MS` passed since the last ask, and any number of nudges meanwhile make that one deferred ask. It names nobody and says nothing, so it changes only
+   * when the backend is asked; what the answer says is taken as any answer is. The same in the cloud and in a relay. An object with no chats has nothing an
+   * answer would change.
+   */
+  fresh(): void {
+    if (!this.#store.made || this.#leaving) {
+      return;
+    }
+    this.#wants(this.#self.earlyAt());
+    this.#go();
+  }
+
   /** The socket of the rows' changes (rule 37): one for each device, a newer one closing the older. The groups' rows go only to one opened with `kinds=group`. */
   live(device: string, groups = false): Response {
     for (const older of this.#host.sockets(listTag(device))) {
@@ -516,12 +545,30 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     const { 0: client, 1: server } = new WebSocketPair();
     this.#host.accept(server, [LIST_TAG, listTag(device)]);
     server.serializeAttachment({ device, groups });
+    // A web device's closes at its entry's `until`, by the alarm if nothing else looks first.
+    this.#schedule();
     return new Response(null, { status: 101, webSocket: client });
   }
 
   // What else happens in this object.
 
-  /** The chain has a new head: a lock-out, a device that left, or a Sylo that moved (rules 8, 15 and 17). */
+  /**
+   * Whether a device whose proof passed goes on (rule 6, step 4): a full device the newest head lists, and from 1.7 a web device it lists, before its entry's
+   * `until` and with no retire recorded (rule 55). Any other device's keys are no known keys here (the crypto objects spec, rules 251 and 258).
+   */
+  standing(device: string): boolean {
+    return this.#listed(device);
+  }
+
+  /**
+   * A web device's retire was recorded (the crypto objects spec, rule 258), in the cloud or in a relay: its passes end at once, each chat is told as for a device
+   * the newest head dropped, and its list socket closes (rule 8).
+   */
+  retired(): void {
+    this.pinned();
+  }
+
+  /** The chain has a new head: a lock-out, a device that left, or a Sylo that moved, which ends no pass and pauses nothing from 1.6 (rules 8, 15 and 17). */
   pinned(): void {
     if (this.#store.made && !this.#leaving) {
       this.#see();
@@ -542,8 +589,21 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     if (!this.#store.made || this.#leaving) {
       return undefined;
     }
-    const times = [this.#askAt(), this.#tells.due()].filter((at): at is number => at !== undefined);
+    const times = [this.#askAt(), this.#tells.due(), this.#socketsEnd()].filter((at): at is number => at !== undefined);
     return times.length === 0 ? undefined : Math.min(...times);
+  }
+
+  /**
+   * When the first list socket of a web device is to close, at its entry's `until` (rule 8; the client protocol, rule 918): no head, retire or ask may come then
+   * to look at the chain. None while no such socket is open.
+   */
+  #socketsEnd(): number | undefined {
+    const ends = this.#host
+      .sockets(LIST_TAG)
+      .filter((socket) => socket.readyState === WebSocket.OPEN)
+      .map((socket) => this.#reach(this.#deviceOf(socket)))
+      .filter((end) => end !== Number.POSITIVE_INFINITY);
+    return ends.length === 0 ? undefined : Math.min(...ends);
   }
 
   /**
@@ -565,6 +625,12 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
       return;
     }
     const at = this.#askAt();
+    // A web device's entry ran out: its list socket closes. Its passes ended by themselves, none being given past that `until`.
+    for (const socket of this.#host.sockets(LIST_TAG)) {
+      if (socket.readyState === WebSocket.OPEN && !this.#listed(this.#deviceOf(socket))) {
+        socket.close(chatCloseCodes.passEnded, "the device is no longer the account's");
+      }
+    }
     await Promise.all([at !== undefined && at <= this.#host.now() ? this.#askWanted() : undefined, this.#tells.run()]);
     this.#schedule();
   }
@@ -649,14 +715,14 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     }
   }
 
-  // The account's line, and where its Sylo lives.
+  // The account's line, and a pause set before 1.6.
 
   #line(): LineNews {
     return (this.#store.get("line") as LineNews | undefined) ?? { version: 1, rotations: this.#host.keys.rotations() ?? 0, waits: false };
   }
 
   #pause(): Pause {
-    return (this.#store.get("pause") as Pause | undefined) ?? pauseAt(undefined, this.#atHome(), this.#host.keys.pin()?.seq ?? 0);
+    return (this.#store.get("pause") as Pause | undefined) ?? pauseAt(undefined, false, this.#host.keys.pin()?.seq ?? 0);
   }
 
   /** What is told of the line now (rule 15). The first id and the statement are the backend's, from an answer that knew of the newest lock-out. */
@@ -672,9 +738,10 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
   }
 
   /**
-   * Looks at the pinned chain, and keeps what the chats are to be told of it. Whether they are paused is what the newest head says of where the Sylo lives, never the
-   * mode this object is in: it goes with that head's number (rule 15). A lock-out ends every pass, the kept device's too: what it was given before, whoever had the
-   * old root key could have asked for in its name.
+   * Looks at the pinned chain, and keeps what the chats are to be told of it. From 1.6 they are never paused, wherever the Sylo lives, and `paused: false` goes with
+   * the newest head's number (rule 15). A pause this object set before, under 1.54 in a relay, is lifted here, the first time it looks (as it starts, pins a head or
+   * is asked), by the head's number or the next one it never gave, and every chat is told again until it answers (rule 17). A lock-out ends every pass, the kept
+   * device's too: what it was given before, whoever had the old root key could have asked for in its name.
    */
   #see(): Pause {
     const { keys } = this.#host;
@@ -685,7 +752,7 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     const line = this.#line();
     const rotations = keys.rotations() ?? 0;
     const was = this.#store.get("pause") as Pause | undefined;
-    const pause = pauseAt(was, keys.home() !== null, pin.seq);
+    const pause = pauseAt(was, false, pin.seq);
     const turned = rotations > line.rotations;
     this.#store.step(() => {
       if (pause !== was) {
@@ -706,6 +773,10 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
       if (turned || !this.#listed(this.#deviceOf(socket))) {
         socket.close(chatCloseCodes.passEnded, "the device is no longer the account's");
       }
+    }
+    if (was?.paused === true) {
+      // The lift is told now, whatever looked: a chat's ask too.
+      this.#go();
     }
     return pause;
   }
@@ -812,12 +883,6 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
       const due = answered ? this.#self.earlyAt() : againAt(this.#host.now(), tries, turned ? 1000 : SELF_EARLY_MS);
       this.#store.put("want", { due, tries: answered ? tries : tries + 1, turned } satisfies Want);
     }
-  }
-
-  /** Whether the newest head says that the Sylo lives on the person's computer. */
-  #atHome(): boolean {
-    const home: Uint8Array | null = this.#host.keys.home();
-    return home !== null;
   }
 
   // Who is a contact.
@@ -982,22 +1047,38 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     return !listed && can === "send" && this.#store.count() >= MAX_ROWS ? "too_many_chats" : can;
   }
 
-  /** Which pass is due with `other`, or in a group, whose own name `other` then is: there no contact is asked for (rule 38). */
-  #can(other: string, listed: boolean): PassKind | "full_device_required" | "no_contact" {
+  /**
+   * Which pass is due with `other`, or in a group, whose own name `other` then is: there no contact is asked for (rule 38). Whoever asks passed rule 6's steps 3
+   * and 4 already: a full device, or from 1.7 a web device that stands.
+   */
+  #can(other: string, listed: boolean): PassKind | "no_contact" {
     const { said } = this.#self;
     return passKind({
-      full: true,
       contact: isGroupName(other) || this.#linked(other) === true,
       restricted: said?.restricted !== false,
       terms: said?.terms === true,
-      home: this.#atHome(),
       listed,
     });
   }
 
   #listed(device: string): boolean {
+    return this.#reach(device) > this.#host.now();
+  }
+
+  /**
+   * Until when a device may hold a pass (rules 6 and 8): a full device the newest head lists for as long as it does; from 1.7 a web device it lists until its
+   * entry's `until`, and not at all once its retire is recorded; any other device not at all.
+   */
+  #reach(device: string): number {
     const id = decodeBase64url(device);
-    return id !== undefined && this.#host.keys.fullDevice(id);
+    if (id === undefined) {
+      return 0;
+    }
+    if (this.#host.keys.fullDevice(id)) {
+      return Number.POSITIVE_INFINITY;
+    }
+    const entry = this.#host.keys.webEntry(id);
+    return entry === undefined || this.#host.retired(device) ? 0 : entry.until;
   }
 
   /**
@@ -1012,7 +1093,11 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     }
     this.#make();
     const now = this.#host.now();
-    const until = now + CHAT_PASS_MS;
+    // A web device's ends at its entry's `until` too, so none goes past it (rule 8); a device that stands no more gets none.
+    const until = Math.min(now + CHAT_PASS_MS, this.#reach(device));
+    if (until <= now) {
+      return "ended";
+    }
     const place = make ? this.#store.keepPlace(chat, until + PLACE_MS, now, MAX_GROUPS) : undefined;
     if (place === "full") {
       return { code: "too_many_groups" };
@@ -1045,11 +1130,14 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     return { chat, pass: encodeBase64url(pass), can: kind, until };
   }
 
-  /** Ends the passes that rest on nothing any more (rule 8): of a device the newest head doesn't list, and the sending ones of a person who may not send there. */
+  /**
+   * Ends the passes that rest on nothing any more (rule 8): of a device the newest head doesn't list, from 1.7 of a web device whose retire was recorded or that
+   * would outlast its entry's `until`, and the sending ones of a person who may not send there.
+   */
   #endOver(all = false): void {
     for (const { chat, device, other, sends, until } of this.#store.passes(this.#host.now())) {
       const sending = sends > this.#host.now() && this.#can(other, true) !== "send";
-      if (all || sending || !this.#listed(device)) {
+      if (all || sending || until > this.#reach(device)) {
         this.#store.endPasses(chat, device, until);
       }
     }
@@ -1057,30 +1145,68 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
 
   // The alerts.
 
-  /** Rule 32: asks for one, unless the chat isn't in the list, is muted or open on a device, or its sender had enough of them in the hour. */
+  /**
+   * Rule 32: asks for one, unless the chat isn't in the list, is hidden, muted or open on a device, or its sender had enough of them in the hour. The same in the
+   * cloud and in a relay, with the computer on or off.
+   */
   async #alert(bell: ChatBell): Promise<void> {
+    // What no answer of the backend's changes goes first: such a bell never rings, and asks the backend nothing.
+    if (bell.alert === undefined || bell.open || this.#neverRings(this.#store.row(bell.chat)) || (await this.#heldForSelf(bell))) {
+      return;
+    }
     const row = this.#store.row(bell.chat);
-    if (bell.alert === undefined || bell.open || row === undefined || this.#atHome()) {
+    if (row === undefined || this.#neverRings(row)) {
       return;
     }
     if (row.away !== undefined && !this.#blocked(row.other)) {
       // They may have linked again since the backend was last asked: its next answer says so (`#askAt`).
-      this.#held.set(bell.chat, bell);
+      this.#hold(bell);
       await this.run();
       return;
     }
-    if (row.away !== undefined || row.hidden || this.#muted(row.other) || !this.#store.alerts(row.other, this.#host.now(), SENDER_ALERTS, HOUR_MS)) {
+    if (row.away !== undefined || !this.#store.alerts(row.other, this.#host.now(), SENDER_ALERTS, HOUR_MS)) {
       return;
     }
     await this.#notify(bell.chat, bell.seq, bell.alert);
   }
 
-  /** The chats a bell found off the list, once the backend was asked: those that are back in it ring now. */
+  /** A direct chat's bell that rings for nothing the backend could say: no row, or a chat the person hid or muted. Undefined counts as never. */
+  #neverRings(row: OwnRow | undefined): boolean {
+    return row === undefined || row.hidden || this.#muted(row.other);
+  }
+
+  /** Keeps the newest bell of its chat until the backend answers, from now. */
+  #hold(bell: ChatBell): void {
+    this.#held.set(bell.chat, { bell, at: this.#host.now() });
+  }
+
+  /**
+   * Rule 32 from 1.6: the backend is asked again before a bell's alert is decided, when its answer is more than `SELF_FRESH_MS` old, so that a block, an unblock or a
+   * removal that reached it and not this object counts, though no device's nudge came (rule 25). The newest bell of each chat waits in memory for that answer
+   * (`#raiseHeld`): it is sealed. True when it waits.
+   */
+  async #heldForSelf(bell: ChatBell): Promise<boolean> {
+    if (this.#self.fresh(SELF_FRESH_MS) || this.#host.backend === undefined) {
+      return false;
+    }
+    this.#hold(bell);
+    this.#wants(this.#self.earlyAt());
+    await this.run();
+    return true;
+  }
+
+  /**
+   * The bells that wait for the backend's answer, once it came: a chat's that is in the list rings now, by what that answer says, unless it waited past `HELD_MS`,
+   * as while the backend was out of reach; then it is dropped.
+   */
   #raiseHeld(): void {
-    for (const [chat, bell] of [...this.#held]) {
+    const now = this.#host.now();
+    for (const [chat, { bell, at }] of [...this.#held]) {
       this.#held.delete(chat);
-      if (this.#store.row(chat)?.away === undefined) {
-        this.#host.keepAlive(this.#alert(bell));
+      if (now - at > HELD_MS || now < at) {
+        this.#host.log("chats.alert", { ok: false, code: "held_too_long" });
+      } else if (this.#store.row(chat)?.away === undefined) {
+        this.#host.keepAlive(isGroupName(chat) ? this.#groupAlert(bell) : this.#alert(bell));
       }
     }
   }
@@ -1140,19 +1266,28 @@ export class OwnChats implements ChatOwnApi, GroupOwnApi {
     this.#host.keepAlive(this.#groupAlert(bell));
   }
 
-  /** Rule 50: as rule 32 says, and by the person's own setting for the group; none for a sender they blocked, and none while they aren't a member. */
+  /**
+   * Rule 50: as rule 32 says, the backend's answer about the account asked for again first when it is old, and by the person's own setting for the group; none for a
+   * sender they blocked, and none while they aren't a member. The same in a relay.
+   */
   async #groupAlert(bell: ChatBell): Promise<void> {
-    const row = this.#store.row(bell.chat);
-    const group = row?.group;
-    if (bell.alert === undefined || bell.open || row === undefined || group?.standing !== "member" || this.#atHome()) {
+    // What no answer of the backend's changes goes first, as in `#alert`.
+    if (bell.alert === undefined || bell.open || this.#groupNeverRings(bell) || (await this.#heldForSelf(bell))) {
       return;
     }
-    if (row.hidden || this.#blocked(bell.sender) || !groupAlerts(group.alerts, bell.mentioned === true)) {
+    if (this.#groupNeverRings(bell) || this.#blocked(bell.sender)) {
       return;
     }
     if (this.#store.alerts(bell.sender, this.#host.now(), SENDER_ALERTS, HOUR_MS)) {
       await this.#notify(bell.chat, bell.seq, bell.alert);
     }
+  }
+
+  /** A group's bell that rings for nothing the backend could say: no row, the person no member, the group hidden, or its `alerts` against it (rule 50). */
+  #groupNeverRings(bell: ChatBell): boolean {
+    const row = this.#store.row(bell.chat);
+    const group = row?.group;
+    return row === undefined || group?.standing !== "member" || row.hidden || !groupAlerts(group.alerts, bell.mentioned === true);
   }
 
   /**

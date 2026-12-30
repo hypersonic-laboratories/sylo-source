@@ -16,7 +16,7 @@ import { useSession } from "@/session/session";
 import { Button, DetailSheet, Text, useSheetClose } from "@/ui";
 import { NEVER_INSET } from "@/ui/scroll-inset";
 import { ChatSearch } from "./ChatSearch";
-import { chatHref } from "./chat-address";
+import { CHATS_HREF, chatHref } from "./chat-address";
 import { finds } from "./chat-list";
 import { type ChatPeople, useChatPeople } from "./chat-people";
 import { fullName } from "./chat-words";
@@ -30,10 +30,13 @@ const SEARCHED_FROM = 8;
 export function NewMessageScreen() {
   const chats = useSession((s) => s.chats);
   const people = useChatPeople();
+  // a browser starts no chat (the chats spec, rule 55.4): an address that leads here goes to the list, which says where one is started
+  const isBrowser = chats?.isBrowser === true;
   useEffect(() => {
     if (chats === undefined) router.replace("/chat" as Href);
-  }, [chats]);
-  if (chats === undefined) return null;
+    else if (isBrowser) router.replace(CHATS_HREF);
+  }, [chats, isBrowser]);
+  if (chats === undefined || isBrowser) return null;
   return <NewMessage chats={chats} people={people} />;
 }
 

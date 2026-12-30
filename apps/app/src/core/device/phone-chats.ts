@@ -1,5 +1,9 @@
 // A phone's part in its person's chats (core/chats), as an open device gives it: what it keeps of them sealed, its account's own line borne out by its
 // chain, the account's talk secrets opened in the crypto core, and the proofs its account's own object asks. No key and no secret leaves the core.
+//
+// Every call that takes a secret (a seal, an open, a signature, a request proof) answers by a promise. A phone's native core and the desktop's answer at once,
+// so theirs are promises already settled; a browser's keys live in the key page, a frame of another origin that answers only by `postMessage`. The checks,
+// which take no key of this device's, stay as they are.
 import type { AlertGroup, AlertPerson, ChatLogPlace, ChatMessage, ChatRunPlace, GroupHash, GroupName, GroupNames, KnownLine, SyloCrypto } from "@sylo/crypto";
 import type { AlertCandidate } from "../notifications/alert-keys.ts";
 import type { PinnedLine } from "../people/pin-history.ts";
@@ -7,6 +11,8 @@ import type { TalkNumber, TalkPublic } from "../people/talk-keys.ts";
 import type { StoredItem } from "../vault/records.ts";
 
 type Answer<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly code: string };
+/** The core's answer to a call that takes a secret, once it comes. */
+type Answered<T> = Promise<Answer<T>>;
 
 /** The core's checks of what a chat gives, none of which takes a key of this device's. */
 export type ChatChecks = Pick<
@@ -33,7 +39,7 @@ export interface TalkSeals {
       readonly log: ChatLogPlace;
       readonly at: number;
     },
-  ): Answer<{ readonly set: Uint8Array }>;
+  ): Answered<{ readonly set: Uint8Array }>;
   sealMessage(
     input: Newest & {
       readonly chat: string;
@@ -47,8 +53,8 @@ export interface TalkSeals {
       readonly log: ChatLogPlace;
       readonly at: number;
     },
-  ): Answer<{ readonly id: Uint8Array; readonly envelope: Uint8Array; readonly hash: Uint8Array }>;
-  makeRemoval(input: Newest & { readonly chat: string; readonly id: Uint8Array; readonly at: number }): Answer<{ readonly removal: Uint8Array }>;
+  ): Answered<{ readonly id: Uint8Array; readonly envelope: Uint8Array; readonly hash: Uint8Array }>;
+  makeRemoval(input: Newest & { readonly chat: string; readonly id: Uint8Array; readonly at: number }): Answered<{ readonly removal: Uint8Array }>;
   makeCardEntries(
     input: Newest & {
       readonly chat: string;
@@ -59,17 +65,17 @@ export interface TalkSeals {
       readonly other?: Uint8Array;
       readonly at: number;
     },
-  ): Answer<{ readonly entries: readonly Uint8Array[] }>;
+  ): Answered<{ readonly entries: readonly Uint8Array[] }>;
   makeAlert(
     input: Newest & { readonly chat: string; readonly id: Uint8Array; readonly words: string; readonly to: Uint8Array; readonly at: number },
-  ): Answer<{ readonly alert: Uint8Array }>;
+  ): Answered<{ readonly alert: Uint8Array }>;
   /**
    * The alert secret of these keys with `people`, sealed to `alertPk`, the key the phone keeps for the code that draws alerts (rules 374 and 382): the one
    * form the secret leaves the core in (core/notifications/alert-keys.ts). `invalid_object` for someone there twice or a name no card has, `too_large` past 1,000.
    */
   sealAlertKeys(
     input: Newest & { readonly alertPk: Uint8Array; readonly people: readonly AlertPerson[]; readonly groups?: readonly AlertGroup[] },
-  ): Answer<{ readonly sealed: Uint8Array }>;
+  ): Answered<{ readonly sealed: Uint8Array }>;
 }
 
 /** A group's set (rule 386): whom it leaves out, the earlier epochs' secrets it hands on, and the names it carries. */
@@ -86,7 +92,7 @@ export interface GroupSetMaking {
 export interface TalkGroupSeals {
   makeGroup(
     input: Newest & { readonly chat: string; readonly line: readonly Uint8Array[]; readonly name: string; readonly me: string; readonly at: number },
-  ): Answer<{ readonly entries: readonly Uint8Array[]; readonly set: Uint8Array; readonly salt: Uint8Array; readonly meSalt: Uint8Array }>;
+  ): Answered<{ readonly entries: readonly Uint8Array[]; readonly set: Uint8Array; readonly salt: Uint8Array; readonly meSalt: Uint8Array }>;
   makeMemberEntry(
     input: Newest & {
       readonly chat: string;
@@ -101,7 +107,7 @@ export interface TalkGroupSeals {
       readonly invite?: number;
       readonly at: number;
     },
-  ): Answer<{ readonly entry: Uint8Array; readonly salt: Uint8Array | null }>;
+  ): Answered<{ readonly entry: Uint8Array; readonly salt: Uint8Array | null }>;
   makeGroupKeySet(
     input: Newest & {
       readonly chat: string;
@@ -111,14 +117,14 @@ export interface TalkGroupSeals {
       readonly at: number;
       readonly group: GroupSetMaking;
     },
-  ): Answer<{ readonly set: Uint8Array }>;
+  ): Answered<{ readonly set: Uint8Array }>;
   openGroupKeySet(input: {
     readonly chat: string;
     readonly epoch: number;
     readonly set: Uint8Array;
     readonly card: Uint8Array;
     readonly checks: readonly { readonly epoch: number; readonly check: Uint8Array }[];
-  }): Answer<object>;
+  }): Answered<object>;
   sealGroupMessage(
     input: Newest & {
       readonly chat: string;
@@ -133,8 +139,18 @@ export interface TalkGroupSeals {
       readonly at: number;
       readonly mentions?: readonly Uint8Array[];
     },
-  ): Answer<{ readonly id: Uint8Array; readonly envelope: Uint8Array; readonly hash: Uint8Array }>;
-  openInvite(input: { readonly chat: string; readonly invite: number; readonly box: Uint8Array; readonly named: GroupHash }): Answer<GroupName>;
+  ): Answered<{ readonly id: Uint8Array; readonly envelope: Uint8Array; readonly hash: Uint8Array }>;
+  /** A group's alert (crypto objects rule 388; the chats spec, rule 50): the body once, and a part for each of `to`, in its order. */
+  makeGroupAlert(
+    input: Newest & {
+      readonly chat: string;
+      readonly id: Uint8Array;
+      readonly words: string;
+      readonly to: readonly Uint8Array[];
+      readonly at: number;
+    },
+  ): Answered<{ readonly body: Uint8Array; readonly parts: readonly { readonly account: Uint8Array; readonly part: Uint8Array }[] }>;
+  openInvite(input: { readonly chat: string; readonly invite: number; readonly box: Uint8Array; readonly named: GroupHash }): Answered<GroupName>;
   openGroupName(input: {
     readonly chat: string;
     readonly epoch: number;
@@ -142,7 +158,7 @@ export interface TalkGroupSeals {
     readonly card: Uint8Array;
     readonly named: GroupHash;
     readonly people: readonly { readonly account: Uint8Array; readonly name: GroupHash }[];
-  }): Answer<GroupNames>;
+  }): Answered<GroupNames>;
   openMemberName(input: {
     readonly chat: string;
     readonly account: Uint8Array;
@@ -151,13 +167,13 @@ export interface TalkGroupSeals {
     readonly me: Uint8Array;
     readonly epoch: number;
     readonly invite?: number;
-  }): Answer<{ readonly name: string; readonly salt: Uint8Array }>;
+  }): Answered<{ readonly name: string; readonly salt: Uint8Array }>;
 }
 
 /** The secrets of one talk record, open in the core until `drop`. */
 export interface TalkSecretsOpen extends TalkSeals {
   readonly keys: TalkPublic;
-  openKeySet(input: { readonly chat: string; readonly epoch: number; readonly set: Uint8Array; readonly card: Uint8Array }): Answer<object>;
+  openKeySet(input: { readonly chat: string; readonly epoch: number; readonly set: Uint8Array; readonly card: Uint8Array }): Answered<object>;
   openMessage(input: {
     readonly chat: string;
     readonly epoch: number;
@@ -165,7 +181,7 @@ export interface TalkSecretsOpen extends TalkSeals {
     readonly id: Uint8Array;
     readonly envelope: Uint8Array;
     readonly card: Uint8Array;
-  }): Answer<{ readonly message: ChatMessage; readonly signed?: Uint8Array }>;
+  }): Answered<{ readonly message: ChatMessage; readonly signed?: Uint8Array }>;
   /** A group's calls, where the core knows groups. */
   readonly group?: TalkGroupSeals;
   drop(): void;
@@ -176,12 +192,20 @@ export interface PhoneChats {
   readonly id: Uint8Array;
   readonly core: ChatChecks;
   account(): Uint8Array;
-  sealChats(name: string, slot: string, plaintext: Uint8Array): Uint8Array | undefined;
-  openChats(name: string, slot: string, envelope: Uint8Array): Uint8Array | undefined;
+  sealChats(name: string, slot: string, plaintext: Uint8Array): Promise<Uint8Array | undefined>;
+  openChats(name: string, slot: string, envelope: Uint8Array): Promise<Uint8Array | undefined>;
   /** How many lock-outs the account's own chain has. */
   rotations(): number;
-  /** The public keys of a talk card of the account's own, where its own chain bears the card out (`verify_own_talk_card`, rule 376). */
+  /**
+   * The public keys of a talk card of the account's own, where its own chain bears the card out (`verify_own_talk_card`, rule 376). A browser's keys have no
+   * `apk` (crypto objects rule 390): its talk handles' `apk` is empty, and they match a card by its number, `pk` and `spk` (core/chats/key-ring.ts `sameKeys`).
+   */
   checkOwnCard(card: Uint8Array): TalkPublic | undefined;
+  /**
+   * Whether the keys refused a make for a card older than the account's newest since this was last asked: a browser's key page fetches the newest card itself
+   * (client protocol rule 1176), and the card is then read again. A phone's and the desktop's core sign under the card they are given, and have none.
+   */
+  cardMoved?(): boolean;
   /** Whether the core knows groups (the crypto objects spec, change `groups`): a device lists them only then (the chats spec, rule 53). */
   readonly groups?: boolean;
   /** Whether the account's own chain says that its Sylo lives on a computer of the person's. */
@@ -189,8 +213,8 @@ export interface PhoneChats {
   /** How far the account's own chain bears `statements` out, a line from its statement 0 (./borne-out.ts). */
   bornOut(statements: readonly Uint8Array[]): KnownLine | undefined;
   /** The secrets of one of the vault's `talk` records; undefined for one that doesn't open here. */
-  openTalk(record: StoredItem): TalkSecretsOpen | undefined;
-  requestProof(request: { readonly method: string; readonly target: string; readonly body: Uint8Array; readonly account: Uint8Array }): Uint8Array;
+  openTalk(record: StoredItem): Promise<TalkSecretsOpen | undefined>;
+  requestProof(request: { readonly method: string; readonly target: string; readonly body: Uint8Array; readonly account: Uint8Array }): Promise<Uint8Array>;
 }
 
 /** What this device gives its person's chats (core/chats/chats.ts), whichever of its keys and records they need. */
@@ -229,5 +253,15 @@ export interface ChatsSource {
   readonly cardInChats: (me: Uint8Array, number: TalkNumber) => Promise<void>;
   /** Tells `listener` each time a look at the account's talk keys ended, after which another card may be owed; gives what stops it. */
   readonly cardLooked: (listener: () => void) => () => void;
+  /**
+   * Where this device's keys are held apart from the app and can lock (a browser's key page, client protocol rule 917): whether they are locked now, and word
+   * of each change. At a lock the chats drop all they opened and show none; at an unlock they begin again (the chats spec, rule 55.2). None on a phone.
+   */
+  readonly keys?: { isLocked(): boolean; subscribe(listener: () => void): () => void };
+  /**
+   * False on a device that starts no chat, makes no group, invites nobody and joins nothing (a browser: the chats spec, rule 55.4): it reads, sends, takes
+   * back, marks read, mutes and hides in chats whose log already has its person's entry, and the engine refuses the rest.
+   */
+  readonly startsChats?: false;
   readonly edgeOrigin: string;
 }

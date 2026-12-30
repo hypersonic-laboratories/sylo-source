@@ -110,6 +110,11 @@ export interface LinksContext {
   readonly records: RecordRoutes;
   /** A contact's record as the backend serves it to this account (`get_person`), unchecked; `code` on a refusal. */
   person(account: Uint8Array): Promise<({ readonly ok: true } & ServedPerson) | { readonly ok: false; readonly code: string }>;
+  /**
+   * Nudges the account's own object once the backend took a block or a removal (the chats spec, rule 25): it names nobody and has the backend asked again. Left out
+   * where there are no chats; nothing waits for it.
+   */
+  readonly fresh?: () => void;
   /** What the person's Sylo and records still owe after a removal, kept until they can be reached (./outbox.ts). */
   readonly outbox: Outbox;
   /** The pins the person's Sylo holds; undefined while its list can't be read. No link's pin is signed without them (./furthest-pins.ts). */

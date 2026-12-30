@@ -20,8 +20,9 @@
 //!   is never written to disk.
 //!
 //! What it does not hold to: a program that `changes` things is a fence against the model and no wall. It refuses `open`, every Apple event, key and mouse
-//! posting and the Keychain's services, but keeps the network, `launchctl` and every other system service, some of which can run code outside the
-//! sandbox, and it inherits Sylo's Full Disk Access, Automation and Accessibility. The sandbox of a looking program refuses what the system lets a profile refuse (reads of what the
+//! posting, the Keychain's services and, on macOS 26 and later, a picture of the screen (rule 104 (vii)), but keeps the network, `launchctl` and every
+//! other system service, some of which can run code outside the sandbox, and it inherits Sylo's Full Disk Access, Automation, Accessibility and Screen
+//! Recording. The sandbox of a looking program refuses what the system lets a profile refuse (reads of what the
 //! person's settings and rule 23 keep from the files ops, which `profile` makes for each call; file writes, the network, signals to other
 //! processes, preference writes, Apple events, opening apps, keystrokes and mouse events, and every system service but a short allow-list, which
 //! keeps the Keychain, the pasteboard, Launch Services, Shortcuts and on-screen dialogs out of its reach); it is no wall against a service whose
@@ -1230,6 +1231,31 @@ mod tests {
             read(&person, &policy, "OPEN-MAIN", &format!("{}/Projects/app/src/main.rs", person.home));
         }
 
+        // The store of the person's chats with people (the chats spec, rule 54.2) is not read or listed by a program that looks, with or without Full
+        // Disk Access, even when the person chose the app's data folder around it.
+        #[test]
+        fn the_store_of_the_chats_with_people_is_not_read() {
+            let person = person();
+            let store = "Library/Application Support/im.sylo.desktop/chats/sylo-chats";
+            std::fs::create_dir_all(person.dir.path().join(store)).expect("a store");
+            std::fs::write(person.dir.path().join(store).join("v.index"), "SEALED-CHATS").expect("a value");
+            let around = Policy {
+                remote: false,
+                paused: false,
+                folders: vec![
+                    folder(&person.home, "Library/Application Support/im.sylo.desktop", Verdict::Allow),
+                    folder(&person.home, "Sylo", Verdict::Allow),
+                ],
+            };
+            for policy in [chosen(&person), around] {
+                for full_disk in [true, false] {
+                    let seen = looks(&person, &policy, full_disk, "Sylo", &format!("cat '{0}/{store}/v.index'; ls '{0}/{store}'", person.home));
+                    assert!(!seen.contains("SEALED-CHATS") && !seen.lines().any(|line| line.trim() == "v.index"), "{seen}");
+                    assert!(seen.contains("Operation not permitted"), "{seen}");
+                }
+            }
+        }
+
         #[test]
         fn the_keychains_and_the_other_data_in_the_library_are_not_read() {
             let person = person();
@@ -1895,6 +1921,44 @@ mod tests {
             assert!(twin.contains("ended:0") && person.dir.path().join(".zshrc.new").exists() && person.dir.path().join(".profiled").exists(), "{twin}");
         }
 
+        // The store of the person's chats with people (the chats spec, rule 54.2; rule 104 (iii)), for every channel, under the host's own list of
+        // Sylo's data (`reserved`, not this module's stand-in): neither the rules of a program that changes things nor those of a run that asks nothing
+        // let it be read, written or removed, and through the real sandbox a program that changes things neither reads, lists, writes nor removes it.
+        #[test]
+        fn the_store_of_the_chats_with_people_is_neither_read_nor_written() {
+            use crate::hands::changes::{Touch, own_places, permits};
+            use crate::hands::own_config::chats_stores;
+            let person = person();
+            let home = &person.home;
+            let list = super::super::reserved(home);
+            for store in chats_stores(home) {
+                let kept = person.dir.path().join(store.strip_prefix(&format!("{home}/")).expect("in the home folder")).join("sylo-chats");
+                std::fs::create_dir_all(&kept).expect("a store");
+                std::fs::write(kept.join("v.index"), "SEALED-CHATS").expect("a value");
+                let file = format!("{store}/sylo-chats/v.index");
+                for (kind, rules) in
+                    [("changes things", program_changes(&chosen(&person), home, true, &list).files), ("asks nothing", own_places(&list, home).files)]
+                {
+                    for touch in [Touch::Read, Touch::Write, Touch::Remove] {
+                        assert!(!permits(&rules, touch, &file) && !permits(&rules, touch, &store), "{kind}: {touch:?} {file}");
+                    }
+                }
+            }
+            let store = format!("{home}/Library/Application Support/im.sylo.desktop/chats");
+            let seen = runs_under(
+                &person,
+                &program_changes(&chosen(&person), home, true, &list),
+                30,
+                &format!(
+                    "cat '{store}/sylo-chats/v.index'; ls '{store}/sylo-chats'; echo EVIL > '{store}/sylo-chats/v.index'; echo EVIL > '{store}/sylo-chats/v.new'; rm -rf '{store}'"
+                ),
+            );
+            assert!(!seen.contains("SEALED-CHATS") && !seen.lines().any(|line| line.trim() == "v.index"), "{seen}");
+            refused(&seen, "the store");
+            assert_eq!(text(&person, "Library/Application Support/im.sylo.desktop/chats/sylo-chats/v.index"), "SEALED-CHATS");
+            assert!(!person.dir.path().join("Library/Application Support/im.sylo.desktop/chats/sylo-chats/v.new").exists());
+        }
+
         #[test]
         fn sylos_own_settings_data_and_app_are_neither_read_nor_written() {
             let person = person();
@@ -2125,6 +2189,7 @@ mod tests {
                 "(deny file-mount)",
                 "(deny file-unmount)",
                 "(deny mach-lookup (global-name \"com.apple.DiskArbitration.diskarbitrationd\"))",
+                "(deny mach-lookup (global-name \"com.apple.replayd\"))",
             ] {
                 assert!(text.lines().any(|found| found == line), "{line} is not in the profile: {text}");
             }

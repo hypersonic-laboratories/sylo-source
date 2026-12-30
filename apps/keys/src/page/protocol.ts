@@ -1,9 +1,13 @@
 // The key page's messages with the app (backend API rule 147; DESIGN-3 section 2.2): the app's origin asks, over postMessage, and the page
 // answers the window that asked. A message from any other origin or window is ignored, unanswered. What crosses is states, the device's id and
 // codes: the PRF output, the recipient and scope secrets, the passkey's credential id, a pairing's code, shares and ticket, and a session's
-// tokens never do. The page also pushes its state when it changes, and asks the app one question (`holds_run`).
+// tokens never do. The page also pushes its state when it changes, and asks the app one question (`holds_run`). From change `key-page-chats` the
+// app may also ask the chat ops of client protocol rule 1176 (chats-protocol.ts), whose answers carry what was opened and made, never a key.
 
 import { decodeBase64url } from "@sylo/protocol/base64url";
+import { CHATS_MEMBERS, type ChatsAsk, type ChatsOp, type ChatsResult, isChatsOp, readChats } from "./chats-protocol.ts";
+
+export type { ChatsAsk, ChatsResult } from "./chats-protocol.ts";
 
 /** What the app may ask. */
 export type Op =
@@ -20,7 +24,8 @@ export type Op =
   | "locked_open"
   | "locked_forget"
   | "locked_sign"
-  | "locked_relay";
+  | "locked_relay"
+  | ChatsOp;
 
 /** The members each op carries beside `v`, `id` and `op`, exactly: a request with another member is `bad_request`. */
 export const OP_MEMBERS: Readonly<Record<Op, readonly string[]>> = {
@@ -38,6 +43,7 @@ export const OP_MEMBERS: Readonly<Record<Op, readonly string[]>> = {
   locked_forget: [],
   locked_sign: ["kind", "lock", "kid", "items", "nbf", "exp", "work", "activation"],
   locked_relay: ["wire"],
+  ...CHATS_MEMBERS,
 };
 
 /** Members a request may leave out: `locked_sign` names a `work` and an `activation` for an opening only; `locked_open` names the `lock` and `kid` to pick up from the vault, both or neither. */
@@ -77,6 +83,8 @@ export interface Request {
   readonly exp?: number;
   readonly work?: string;
   readonly activation?: string;
+  /** A chat op (rule 1176), read whole. */
+  readonly chats?: ChatsAsk;
 }
 
 /** Why the page refused. */
@@ -100,7 +108,8 @@ export type Code =
   | "offline"
   | "unsupported"
   | "none"
-  | "level";
+  | "level"
+  | "no_chats";
 
 /** What the page is: no device, joining one, locked, or unlocked. */
 export type State = "empty" | "joining" | "locked" | "unlocked";
@@ -117,6 +126,8 @@ export interface Result {
   readonly held?: { readonly lock: string; readonly kid: string; readonly ls: string };
   /** `locked_sign`: the passkey-signed statement (base64url). */
   readonly statement?: string;
+  /** A chat op's answer (rule 1176): what was opened or made, never a key or a secret. */
+  readonly chats?: ChatsResult;
 }
 
 export type Answer =
@@ -278,6 +289,10 @@ export function readRequest(
     }
     const [lockBytes, kidBytes] = [bytesOf(lock, 16), bytesOf(kid, 16)];
     return lockBytes === undefined || kidBytes === undefined ? { refused: "bad_request", id } : { v: 1, id, op, lock: lockBytes, kid: kidBytes };
+  }
+  if (isChatsOp(op)) {
+    const chats = readChats(op, data);
+    return chats === undefined ? { refused: "bad_request", id } : { v: 1, id, op, chats };
   }
   if (op === "locked_relay") {
     const wire = Reflect.get(data, "wire");

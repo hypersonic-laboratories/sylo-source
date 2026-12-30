@@ -1,14 +1,14 @@
 // What the extension decides for itself between the box's driver and the person's Chrome. The driver is the box's, written for a Chrome of its
 // own that holds nothing of the person's; here every command it sends passes this guard first, and every event it would see does too. The guard
-// opens any public https site, refuses private networks and asks the person nothing, and decides what a
-// page's security state is from the document that committed, not from one that was merely answered.
+// opens any public https site, refuses private networks and the Sylo app's and its key page's own origins (the browser-box spec, change `no-sylo-origins`),
+// asks the person nothing, and decides what a page's security state is from the document that committed, not from one that was merely answered.
 
 import { MAX_UPLOAD_BYTES } from "@sylo/protocol/box/ops";
 import { recogniserForFrame } from "@sylo/protocol/box/recognisers";
 import { type BrokerLog, failed, type RunningCall, refused } from "../../browser/src/broker/calls.ts";
 import type { CdpEvent } from "../../browser/src/broker/cdp.ts";
 import { ADD_SCRIPT, GATE_WORLD, INSTALL_SCRIPT, onScript, REMOVE_SCRIPT } from "../../browser/src/broker/key-gate.ts";
-import { addressVerdict, type Declined, httpsHostOf, isPrivateName, keyVerdict, textAllowed } from "./policy.ts";
+import { addressVerdict, type Declined, httpsHostOf, isPrivateName, isSyloHost, keyVerdict, syloHosts, textAllowed } from "./policy.ts";
 
 /** The commands the extension carries to Chrome: the closed set the box's driver, the views and the payment hold use, and nothing else. */
 export const ALLOWED_METHODS: ReadonlySet<string> = new Set([
@@ -95,6 +95,17 @@ const SETTLE_EVENTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["Page.frameClearedScheduledNavigation", ["frameId"]],
 ]);
 
+/** The events that can name a page of the Sylo app or its key page in a tab, where each says its address, and the word the guard's log gives it. */
+const SYLO_EVENTS: ReadonlyMap<string, { readonly url: (params: Record<string, unknown>) => unknown; readonly at: string }> = new Map([
+  [
+    "Network.responseReceived",
+    { url: (params) => (params.type === "Document" ? (params.response as { url?: unknown } | undefined)?.url : undefined), at: "answer_sylo" },
+  ],
+  ["Page.frameNavigated", { url: (params) => (params.frame as { url?: unknown } | undefined)?.url, at: "commit_sylo" }],
+  ["Page.navigatedWithinDocument", { url: (params) => params.url, at: "within_sylo" }],
+  ["Target.attachedToTarget", { url: (params) => (params.targetInfo as { url?: unknown } | undefined)?.url, at: "frame_sylo" }],
+]);
+
 /** What the driver sees of an event the guard lets it see: a settle's event with only the members it reads, any other as Chrome sent it. */
 export function forDriver(method: string, params: Record<string, unknown>): Record<string, unknown> {
   const kept = SETTLE_EVENTS.get(method);
@@ -127,6 +138,12 @@ export interface GuardOptions {
   readonly log: BrokerLog;
   /** A development build's hosts whose answer from a loopback address is tolerated, because a test site is served from there. Empty in a release. */
   readonly loopbackHosts?: ReadonlySet<string>;
+  /**
+   * The app and key page origins the build adds to those every build refuses (app-origins.ts `refusedOrigins`): a tab of Sylo's refuses them in every
+   * frame, and one that loads anyway (a pop-up's first request) is shut before it is read or acted in. Production's and staging's are refused whatever
+   * this says.
+   */
+  readonly syloOrigins?: readonly string[];
 }
 
 interface TabState {
@@ -365,6 +382,8 @@ const FRAME_ELEMENTS: ReadonlySet<string> = new Set(["IFRAME", "FRAME", "EMBED",
 
 export class Guard {
   readonly #options: GuardOptions;
+  /** The Sylo app's and its key page's hosts (policy.ts `syloHosts`): the build's, and production's and staging's always. */
+  readonly #sylo: ReadonlySet<string>;
   readonly #tabs = new Map<number, TabState>();
   /** Tabs the guard shut: nothing more is answered for them (an observation already under way included), and nothing of theirs is forwarded. */
   readonly #closed = new Set<number>();
@@ -392,6 +411,7 @@ export class Guard {
 
   constructor(options: GuardOptions) {
     this.#options = options;
+    this.#sylo = syloHosts(options.syloOrigins ?? []);
   }
 
   // ---- calls ------------------------------------------------------------------------------------------------------------------------------
@@ -450,9 +470,12 @@ export class Guard {
     // Sylo's tabs use no service workers: a document one answers carries no remote address, so the guard could not tell where it came from, and every
     // document of any site then comes from the network, with the address it was fetched from. Sent with the gate, in the same breath: a load already on its
     // way when the debugger gets here decides on workers as it starts.
+    // The tab's frames in a process of their own are held from here too, not from when the driver asks a round trip later: each one waits until
+    // `childAttached` has turned its gate on, and one of the Sylo app's or its key page's never runs.
     await Promise.all([
       raw(tabId, undefined, "Fetch.enable", { patterns: GATE_PATTERNS, handleAuthRequests: false }).catch(() => undefined),
       raw(tabId, undefined, "Network.setBypassServiceWorker", { bypass: true }).catch(() => undefined),
+      raw(tabId, undefined, "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }).catch(() => undefined),
     ]);
     await raw(tabId, undefined, "Page.enable").catch(() => undefined);
     await raw(tabId, undefined, "Network.enable").catch(() => undefined);
@@ -462,6 +485,12 @@ export class Guard {
     if (tab === state) {
       tab.mainFrame ??= tree?.frameTree?.frame?.id;
       this.#learn(tab, undefined, (tree as { frameTree?: FrameTreeNode } | undefined)?.frameTree);
+      // A page or a frame of the Sylo app's or its key page's that came before the guard was on (a pop-up's first load, which the network rules missed) is
+      // never acted in: the tab is shut (or let go of, if the person is using it) before anything else is sent to it.
+      if (this.#holdsSylo((tree as { frameTree?: FrameTreeNode } | undefined)?.frameTree)) {
+        this.#close(tabId, "ungated_load", "attach_sylo");
+        return;
+      }
       // A document that was answered before the guard was on the tab never went through the gate and its remote address was not seen. The frame tree
       // names the address a new pop-up is still on its way to, so what has committed is read from the tab's history. An https page is loaded again, now
       // through the gate; a private or non-https one is shut.
@@ -660,9 +689,20 @@ export class Guard {
     }
   }
 
-  /** A frame in a process of its own joined a tab: a private name or address in one is refused. */
-  async childAttached(tabId: number, sessionId: string, info?: { readonly targetId?: unknown; readonly url?: unknown }): Promise<void> {
+  /**
+   * A frame in a process of its own joined a tab: a private name or address in one is refused. The guard holds every such frame before its document runs
+   * (`Target.setAutoAttach` is always sent with `waitForDebuggerOnStart`), and lets it run (`waiting`) only once its gate is on. One of the Sylo app's or its
+   * key page's is never let run, nor is anything sent to it or told of it: the tab is shut.
+   */
+  async childAttached(tabId: number, sessionId: string, info?: { readonly targetId?: unknown; readonly url?: unknown }, waiting = false): Promise<void> {
     const raw = this.#options.port.raw;
+    if (this.#closed.has(tabId)) {
+      return;
+    }
+    if (this.#isSylo(info?.url)) {
+      this.#close(tabId, "ungated_load", "frame_sylo");
+      return;
+    }
     const tab = this.#tabs.get(tabId);
     // A frame that joins while the debugger is being put back was there while it was away: its documents are checked against what the guard knew.
     const known = tab?.woken;
@@ -684,6 +724,22 @@ export class Guard {
     // The frame's own events and tree, so its address is known as it moves and the frames inside it are too.
     await raw(tabId, sessionId, "Page.enable").catch(() => undefined);
     const tree = (await raw(tabId, sessionId, "Page.getFrameTree").catch(() => undefined)) as { frameTree?: FrameTreeNode } | undefined;
+    if (this.#closed.has(tabId)) {
+      return;
+    }
+    if (this.#holdsSylo(tree?.frameTree)) {
+      this.#close(tabId, "ungated_load", "frame_sylo");
+      return;
+    }
+    // The frames in a process of their own inside it are held the same way, from before it runs: none starts before the guard has looked at it.
+    await raw(tabId, sessionId, "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }).catch(() => undefined);
+    if (this.#closed.has(tabId)) {
+      return;
+    }
+    // Its gate is on: the frame's document may run now, and what it loads from here passes the gate.
+    if (waiting) {
+      await raw(tabId, sessionId, "Runtime.runIfWaitingForDebugger").catch(() => undefined);
+    }
     if (tab !== undefined && this.#tabs.get(tabId) === tab) {
       this.#learn(tab, sessionId, tree?.frameTree, true);
       if (known !== undefined && tree?.frameTree !== undefined) {
@@ -709,6 +765,20 @@ export class Guard {
     for (const child of node.childFrames ?? []) {
       this.#learn(tab, sessionId, child);
     }
+  }
+
+  // Whether an address is a page of the Sylo app's or its key page's (a blob one by its creator's), in any frame.
+  #isSylo(url: unknown): boolean {
+    const host = typeof url === "string" ? frameHostOf(url) : undefined;
+    return host !== undefined && host !== INHERITED && isSyloHost(host, this.#sylo);
+  }
+
+  // Whether a frame of a tree, or one inside it, holds a page of the Sylo app's or its key page's.
+  #holdsSylo(node: FrameTreeNode | undefined): boolean {
+    if (node === undefined) {
+      return false;
+    }
+    return (node.frame !== undefined && this.#isSylo(node.frame.url)) || (node.childFrames ?? []).some((child) => this.#holdsSylo(child));
   }
 
   // Whether a frame is the tab's main frame. A tab whose main frame is not yet known has every frame taken for it, so the stricter checks apply.
@@ -774,6 +844,10 @@ export class Guard {
       // Sylo's tabs skip service workers whatever the driver says: the guard turned it on, and the driver can only name it.
       case "Network.setBypassServiceWorker":
         return { params: { bypass: true } };
+      // A frame in a process of its own is held before its document runs, whatever the driver says, so the guard can look at it and turn its gate on first
+      // (`childAttached`, which lets it run): one of the Sylo app's or its key page's never runs. The driver's sessions are flat, as an extension's must be.
+      case "Target.setAutoAttach":
+        return { params: { autoAttach: params.autoAttach === true, waitForDebuggerOnStart: true, flatten: true } };
       // One node's own listeners and nothing around it: the read the probe needs, with no depth and no piercing of shadow roots or frames.
       case "DOMDebugger.getEventListeners":
         return { params: { objectId: params.objectId } };
@@ -906,6 +980,9 @@ export class Guard {
     if (tab === undefined || this.#closed.has(tabId)) {
       return false;
     }
+    if (this.#syloSeen(tabId, method, params)) {
+      return false;
+    }
     const top = sessionId === undefined;
     switch (method) {
       case "Network.responseReceived":
@@ -945,6 +1022,18 @@ export class Guard {
       default:
         return method.startsWith("Target.") || FORWARDED_EVENTS.has(method) || SETTLE_EVENTS.has(method);
     }
+  }
+
+  // An event that says a page of the Sylo app or its key page is in the tab, in any frame and any session: a document of one answered or committed, a frame of
+  // one joining in a process of its own (`childAttached` holds it, and it never runs), or a page that says it moved there without a new document. Each got
+  // past the gate (it came before the guard was on the tab), and the tab is shut before the page is used or the driver hears of it. Answers whether it was shut.
+  #syloSeen(tabId: number, method: string, params: Record<string, unknown>): boolean {
+    const where = SYLO_EVENTS.get(method);
+    if (where === undefined || !this.#isSylo(where.url(params))) {
+      return false;
+    }
+    this.#close(tabId, "ungated_load", where.at);
+    return true;
   }
 
   // A frame whose document commits while the debugger is being put back, after the tree was read: if the gate did not see it answered it loaded while nothing
@@ -998,6 +1087,9 @@ export class Guard {
     }
     if (isPrivateName(host)) {
       throw refused("person_active", "private_address" satisfies Declined);
+    }
+    if (isSyloHost(host, this.#sylo)) {
+      throw refused("person_active", "sylo_origin" satisfies Declined);
     }
   }
 
@@ -1064,10 +1156,11 @@ export class Guard {
       .some((each) => each.requestStage === "Response" && (each.resourceType === undefined || each.resourceType === "Document"));
   }
 
-  // A document goes on to any public https site, in any frame; never to a private name or a page that is not https.
+  // A document goes on to any public https site, in any frame; never to a private name, a page that is not https, or the Sylo app or its key page. A redirect
+  // is paused as a request of its own, so one that leads to any of those is turned away as well.
   #documentAllowed(url: string): boolean {
     const host = httpsHostOf(url);
-    return host !== undefined && !isPrivateName(host);
+    return host !== undefined && !isPrivateName(host) && !isSyloHost(host, this.#sylo);
   }
 
   // ---- the page's security state ----------------------------------------------------------------------------------------------------------
@@ -1112,7 +1205,7 @@ export class Guard {
       return;
     }
     const host = httpsHostOf(url);
-    if (host === undefined || isPrivateName(host)) {
+    if (host === undefined || isPrivateName(host) || isSyloHost(host, this.#sylo)) {
       if (this.#tabs.has(tabId)) {
         this.#close(tabId, "ungated_load", `${at}_host`);
       }
@@ -1276,6 +1369,9 @@ export class Guard {
     if (host !== undefined && isPrivateName(host)) {
       throw refused("person_active", "host_not_allowed" satisfies Declined);
     }
+    if (host !== undefined && isSyloHost(host, this.#sylo)) {
+      throw refused("person_active", "sylo_origin" satisfies Declined);
+    }
   }
 
   // How much the form around a pressed control holds that the browser filled in: in the page's own world, and for a control in an embedded page in that
@@ -1348,7 +1444,7 @@ export class Guard {
     if (recogniserForFrame(originOf(url) ?? "") !== undefined) {
       return use === "read" || (use === "type" && this.#running("pay_start"));
     }
-    return !isPrivateName(host);
+    return !isPrivateName(host) && !isSyloHost(host, this.#sylo);
   }
 
   async #refuseFrame(tabId: number, frameId: string | undefined, use: FrameUse, sessionId?: string): Promise<void> {

@@ -70,6 +70,8 @@ export interface GroupCard extends TalkNumber {
   /** Its line's first id, and the highest number there this device bears out, or null for a line nobody vouched for. */
   readonly line: Uint8Array;
   readonly held: number | null;
+  /** On the line the account has now, the log's last of theirs; not one they had before. */
+  readonly current: boolean;
 }
 
 /** What is known of a group's log: the log that passed, how it stands past it, and who was in at its latest member entries. */
@@ -272,22 +274,32 @@ export function groupAt(ages: readonly GroupAge[], log: ChatLog | null, n: numbe
 /** The cards a checked group's log has of everyone, each one's oldest first, those on a line nobody vouched for among them. */
 export function groupCards(core: Pick<GroupCore, "decodeObject">, log: ChatLog | null): readonly GroupCard[] {
   return (log?.accounts ?? []).flatMap(({ account, lines }) =>
-    lines.flatMap((line) =>
+    lines.flatMap((line, at) =>
       (line.held === null ? line.unvouched : line.cards).flatMap(({ card, cut, statement }): GroupCard[] => {
         const read = core.decodeObject("talk-card", card);
         if (!read.ok) {
           return [];
         }
-        const place = { cut, statement, line: line.ids.slice(0, ID_BYTES), held: line.held };
+        const place = { cut, statement, line: line.ids.slice(0, ID_BYTES), held: line.held, current: at === lines.length - 1 };
         return [{ account, rotations: Number(read.object.rotations), n: Number(read.object.n), card, ...place }];
       }),
     ),
   );
 }
 
-/** The newest card the log has of `account`, on a line this device or the log vouched for. */
+/**
+ * Whether a card counts (the chats spec, rules 45 and 49): on a line with `held`. On the account's line now, one this device gave or the one the newest invite
+ * names, it isn't held to a statement this device bears out: of the latter `held` is 0 (the crypto objects spec, rule 385, step 4) and its statements past 0
+ * are the log's, so no card past statement 0 of a member who isn't the person's contact would count, nor a set they make. On a line the account had before,
+ * ended, a card past `held` is void (rule 381, `card_good` step 3), and stays so.
+ */
+export function cardCounts(card: GroupCard): boolean {
+  return card.held !== null && (card.current || card.statement.n <= card.held);
+}
+
+/** The newest card the log has of `account` that counts (`cardCounts`). */
 export function newestCardOf(cards: readonly GroupCard[], account: Uint8Array): GroupCard | undefined {
-  return cards.findLast((card) => sameBytes(card.account, account) && card.held !== null && card.statement.n <= card.held);
+  return cards.findLast((card) => sameBytes(card.account, account) && cardCounts(card));
 }
 
 /** The statements of `account`'s line that the log's card entries carry, from its newest statement 0 on: what a line note goes on from (rule 44). */

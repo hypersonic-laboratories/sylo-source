@@ -329,11 +329,11 @@ export class ChatList {
 
   #keepReads(reads: Readonly<Record<string, ReadPlace>>): void {
     this.#reads = reads;
-    attempt(() => this.#input.kept.keepReads(reads));
+    void attempt(() => this.#input.kept.keepReads(reads));
   }
 
   #keep(): void {
-    attempt(() => this.#input.kept.keepList([...this.#rows.values()]));
+    void attempt(() => this.#input.kept.keepList([...this.#rows.values()]));
     this.#show();
   }
 

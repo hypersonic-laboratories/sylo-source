@@ -65,6 +65,7 @@ export function PairingScreen({ side, state, onLeave, onScan, onDevices, asked =
           ...(state.guests === true ? { guests: true as const } : {}),
           ...(state.access === undefined ? {} : { access: state.access }),
           ...(state.computer === undefined ? {} : { computer: state.computer }),
+          ...(state.talk === undefined ? {} : { talk: state.talk }),
           problem: state.problem,
           ended: state.ended,
           ...(state.words ? { words: state.words } : {}),
@@ -72,6 +73,7 @@ export function PairingScreen({ side, state, onLeave, onScan, onDevices, asked =
         onChoose={state.choose}
         onAccess={state.chooseAccess}
         onName={state.nameComputer}
+        onTalk={state.chooseTalk}
         onApprove={state.approve}
         onDecline={state.decline}
         onDone={onLeave}

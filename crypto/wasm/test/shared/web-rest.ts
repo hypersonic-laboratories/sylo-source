@@ -41,6 +41,19 @@ export function defineWebRestTests(runtime: string, load: () => Promise<Compiled
       }
     });
 
+    test("the talk purpose has a key of its own, and nothing sealed under it opens under another (crypto objects change web-talk, rule 390)", async () => {
+      // The key page evaluates the PRF over the unlock salt alone and derives every purpose's key from that one output (rule 252); `talk` names a
+      // salt and a key of its own all the same.
+      const crypto = await page();
+      const salts = (["unlock", "vault", "locked", "talk"] as const).map((purpose) => hex(crypto.webPrfSalt(purpose)));
+      expect(new Set(salts).size).toBe(4);
+      const talk = ok(crypto.restKey({ prf: PRF, id: ID, purpose: "talk" })).restKey;
+      const { sealed } = ok(talk.seal(encoder.encode("not a talk secret: a generic seal")));
+      for (const purpose of ["unlock", "vault", "locked"] as const) {
+        expect(ok(crypto.restKey({ prf: PRF, id: ID, purpose })).restKey.open(sealed)).toEqual({ ok: false, code: "open_failed" });
+      }
+    });
+
     test("a seal opens under the same PRF output, device and purpose, in another instance too, and under no other", async () => {
       const { restKey } = ok((await page()).restKey({ prf: PRF, id: ID, purpose: "unlock" }));
       const secret = encoder.encode("the recipient secret");

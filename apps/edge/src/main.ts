@@ -107,6 +107,8 @@ export interface EdgeEnv extends SyloEnv, PlaceEnv, DebugRouteEnv, PhoneEnv, Sla
   readonly DEV_TOKENS?: string;
   /** The key page's origin where the deployment names its own (a local one); production's and staging's are fixed (`KEY_PAGE_ORIGINS`). */
   readonly KEY_PAGE_ORIGIN?: string;
+  /** The app's origin where the deployment names its own (a local one), which the chats' routes answer from 1.7; staging's is fixed (`appOrigin`). */
+  readonly APP_ORIGIN?: string;
   /** The tunnel's upgrades per source (the home spec, rule 1): 30 a minute in each Cloudflare location apart. Local has none. */
   readonly HOME_LIMIT?: RateLimit;
 }

@@ -5,7 +5,7 @@ import { useRef } from "react";
 import { Platform, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { layout, radius, typeScale, useTheme } from "@/design";
+import { layout, radius, typeScale, useTheme, type ViewStyleProp } from "@/design";
 import { RAISED_H } from "@/features/sidechats/parts";
 import { useLanguageUpdates } from "@/i18n/updates";
 import { Glass, PressableScale } from "@/ui";
@@ -16,7 +16,18 @@ import type { TextInputInstance } from "@/ui/rn-refs";
 const UNDER = 12;
 export const SEARCH_ROOM = RAISED_H + UNDER * 2;
 
-export function ChatSearch({ words, onChange, isInSheet = false }: { words: string; onChange: (words: string) => void; isInSheet?: boolean }) {
+export function ChatSearch({
+  words,
+  onChange,
+  isInSheet = false,
+  column,
+}: {
+  words: string;
+  onChange: (words: string) => void;
+  isInSheet?: boolean;
+  /** The page's column (nav/frame.ts `usePageColumn`): the pill keeps to it, as the rows over it do. */
+  column?: ViewStyleProp;
+}) {
   useLanguageUpdates();
   const { colors, elevation, isDark } = useTheme();
   const insets = useSafeAreaInsets();
@@ -63,7 +74,7 @@ export function ChatSearch({ words, onChange, isInSheet = false }: { words: stri
   return (
     <View style={styles.foot} pointerEvents="box-none">
       <EdgeFade edge="bottom" style={StyleSheet.absoluteFill} />
-      <View style={[styles.lift, { marginBottom: insets.bottom + UNDER, boxShadow: elevation.pill }]}>
+      <View style={[styles.lift, column, { marginBottom: insets.bottom + UNDER, boxShadow: elevation.pill }]}>
         <Glass style={[styles.row, styles.pill]}>{inside}</Glass>
       </View>
     </View>

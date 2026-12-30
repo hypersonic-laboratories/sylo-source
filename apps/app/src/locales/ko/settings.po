@@ -1569,7 +1569,7 @@ msgstr "사일로 정보"
 
 #: src/features/pairing/ApprovalSheet.tsx
 msgid "Access"
-msgstr "접근 권한"
+msgstr "권한"
 
 #: src/features/settings/AccountScreen.tsx
 #: src/features/settings/SettingsScreen.tsx
@@ -2210,7 +2210,7 @@ msgstr "{label}에 물어보는 중…"
 #: src/features/settings/PlanScreen.tsx
 #: src/features/settings/SparksMeter.tsx
 msgid "Asking {name} for your plan…"
-msgstr "{name}에게 요금제를 물어보는 중…"
+msgstr "{name}에게 요금제를 확인하는 중…"
 
 #: src/features/vault/ScanKey.native.tsx
 msgid "Asking for the camera…"
@@ -2948,7 +2948,7 @@ msgstr "코코아"
 #: src/features/pairing/parts.tsx
 #: src/features/settings/PlanScreen.tsx
 msgid "Code"
-msgstr "인증 번호"
+msgstr "코드"
 
 #: src/features/onboarding/server/words.ts
 msgctxt "a server's fingerprint, in four groups"
@@ -4587,6 +4587,10 @@ msgstr "그래파이트"
 msgid "Green"
 msgstr "초록"
 
+#: src/features/settings/hand-on.ts
+msgid "Groups where you’re the only admin will be left without one. To hand them on first, delete your account from your phone."
+msgstr "내가 유일한 관리자인 그룹은 관리자가 없어져요. 먼저 다른 사람에게 넘기려면 휴대폰에서 계정을 삭제하세요."
+
 #: src/features/pairing/ApprovalSheet.tsx
 msgid "Guest (Code only)"
 msgstr "게스트 (코드만)"
@@ -4594,6 +4598,10 @@ msgstr "게스트 (코드만)"
 #: src/features/settings/data/download-view.ts
 msgid "Handed to the app you picked. The file isn’t encrypted: keep it somewhere safe."
 msgstr "선택한 앱으로 보냈어요. 파일은 암호화되지 않았으니 안전한 곳에 보관하세요."
+
+#: src/features/settings/hand-on.ts
+msgid "Handing on your groups"
+msgstr "그룹을 다른 사람에게 넘기는 중"
 
 #: src/features/unlock-log/copy.ts
 msgid "Hash held here"
@@ -5191,7 +5199,7 @@ msgstr "{computer} 전원을 연결하고 켜 두세요"
 
 #: src/features/keys/ForgeButton.tsx
 msgid "Keep holding"
-msgstr "계속 누르세요"
+msgstr "계속 누르고 계세요"
 
 #: src/features/keys/PrototypeKeys.tsx
 msgid "Keep holding until the ring closes."
@@ -5535,6 +5543,7 @@ msgid "Limits changed"
 msgstr "한도 변경됨"
 
 #: src/features/settings/slack/SlackBody.tsx
+msgctxt "join your account to a workspace"
 msgid "Link"
 msgstr "연결"
 
@@ -5720,7 +5729,7 @@ msgstr "MacBook Air"
 
 #: src/features/settings/made-words.ts
 msgid "Made {day}"
-msgstr "{day} 만듦"
+msgstr "{day}에 만듦"
 
 #: src/features/settings/account-lines.ts
 msgid "Made {madeOn}"
@@ -9361,6 +9370,10 @@ msgstr "사일로에서 쓸 수 없는 주소 또는 키예요"
 msgid "Sylo connects by itself"
 msgstr "사일로가 알아서 연결해요"
 
+#: src/features/settings/hand-on.ts
+msgid "Sylo couldn’t reach {list} to name a new admin. Hold again to delete your account anyway."
+msgstr "Sylo가 {list}에 연결하지 못해 새 관리자를 정하지 못했어요. 그래도 계정을 삭제하려면 다시 길게 누르세요."
+
 #: src/features/settings/model-connections.ts
 msgid "Sylo couldn’t reach {who}"
 msgstr "사일로가 {who}에 연결할 수 없었어요"
@@ -10662,7 +10675,7 @@ msgstr "이번 주 스파크를 모두 썼어요. {when} 다시 채워져요."
 
 #: src/features/settings/SparksMeter.tsx
 msgid "This week’s Sparks used"
-msgstr "이번 주 사용한 스파크"
+msgstr "이번 주 사용한 Sparks"
 
 #: src/features/autonomy/envelope.ts
 msgid "Those limits can’t be signed."
@@ -12362,6 +12375,10 @@ msgstr "내 그래프: {from} {counted}. 그중에는 {some} 등이 있어요."
 #: src/features/onboarding/guide/born.ts
 msgid "Your graph: {counted} {from}. They are {some}."
 msgstr "내 그래프: {from} {counted}. 해당 항목: {some}."
+
+#: src/features/settings/hand-on.ts
+msgid "your groups"
+msgstr "내 그룹"
 
 #: src/features/settings/background/BackgroundEditor.tsx
 msgid "Your highlight colour"

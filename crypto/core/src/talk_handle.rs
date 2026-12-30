@@ -3,12 +3,17 @@
 //!
 //! It opens what was sealed to it. It signs and seals only under its account's newest talk card, checked on the account's own chain at each call:
 //! a handle that fits an older card opens what is old and signs nothing.
+//!
+//! A web device's handle (from change `web-talk`, rule 390) holds the talk secret alone, from a talk wrap or from its seal at rest
+//! ([`crate::web_talk`]). It answers what a full device's does but for what needs the alert secret or a card of its own person's: it seals no alert
+//! secret for a phone's notification code, makes no card entry of its own person's and no group's beginning, and wraps nothing. Those calls are
+//! its caller's misuse ([`Code::Internal`]), as they are no spec's refusal. It compares the newest card by `pk` and `spk` alone.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::alert::{self, Alert};
+use crate::alert::{self, Alert, GroupAlert, GroupAlerts};
 use crate::alert_keys::{self, GroupItem, Person};
 use crate::cbor::Value;
 use crate::chain::Chain;
@@ -20,7 +25,9 @@ use crate::group::{self, Hashed, Kind, MemberHash, Named, Names, PersonName, SAL
 use crate::hash::HASH_LEN;
 use crate::random::Random;
 use crate::secret::Secret;
-use crate::talk::{Card, Keys, Number, Public, Unchecked, verify_own_card};
+use crate::talk::{Card, Keys, Number, Public, TalkPublic, Unchecked, verify_own_card};
+use crate::web_rest::RestKey;
+use crate::web_talk;
 
 /// The most join keys a handle keeps: one for each invite opened, the oldest dropped first, open or not. A person past 50 open invites at once
 /// is the only one who meets it; an invite whose key was dropped is opened again (`open_invite`) before its `join`.
@@ -185,6 +192,21 @@ pub struct NewAlert<'a> {
     pub at: u64,
 }
 
+/// A group's alert to make (rule 388): as [`NewAlert`], with every receiver's card.
+#[derive(Debug, Clone, Copy)]
+pub struct NewGroupAlert<'a> {
+    /// The group's name in the chat sense.
+    pub chat: &'a str,
+    /// The message's id.
+    pub id: [u8; ID_LEN],
+    /// Its words, whole: the alert takes the first of them.
+    pub words: &'a str,
+    /// Each receiver's newest talk card, checked by the caller: every member the message's set is for but the sender.
+    pub to: &'a [&'a [u8]],
+    /// The device's clock.
+    pub at: u64,
+}
+
 impl Talk {
     /// The handle of the keys [`crate::talk::make`] made or [`crate::talk::open`] opened.
     pub const fn new(keys: Keys) -> Self {
@@ -199,15 +221,105 @@ impl Talk {
     /// Its three public keys, by which the device finds the card it fits (rule 374).
     ///
     /// # Errors
-    /// [`Code::Internal`] only if a derivation fails.
+    /// [`Code::Internal`] for a web device's handle, which gives no `apk` ([`Talk::talk_public`]), or if a derivation fails.
     pub fn public(&self) -> Result<Public> {
         self.keys.public()
     }
 
-    /// Refuses to sign or seal unless `newest` is a card this handle fits.
+    /// The two public keys its talk secret gives, by which a web device finds the card it fits (rule 390).
+    ///
+    /// # Errors
+    /// [`Code::Internal`] only if a derivation fails.
+    pub fn talk_public(&self) -> Result<TalkPublic> {
+        self.keys.talk_public()
+    }
+
+    /// The account its keys belong to.
+    pub const fn account(&self) -> &[u8; HASH_LEN] {
+        self.keys.account()
+    }
+
+    /// Whether it is a web device's handle, which holds the talk secret alone (rule 390).
+    pub const fn is_web(&self) -> bool {
+        self.keys.is_talk_only()
+    }
+
+    /// Whether `card`, which the caller checked, vouches for this handle's keys (rules 374 and 390).
+    ///
+    /// # Errors
+    /// [`Code::Internal`] only if a derivation fails.
+    pub fn fits(&self, card: &Card) -> Result<bool> {
+        self.keys.fits(card)
+    }
+
+    /// Refuses to sign or seal unless `newest` is a card this handle fits: a web device's compared by `pk` and `spk` alone (rule 390).
     fn check_newest(&self, newest: &Newest<'_>) -> Result<Card> {
         let card = verify_own_card(newest.chain, newest.card)?;
-        if card.holder() == self.keys.holder() && card.public == self.keys.public()? { Ok(card) } else { Err(Code::UnknownKey) }
+        if self.keys.fits(&card)? { Ok(card) } else { Err(Code::UnknownKey) }
+    }
+
+    /// Refuses a call that needs what a web device's handle doesn't hold or may not make (rule 390): the caller's misuse.
+    fn full_only(&self) -> Result<()> {
+        if self.is_web() { Err(Code::Internal) } else { Ok(()) }
+    }
+
+    /// A web device's handle of the talk secret a talk wrap of `number` holds (rule 389, operation `open_talk_wrap`), opened with the device's
+    /// recipient secret for its own `account` and `device`. That it opens proves nothing of who wrapped it: every call that signs or seals checks
+    /// the newest card first.
+    ///
+    /// # Errors
+    /// As [`web_talk::open`].
+    pub fn open_wrap(recipient: &Secret<32>, account: &[u8; HASH_LEN], device: &[u8; 16], number: Number, wrap: &[u8]) -> Result<Self> {
+        Ok(Self::new(web_talk::open(recipient, account, device, number, wrap)?))
+    }
+
+    /// A talk wrap of this handle's talk secret for the web entry `device` of `newest.chain`'s last head (rule 389, operation `seal_talk_wrap`),
+    /// sealed to the entry's `recipient` as that head lists it, never to a key the caller names. The caller posts one only for an entry whose
+    /// `device` record says `talk` and that it doesn't know to be retired.
+    ///
+    /// `newest.card` is the account's newest talk card the device has. A card's `head` is the `seq` of the chain its maker had verified (rule 391),
+    /// so a card whose `head` is past the chain's last head was made on a chain this device hasn't seen, one that may have dropped `device`: its
+    /// web entry, still listed here, is no reason to wrap. The device fetches the newer chain first. A handle newer than that card is refused too,
+    /// so a record made after a drop is wrapped only once its card, and so its `head`, has been seen. Card numbers only go up, so checking the
+    /// newest card covers every record.
+    ///
+    /// # Errors
+    /// [`Code::Internal`] for a web device's handle, which wraps nothing; [`Code::WrongAccount`] for a chain of another account than this
+    /// handle's; [`verify_own_card`]'s codes for `newest.card`; [`Code::StaleBundle`] for a card whose `head` is past the chain's last head;
+    /// [`Code::StaleCard`] for a handle of a newer number than that card's; [`Code::WrongDevice`] for a `device` that isn't a web entry of the last
+    /// head, or whose `until` is at or before `now`; then as [`crate::envelope::seal`].
+    pub fn seal_wrap(&self, newest: &Newest<'_>, device: &[u8; 16], now: u64, random: &mut dyn Random) -> Result<Vec<u8>> {
+        self.full_only()?;
+        let chain = newest.chain;
+        if *chain.account() != self.keys.holder().account {
+            return Err(Code::WrongAccount);
+        }
+        let card = verify_own_card(chain, newest.card)?;
+        if card.head > chain.seq()? {
+            return Err(Code::StaleBundle);
+        }
+        if self.keys.number() > card.number {
+            return Err(Code::StaleCard);
+        }
+        let recipient = web_talk::recipient_of(chain, device, now)?;
+        web_talk::seal(&self.keys, device, &recipient, random)
+    }
+
+    /// Its talk secret sealed at rest for a web device's key page (rule 390), under `key`, the device `device`'s key of the purpose `talk`. The
+    /// chat secrets it opened are never sealed: the page opens them again.
+    ///
+    /// # Errors
+    /// As `web_talk::seal_rest`.
+    pub fn seal_rest(&self, key: &RestKey, device: &[u8; 16], random: &mut dyn Random) -> Result<Vec<u8>> {
+        web_talk::seal_rest(&self.keys, key, device, random)
+    }
+
+    /// A web device's handle of the talk secret [`Talk::seal_rest`] sealed for its `account` and `number` (rule 390).
+    ///
+    /// # Errors
+    /// As `web_talk::open_rest`.
+    pub fn open_rest(key: &RestKey, device: &[u8; 16], account: &[u8; HASH_LEN], number: Number, sealed: &[u8]) -> Result<Self> {
+        Ok(Self::new(web_talk::open_rest(key, device, account, number, sealed)?))
     }
 
     /// Keeps a chat secret, in the place of an earlier one of the same epoch: the one another device's set gave, once the chat took that set.
@@ -275,7 +387,10 @@ impl Talk {
     ///
     /// # Errors
     /// [`verify_own_card`]'s codes and [`Code::UnknownKey`]; [`Code::InvalidObject`] for a name of another form; rule 48's codes for an entry.
+    /// [`Code::Internal`] for a web device's handle.
     pub fn make_group(&mut self, newest: &Newest<'_>, new: &NewGroup<'_>, random: &mut dyn Random) -> Result<MadeGroup> {
+        // A group's beginning puts the person's own card in its log: a web device makes none (rule 390; the client protocol, rule 1176).
+        self.full_only()?;
         let own = self.check_newest(newest)?;
         let start = LogPlace { n: 0, id: [0; HASH_LEN] };
         let adds = Adds {
@@ -435,8 +550,12 @@ impl Talk {
     ///
     /// # Errors
     /// [`verify_own_card`]'s codes and [`Code::UnknownKey`]; rule 48's codes for the card brought and for an entry; [`Code::EntryBroken`] for a
-    /// line longer than a run may carry.
+    /// line longer than a run may carry. [`Code::Internal`] for the account's own entry from a web device's handle, which brings only the other
+    /// person's card (rule 390; the client protocol, rule 1176).
     pub fn make_entries(&self, newest: &Newest<'_>, new: &NewEntries<'_>, random: &mut dyn Random) -> Result<Vec<Vec<u8>>> {
+        if new.brings.is_none() {
+            self.full_only()?;
+        }
         let own = self.check_newest(newest)?;
         let (of, card) = match new.brings {
             None => (own.account, newest.card),
@@ -459,12 +578,25 @@ impl Talk {
         alert::make(&self.keys, &Alert { chat: new.chat, id: new.id, words: new.words, card: newest.card, to: &to, at: new.at }, random)
     }
 
+    /// A group's alert (rule 388, operation `make_group_alert`): the body once, and a part for each receiver, in the order of `to`, each of
+    /// which makes an alert of rule 382's size with that body (the chats spec, rule 50).
+    ///
+    /// # Errors
+    /// [`verify_own_card`]'s codes and [`Code::UnknownKey`]; rule 48's codes for a receiver's card; then as `alert::make_group`.
+    pub fn make_group_alert(&self, newest: &Newest<'_>, new: &NewGroupAlert<'_>, random: &mut dyn Random) -> Result<GroupAlerts> {
+        self.check_newest(newest)?;
+        let to = new.to.iter().map(|card| Ok(Unchecked::decode(card)?.card)).collect::<Result<Vec<_>>>()?;
+        let alert = GroupAlert { chat: new.chat, id: new.id, words: new.words, card: newest.card, to: &to, at: new.at };
+        alert::make_group(&self.keys, &alert, random)
+    }
+
     /// The alert secret for the phone's notification code (rules 374 and 382, operation `seal_alert_keys`), with the people the phone draws
     /// alerts from, sealed to `alert_pk`, the key that code holds. The newest card's alone: an alert is sealed to no other.
     ///
     /// # Errors
-    /// [`verify_own_card`]'s codes and [`Code::UnknownKey`]; then [`Code::TooLarge`] for more than [`alert_keys::MAX_PEOPLE`],
-    /// [`Code::InvalidObject`] for people the item can't hold, and [`Code::InvalidKey`] for the key.
+    /// [`Code::Internal`] for a web device's handle, which holds no alert secret (rule 390); [`verify_own_card`]'s codes and
+    /// [`Code::UnknownKey`]; then [`Code::TooLarge`] for more than [`alert_keys::MAX_PEOPLE`], [`Code::InvalidObject`] for people the item can't
+    /// hold, and [`Code::InvalidKey`] for the key.
     pub fn seal_alert_keys(
         &self,
         newest: &Newest<'_>,
@@ -473,6 +605,7 @@ impl Talk {
         groups: &[GroupItem<'_>],
         random: &mut dyn Random,
     ) -> Result<Vec<u8>> {
+        self.full_only()?;
         self.check_newest(newest)?;
         alert_keys::seal(&self.keys.alert_key()?, alert_pk, people, groups, random)
     }

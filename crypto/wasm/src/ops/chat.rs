@@ -1,6 +1,10 @@
 //! A chat's objects (crypto objects spec, rules 377 to 382). What needs no secret is every instance's: a chat's name and running hash, its log,
 //! and the checks of a key set, a removal and a reported message, which the chat's Durable Object and the backend make. What a person's device
-//! signs, seals and opens goes through its talk handle (rule 374), on a native instance alone. No call gives a secret to its caller.
+//! signs, seals and opens goes through its talk handle (rule 374), on a native instance; and, from change `web-talk`, the calls a browser's key page
+//! makes with a web device's handle (rule 390; the client protocol's rule 1176), in the key page's module, as only a key page can hold such a
+//! handle: a key set opened or made, a message sealed or opened, a removal, an entry that brings the other person's card, an alert, an invite's
+//! and a group's names. The Workers' release module (the `workers` feature) leaves them out. A group's beginning, a member entry, the phone's
+//! alert keys and the alert's opening stay a native instance's. No call gives a secret to its caller.
 
 use sylo_crypto_core::cbor::{Map, Value};
 use sylo_crypto_core::chat::{self, Epoch};
@@ -67,23 +71,37 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
     }
 }
 
-/// What only a person's own device does (rules 374 and 378 to 382): native instances only.
-#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+/// What a talk handle does (rules 374 and 378 to 382): what a person's full device does, on a native instance; what a web device's key page asks
+/// of its handle (rule 390), in the key page's module too. The Workers' release module (the `workers` feature) has none of it.
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors", not(feature = "workers")))]
 pub(super) mod device {
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     use sylo_crypto_core::alert::Known;
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     use sylo_crypto_core::alert_keys::{self, GroupItem, MemberItem, Person, Shown};
     use sylo_crypto_core::chat::{Left, LogPlace, RunPlace};
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     use sylo_crypto_core::chat_log::Log;
     use sylo_crypto_core::chat_message::{NewMessage, Place};
-    use sylo_crypto_core::group::{Hashed, Kind, MemberHash, Named, Names, PersonName};
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+    use sylo_crypto_core::group::Kind;
+    use sylo_crypto_core::group::{Hashed, MemberHash, Named, Names, PersonName};
     use sylo_crypto_core::random::Random;
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     use sylo_crypto_core::talk::{Holder, Number};
-    use sylo_crypto_core::talk_handle::{NameKey, NewAlert, NewEntries, NewGroup, NewGroupSet, NewMember, NewSet, Newest, Talk};
+    use sylo_crypto_core::talk_handle::{NameKey, NewAlert, NewEntries, NewGroupAlert, NewGroupSet, NewSet, Newest, Talk};
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+    use sylo_crypto_core::talk_handle::{NewGroup, NewMember};
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+    use super::super::Object;
     use super::super::peers::u32_of;
-    use super::super::{Args, Fault, Object, State, int, misuse, results, unknown};
-    use super::{epoch_of, known_lines, said};
+    use super::super::{Args, Fault, State, int, misuse, results, unknown};
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+    use super::known_lines;
+    use super::{epoch_of, said};
     use crate::tape::Tape;
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     use std::format;
 
     fn log_place(args: Args<'_>, name: &str) -> Result<LogPlace, Fault> {
@@ -97,6 +115,7 @@ pub(super) mod device {
     }
 
     /// `chat.card_good`: whether a message was signed before its card was cut off (rule 381).
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     pub(super) fn card_good(args: Args<'_>) -> Result<Tape, Fault> {
         let number = Number { rotations: u32_of(args, "rotations")?, n: u32_of(args, "n")? };
         let holder = Holder { account: *args.array_of("account")?, number };
@@ -131,6 +150,7 @@ pub(super) mod device {
         Ok(Names { group: named_of(args)?, people: people.collect::<Result<Vec<_>, Fault>>()? })
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     fn salt(random: &mut dyn Random) -> Result<[u8; 16], Fault> {
         let mut salt = [0; 16];
         random.fill(&mut salt)?;
@@ -165,6 +185,8 @@ pub(super) mod device {
                 let set = NewSet { of: epoch_of(args)?, others: &others, log: log_place(args, "log")?, at: args.uint("at")?, group };
                 Ok(results([("set", Tape::Bytes(talk.make_key_set(&newest(args, state)?, &set, random)?))]))
             }
+            // a group's beginning puts the person's own card in its log: a full device's alone (rule 390)
+            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "make_group" => {
                 let line = args.byte_list("line")?;
                 let (salt, me_salt) = (salt(random)?, salt(random)?);
@@ -188,6 +210,7 @@ pub(super) mod device {
     }
 
     /// `talk.make_member_entry`: a member entry but `make`. A `rename`'s, `join`'s and `name`'s salt is drawn here, and given back to copy forward.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     fn make_member_entry(talk: &Talk, args: Args<'_>, state: &State, random: &mut dyn Random) -> Result<Tape, Fault> {
         let kind = args.text("kind")?;
         let kind = [Kind::Invite, Kind::Join, Kind::Decline, Kind::Leave, Kind::Remove, Kind::Admin, Kind::Rename, Kind::Name]
@@ -241,6 +264,7 @@ pub(super) mod device {
                 Ok(results([("message", said(message.said)), ("signed", Tape::Bytes(message.signed)), ("hash", Tape::bytes(&message.hash))]))
             }
             "seal_message" => seal_message(talk, args, state, random),
+            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "make_member_entry" => make_member_entry(talk, args, state, random),
             "open_group_name" => {
                 let named = hashed_of(args.map("named")?, "named")?;
@@ -290,6 +314,15 @@ pub(super) mod device {
                     NewAlert { chat: args.text("chat")?, id: *args.array_of("id")?, words: args.text("words")?, to: args.bytes("to")?, at: args.uint("at")? };
                 Ok(results([("alert", Tape::Bytes(talk.make_alert(&newest(args, state)?, &new, random)?))]))
             }
+            "make_group_alert" => {
+                let to = args.byte_list("to")?;
+                let new = NewGroupAlert { chat: args.text("chat")?, id: *args.array_of("id")?, words: args.text("words")?, to: &to, at: args.uint("at")? };
+                let made = talk.make_group_alert(&newest(args, state)?, &new, random)?;
+                let parts = made.parts.into_iter().map(|(account, part)| results([("account", Tape::bytes(&account)), ("part", Tape::Bytes(part))]));
+                Ok(results([("body", Tape::Bytes(made.body)), ("parts", Tape::Array(parts.collect()))]))
+            }
+            // the alert secret, which a web device's handle never holds (rule 390)
+            #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
             "seal_alert_keys" => {
                 let people = args.maps("people")?;
                 let people = people.iter().map(|person| {
@@ -325,6 +358,7 @@ pub(super) mod device {
 
     /// `alert.request` and `alert.open`: a phone's notification code opening an alert with what a talk handle sealed for it (rule 382). They
     /// take no handle of keys: a call holds that item and its key's answer, and gives what the alert says.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
     pub(in super::super) fn alert(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
         match operation {
             "alert.request" => {

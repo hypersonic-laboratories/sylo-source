@@ -6,7 +6,8 @@
 //! Windows (`tray`), and your Sylo's runtime on this computer, which the same executable runs in the background as `--home` (`home`), and the
 //! computer's own model apps (`local_model`) that runtime can use as its main model. A window on a server of the person's own shows that server in its
 //! title and the tray (`shown_server`).
-//! No page of the app's web views captures the screen (`capture`).
+//! No page of the app's web views captures the screen (`capture`). The store of the person's chats with people, which the window's page alone
+//! reaches through the scheme, is `chats`.
 //! A library, so its doc tests run with the rest.
 
 pub mod browser;
@@ -14,6 +15,7 @@ pub mod browser_picture;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod capture;
 pub mod changes;
+pub mod chats;
 pub mod device;
 pub mod diagnostics;
 pub mod hands;

@@ -17,7 +17,7 @@ use crate::group::{Hashed, Kind, MemberHash, Named, Names, PersonName};
 use crate::hash::HASH_LEN;
 use crate::object::{self, ObjectType};
 use crate::talk::Number;
-use crate::talk_handle::{NameKey, NewEntries, NewGroup, NewGroupSet, NewMember, NewSet, Newest};
+use crate::talk_handle::{NameKey, NewEntries, NewGroup, NewGroupAlert, NewGroupSet, NewMember, NewSet, Newest};
 use crate::talk_handle_tests::{Friend, slices};
 use crate::talk_tests::READY;
 use crate::test_support::{Counter, ExtensionKey};
@@ -237,4 +237,55 @@ fn a_full_phones_alert_keys_fit_once_the_least_recent_groups_lose_their_members(
     let opened = alert_keys::open(&blind, &sealed, &key.agree(&point)).unwrap();
     assert_eq!(opened.expose_groups().len(), 50);
     assert!(opened.expose_groups().iter().skip(kept).all(|(group, ..)| group.members.is_empty()));
+}
+
+#[test]
+fn a_groups_alert_is_one_body_with_a_part_for_each_receiver_and_each_opens() {
+    let random = &mut Counter(33_000);
+    let (ana, ben, cy) = (Friend::new(random), Friend::new(random), Friend::new(random));
+    let key = ExtensionKey::new(random);
+    let chat = String::from("g.") + &b64u::encode(&[5; 16]);
+    let to = [ben.card.as_slice(), cy.card.as_slice()];
+    let new = NewGroupAlert { chat: &chat, id: [7; 16], words: "Tuesday?", to: &to, at: READY };
+    let made = ana.talk.make_group_alert(&ana.newest(), &new, random).unwrap();
+    assert_eq!(made.parts.iter().map(|(account, _)| *account).collect::<Vec<_>>(), [ben.id(), cy.id()]);
+    // Each receiver's alert is their part and the one body, padded: Ben knows Ana as a contact, and Cy knows her by the group's log alone.
+    let member = |friend: &Friend| MemberItem { account: friend.id(), known: None, name: None };
+    let ana_known = Known { account: ana.id(), identity: *ana.chain.identity(), number: Number { rotations: 0, n: 1 } };
+    for (at, (reader, people, ana_item)) in [
+        (&ben, vec![Person { known: ana_known, name: "Ana Ruiz" }], member(&ana)),
+        (&cy, Vec::new(), MemberItem { account: ana.id(), known: Some(ana_known), name: Some("Ana") }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let members = [ana_item, member(&ben), member(&cy)];
+        let groups = [GroupItem { chat: &chat, name: "Climbing", members: &members }];
+        let sealed = reader.talk.seal_alert_keys(&reader.newest(), &key.public(), &people, &groups, random).unwrap();
+        let (blind, point) = alert_keys::request(&sealed, random).unwrap();
+        let keys = alert_keys::open(&blind, &sealed, &key.agree(&point)).unwrap();
+        let whole = crate::alert::whole(made.parts[at].1.clone(), made.body.clone()).unwrap().unwrap();
+        assert_eq!(whole.len(), crate::alert::ALERT_LEN);
+        let shown = keys.open_alert(&whole, READY).unwrap();
+        assert_eq!((shown.said.words.as_str(), shown.group.as_deref(), shown.said.from), ("Tuesday?", Some("Climbing"), ana.id()));
+        assert_eq!((shown.name.as_deref(), shown.own), if at == 0 { (Some("Ana Ruiz"), false) } else { (Some("Ana"), true) });
+        // The other receiver's part is sealed to them, not to this reader.
+        let other = crate::alert::whole(made.parts[1 - at].1.clone(), made.body.clone()).unwrap().unwrap();
+        assert_eq!(keys.open_alert(&other, READY).err(), Some(Code::WrongRecipient));
+    }
+
+    // Words too long for any alert are cut, so that the body fits beside every part.
+    let long = "\u{1F33F}".repeat(400);
+    let cut = ana.talk.make_group_alert(&ana.newest(), &NewGroupAlert { words: &long, ..new }, random).unwrap();
+    assert!(cut.parts.iter().all(|(_, part)| crate::alert::whole(part.clone(), cut.body.clone()).unwrap().is_some()));
+    // No receiver at all still makes the body, which the send carries.
+    assert!(ana.talk.make_group_alert(&ana.newest(), &NewGroupAlert { to: &[], ..new }, random).unwrap().body.len() > 100);
+
+    let direct = crate::chat::direct_chat(&ana.id(), &ben.id()).unwrap();
+    let refused = |new: &NewGroupAlert<'_>, random: &mut Counter| ana.talk.make_group_alert(&ana.newest(), new, random).err();
+    assert_eq!(refused(&NewGroupAlert { chat: &direct, ..new }, random), Some(Code::WrongChat), "a direct chat's alert is make_alert's");
+    assert_eq!(refused(&NewGroupAlert { to: &[ana.card.as_slice()], ..new }, random), Some(Code::WrongAccount), "never the sender's own");
+    assert_eq!(refused(&NewGroupAlert { to: &[ben.card.as_slice(), ben.card.as_slice()], ..new }, random), Some(Code::InvalidObject));
+    let twenty = vec![ben.card.as_slice(); 20];
+    assert_eq!(refused(&NewGroupAlert { to: &twenty, ..new }, random), Some(Code::TooLarge), "a group has 19 others at most");
 }

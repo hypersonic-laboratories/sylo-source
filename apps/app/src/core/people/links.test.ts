@@ -852,6 +852,30 @@ describe("removal, blocking and rows that went away (rules 58 and 60)", () => {
     expect(await removeContact(desktop, id)).toEqual({ ok: true });
   });
 
+  it("nudges the account's own object once the backend took a removal, a block, Not them or a stop of all sharing, and never else (chats spec, rule 25)", async () => {
+    const nudged = async (act: (ctx: Side["ctx"], id: string) => Promise<{ readonly ok: boolean }>, side: "sam" | "hamed" = "hamed"): Promise<number> => {
+      const pair = await linked();
+      const nudge = vi.fn();
+      const ctx = { ...pair[side].ctx, fresh: nudge };
+      expect((await act(ctx, (await contacts(pair[side]))[0]?.id ?? "")).ok).toBe(true);
+      return nudge.mock.calls.length;
+    };
+    expect(await nudged(removeContact)).toBe(1);
+    expect(await nudged(blockContact)).toBe(1);
+    expect(await nudged(notThem, "sam")).toBe(1);
+    expect(await nudged((given) => stopAllSharing(given))).toBe(1);
+    // refused at the backend, and on a web device, which changes nothing: none
+    const { hamed } = await linked();
+    const fresh = vi.fn();
+    const id = (await contacts(hamed))[0]?.id ?? "";
+    const refused = async () => ({ ok: false as const, reason: "network" as const });
+    const ctx = { ...hamed.ctx, fresh, routes: { ...hamed.ctx.routes, deleteContact: refused }, blocks: { ...hamed.ctx.blocks, block: refused } };
+    expect([(await removeContact(ctx, id)).ok, (await blockContact(ctx, id)).ok, (await stopAllSharing(ctx)).ok]).toEqual([false, false, false]);
+    const web = { ...hamed.ctx, fresh, place: "web" as const };
+    expect([(await removeContact(web, id)).ok, (await blockContact(web, id)).ok, (await stopAllSharing(web)).ok]).toEqual([false, false, false]);
+    expect(fresh).not.toHaveBeenCalled();
+  });
+
   it("says a contact isn't connected any more only after reading its own records, redemptions and invites", async () => {
     const { sam, hamed } = await linked();
     // a purge took the other account's rows both ways

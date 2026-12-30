@@ -9,7 +9,7 @@ import { inTurn } from "./turns.ts";
 /** The notes with one for each contact: `sylo.people.<kind>.<account>.<contact>`. */
 const OF_CONTACTS = ["pins", "talk"] as const;
 /** The other notes of what the chats with contacts go by: `sylo.people.<kind>.<account>`. */
-const OF_CHATS = ["talk-owed"] as const;
+const OF_CHATS = ["talk-owed", "talk-turned", "talk-wrapped"] as const;
 /** The links' own notes, of the same form. */
 const OF_LINKS = ["cards", "hidden-photos", "notices", "outbox", "reads", "redemptions", "stopping", "unclaimed"] as const;
 

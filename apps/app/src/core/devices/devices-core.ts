@@ -30,7 +30,18 @@ import { resendRecords } from "./pending-records.ts";
 import { cleanLabel, deleteRecord, isMachineId, type KeptRecord, type Names, type RecordPlace, readRecords, recordId, writeRecord } from "./records.ts";
 import { dropHome, type Removed, removeDevice, resumeRemoval } from "./removal.ts";
 import { forgetRemoved, markRemoved, removedAt } from "./removed.ts";
-import { chromeName, type DevicePlatformName, deviceName, endLine, loginName, readLine, removalLine, removalPrompt, renameLine } from "./words.ts";
+import {
+  chromeName,
+  type DevicePlatformName,
+  deviceName,
+  endLine,
+  loginName,
+  readLine,
+  removalLine,
+  removalPrompt,
+  renameLine,
+  takeChatsBackLine,
+} from "./words.ts";
 
 export interface DevicesSource {
   /** This device when it is the account's the session names, and not removed; undefined otherwise. */
@@ -101,6 +112,13 @@ export interface DevicesSource {
   readonly reportLine?: (code: string) => void;
   /** Has the account's line and card looked at again: a card that went with a rotation's head and wasn't stored is sent again. */
   readonly lookAgain?: () => void;
+  /**
+   * Takes a browser's chats back (the chats spec, rule 55, item 1; core/people/talk-wraps.ts `takeChatsBack`): its record says `talk` `false`, its talk wraps are
+   * deleted and the account's talk card turns. Only where this device can turn the card (a phone, in a build with chats); left out, Devices offers none.
+   */
+  readonly takeChatsBack?: (browser: Uint8Array) => Promise<{ readonly ok: true } | { readonly ok: false; readonly code: string }>;
+  /** Told after this device removed a browser: the account's talk card is owed a turn (crypto objects spec, rule 391), which the look at the talk keys makes. */
+  readonly talkAgain?: () => void;
   /** Told once this device's own rotation is stored and it holds the new root key: its next session is signed at once, naming the new head (backend API spec, rule 202). */
   readonly onRotated?: () => void;
   /**
@@ -172,7 +190,16 @@ export interface ListedDevice {
    * is when it ends; `synced` is the join proof's BE flag as its approving device wrote it, undefined when the record does not say; `scopes` are the
    * join's scopes as that device verified them.
    */
-  readonly web?: { readonly until: number; readonly synced?: boolean; readonly scopes: readonly string[] };
+  readonly web?: {
+    readonly until: number;
+    readonly synced?: boolean;
+    readonly scopes: readonly string[];
+    /** Whether its record says the person gave it their chats (backend API spec, rule 152): a record without it says no. */
+    readonly talk?: boolean;
+    /** Whether this device can take its chats back now: it has them, and this device can turn the account's talk card. */
+    readonly canTakeChats?: boolean;
+    readonly isTakingChats?: boolean;
+  };
 }
 
 /** A web login as the list shows it. */
@@ -355,6 +382,8 @@ export class DevicesCore {
   #isStarted: boolean = false;
   #shown: Set<string> | undefined;
   #removing: string | undefined;
+  /** The browser whose chats are being taken back, by id (base64url). */
+  #takingChats: string | undefined;
   #ending: string | undefined;
   #queued: Promise<void> | undefined;
   /** The logins this device ended, by grant, with when: gone from the list at once, before the backend's row says so. */
@@ -415,6 +444,35 @@ export class DevicesCore {
    */
   remove(id: string): Promise<boolean> {
     return this.#inTurn(() => this.#remove(id));
+  }
+
+  /**
+   * Takes the chats back from the browser `id` (base64url), which stays on the account (`DevicesSource.takeChatsBack`): true once its record says no, its wraps
+   * are deleted and the account's talk card turned; false with the line in the snapshot otherwise. Nothing asks the person for a check: no key is used but the
+   * background key's, and nothing is given.
+   */
+  takeChatsBack(id: string): Promise<boolean> {
+    return this.#inTurn(() => this.#takeChatsBack(id));
+  }
+
+  async #takeChatsBack(id: string): Promise<boolean> {
+    const take = this.#source.takeChatsBack;
+    const browser = decodeBase64url(id);
+    const entry = this.#snapshot.devices.find((each) => each.id === id);
+    if (take === undefined || browser === undefined || entry?.web?.canTakeChats !== true) {
+      return false;
+    }
+    this.#takingChats = id;
+    this.#setListed();
+    const taken = await take(browser).catch(() => ({ ok: false as const, code: "unknown" }));
+    this.#takingChats = undefined;
+    await this.#refresh();
+    if (!taken.ok) {
+      // a record that says no already isn't offered again: what is left is finished by the next look, which the noted turn asks for
+      const isWrittenOff = this.#snapshot.devices.find((each) => each.id === id)?.web?.talk !== true;
+      this.#set({ problem: { code: taken.code, line: takeChatsBackLine(taken.code, isWrittenOff) } });
+    }
+    return taken.ok;
   }
 
   /**
@@ -1168,7 +1226,14 @@ export class DevicesCore {
     const ownPlatform = platformOf(this.#source.platform);
     const devices = read.listed.map((entry) => {
       const id = encodeBase64url(entry.id);
-      const facts = { registration: registrations.get(id), record: read.devices.get(id), seen: liveDevices.get(id)?.seen, ownPlatform };
+      const facts = {
+        registration: registrations.get(id),
+        record: read.devices.get(id),
+        seen: liveDevices.get(id)?.seen,
+        ownPlatform,
+        takesChats: this.#source.takeChatsBack !== undefined && read.unnamed === undefined,
+        takingChats: this.#takingChats === id,
+      };
       return listedDevice(entry, read, facts, this.#removing === id);
     });
     devices.sort((a, b) => Number(b.isThis) - Number(a.isThis) || (b.lastUse ?? 0) - (a.lastUse ?? 0));
@@ -1312,6 +1377,10 @@ export class DevicesCore {
     const record = this.#read?.unnamed === undefined ? this.#read?.devices.get(id) : undefined;
     if (record !== undefined) {
       await deleteRecord(device, this.#routes, { kind: "device", id, version: record.version });
+    }
+    if (entry.web !== undefined) {
+      // the account's talk card is owed a turn now (crypto objects spec, rule 391), and nothing of the removal waits for it
+      this.#source.talkAgain?.();
     }
     await this.#refresh();
     if (removed.state !== "removed") {
@@ -1598,6 +1667,9 @@ interface DeviceFacts {
   readonly seen: number | undefined;
   /** What this device registers as, for this device's own entry before its registration is read. */
   readonly ownPlatform: DevicePlatformName | undefined;
+  /** Whether this device takes a browser's chats back (`DevicesSource.takeChatsBack`), and whether it is doing so for this one now. */
+  readonly takesChats: boolean;
+  readonly takingChats: boolean;
 }
 
 function listedDevice(entry: ListedEntry, read: Read, facts: DeviceFacts, isRemoving: boolean): ListedDevice {
@@ -1623,7 +1695,25 @@ function listedDevice(entry: ListedEntry, read: Read, facts: DeviceFacts, isRemo
     canRemove: !isThis && read.blocked === undefined,
     isRemoving,
     canRename: !isRemoving && read.unnamed === undefined,
-    ...(entry.web === undefined ? {} : { web: { until: entry.web.until, ...member("synced", record?.names.synced), scopes: record?.names.scopes ?? [] } }),
+    ...(entry.web === undefined ? {} : { web: webOf(entry.web, record, facts, isRemoving) }),
+  };
+}
+
+/** A web entry's part of the list (`ListedDevice.web`): from the head, its record, and whether this device takes its chats back. */
+function webOf(
+  web: NonNullable<ListedEntry["web"]>,
+  record: KeptRecord | undefined,
+  facts: DeviceFacts,
+  isRemoving: boolean,
+): NonNullable<ListedDevice["web"]> {
+  const talk = record?.names.talk === true;
+  return {
+    until: web.until,
+    ...member("synced", record?.names.synced),
+    scopes: record?.names.scopes ?? [],
+    ...(talk ? { talk } : {}),
+    ...(facts.takesChats && talk && !isRemoving ? { canTakeChats: true } : {}),
+    ...(facts.takingChats ? { isTakingChats: true } : {}),
   };
 }
 

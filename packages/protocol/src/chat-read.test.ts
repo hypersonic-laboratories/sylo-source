@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { chatFreshAskSchema, chatSetAskSchema } from "./chat.ts";
 import {
   chatAnyListRead,
   chatAnyRowSetRead,
@@ -41,6 +42,12 @@ test("leaves out members a later version adds, at every depth", () => {
   expect(chatPageRead.parse({ messages: [{ ...row, stars: 5 }], now: later, extra: true })).toEqual({ messages: [row], now });
   expect(chatListRead.parse({ chats: [{ ...listed, pinned: true }], next: "abc" })).toEqual({ chats: [listed], next: "abc" });
   expect(frame({ type: "gone", why: "purged" })).toEqual({ type: "gone" });
+});
+
+test("reads the object's clock where the object gives it, and none from an object before it did (rule 10)", () => {
+  expect(chatPageRead.parse({ messages: [], now: { ...now, at: 1_700_000_000_000 } }).now.at).toBe(1_700_000_000_000);
+  expect(chatPageRead.parse({ messages: [], now }).now.at).toBeUndefined();
+  expect(() => chatPageRead.parse({ messages: [], now: { ...now, at: -1 } })).toThrow();
 });
 
 test("tells a state of a later version from the ones it knows, and from none", () => {
@@ -108,4 +115,12 @@ test("a group's marks, notes and socket frames, and the object's clock in a refu
   expect(readChatFrame(JSON.stringify({ type: "note", account: "YQ" }))).toBe("skip");
   expect(chatNotesRead.parse({ notes: [{ account: "YQ", statements: ["cw"] }] }).notes).toHaveLength(1);
   expect(chatRefusedRead.parse({ error: "bad_entry", detail: "wrong_time", at: 9 })).toMatchObject({ at: 9 });
+});
+
+test("a nudge to the own object is `fresh`, `true`, alone, and no change of a row (chats spec, rules 25 and 37)", () => {
+  expect(chatFreshAskSchema.parse({ fresh: true })).toEqual({ fresh: true });
+  for (const body of [{ fresh: false }, { fresh: "true" }, { fresh: true, chat: `d.${"A".repeat(43)}` }, {}]) {
+    expect(chatFreshAskSchema.safeParse(body).success).toBe(false);
+  }
+  expect(chatSetAskSchema.safeParse({ fresh: true }).success).toBe(false);
 });

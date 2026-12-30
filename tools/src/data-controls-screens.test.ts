@@ -345,7 +345,9 @@ describe("Data controls: leaving for Mepedia", () => {
 
 /** A sha256 written as its eight words, read back as the usual hex. */
 const hex = (words: readonly number[]): string => words.map((word) => word.toString(16).padStart(8, "0")).join("");
-const SCREEN_PINNED = hex([0xb100621c, 0xb8b4e286, 0x338547a3, 0xa67b43d2, 0xdda77afe, 0x798c7edf, 0x9495cad3, 0xb4d895dd]);
+// re-pinned for groups (PR 23): the hand-on before a deletion, after the person's check (the chats spec, rule 47), and the line for web and desktop;
+// and for a browser's chats (multiplayer phase 3, PR 15i): a browser hands on nothing and says the phone does, and the desktop app with groups hands on
+const SCREEN_PINNED = hex([0xb43332a7, 0xce95f229, 0x3ba6f684, 0x8fc15e25, 0x6fdbd87c, 0x3d4a057b, 0x47a2dae4, 0x5a5de75b]);
 const CALL_BEFORE = hex([0xcb9a6ab0, 0x052f7b81, 0x8ebe196a, 0x4e6b3495, 0x8a464f0b, 0x82807612, 0x03a0e2d0, 0x4808d5d5]);
 
 describe("Data controls: Delete account is pinned", () => {
@@ -379,7 +381,7 @@ describe("Data controls: Delete account is pinned", () => {
       /const \{ snapshot, ask, cancel \} = useDeletion\(useSession\(\(s\) => s\.deletion\)\);/,
       /lastWordsTogether\(DELETION_WORDS\.about\)/,
       /<HoldToConfirm label=\{DELETION_WORDS\.hold\} action=\{DELETION_WORDS\.holdAction\} hint=\{DELETION_WORDS\.holdHint\} onConfirm=\{\(\) => void remove\(\)\} \/>/,
-      /const asked = await ask\(\);/,
+      /const asked = await ask\(first\);/,
       /const kept = await cancel\(\);/,
     ]) {
       expect(now, String(words)).toMatch(words);

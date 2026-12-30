@@ -62,31 +62,35 @@ export function tappedPlace(kind: string | undefined): "conversation" | "devices
 
 /**
  * The link a tap on a chat's alert opens (./notice-link.ts), from what the iPhone's extension put beside `kind` once it opened the alert: `from`, the
- * sender's account, which opens their chat. One the extension didn't open (the fixed words) opens the Chats page; any other kind, no link.
+ * sender's account, which opens their chat, or for a group's alert `group`, the group's id, which opens the group. One the extension didn't open (the
+ * fixed words) opens the Chats page; any other kind, no link.
  */
 export function tappedChatLink(data: unknown, payload: unknown): string | undefined {
   if (tappedKind(data, payload) !== "chat") {
     return undefined;
   }
-  for (const holder of [data, payload]) {
-    const from: unknown = typeof holder === "object" && holder !== null ? Reflect.get(holder, "from") : undefined;
-    if (typeof from === "string" && /^[A-Za-z0-9_-]{43}$/.test(from)) {
-      return `notice?k=chat&p=${from}`;
-    }
+  const beside = (name: string): readonly unknown[] =>
+    [data, payload].map((holder) => (typeof holder === "object" && holder !== null ? Reflect.get(holder, name) : undefined));
+  const from = beside("from").find((each) => typeof each === "string" && /^[A-Za-z0-9_-]{43}$/.test(each));
+  if (typeof from === "string") {
+    return `notice?k=chat&p=${from}`;
   }
-  return "notice?k=chat";
+  const group = beside("group").find((each) => typeof each === "string" && /^[A-Za-z0-9_-]{22}$/.test(each));
+  return typeof group === "string" ? `notice?k=chat&g=${group}` : "notice?k=chat";
 }
 
 /**
  * Whether a notification that arrives with the app in front is shown: a chat's alert is, unless its chat is the one open in front (`inFront`, the other
- * person's account), as the extension named its sender beside `kind`; every other kind isn't, since the person is looking at the app already.
+ * person's account, or a group's chat name), as the extension named its sender or group beside `kind`; every other kind isn't, since the person is looking
+ * at the app already.
  */
 export function shownInFront(data: unknown, payload: unknown, inFront: string | undefined): boolean {
   if (tappedKind(data, payload) !== "chat") {
     return false;
   }
   const link = tappedChatLink(data, payload);
-  return inFront === undefined || link !== `notice?k=chat&p=${inFront}`;
+  const open = inFront?.startsWith("g.") === true ? `notice?k=chat&g=${inFront.slice(2)}` : `notice?k=chat&p=${inFront}`;
+  return inFront === undefined || link !== open;
 }
 
 /**

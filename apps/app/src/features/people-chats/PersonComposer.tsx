@@ -39,19 +39,28 @@ const CORNER = concentric(DISC / 2, -DISC_INSET);
 
 export function PersonComposer({
   name,
+  hint: named,
+  answerer,
   draft,
   answers,
   notes,
+  above,
   field: outer,
   onSend,
   onDropAnswer,
 }: {
   name: string | undefined;
-  draft: PersonDraft;
+  /** What the empty box says, where it isn't "Message Sam": a group's own. */
+  hint?: string | undefined;
+  /** Who wrote the message the next one answers, where it isn't the chat's other person: a group's member. */
+  answerer?: string | undefined;
+  draft: Pick<PersonDraft, "words">;
   /** The message the next one answers. */
-  answers: WordsRow | undefined;
+  answers: Pick<WordsRow, "key" | "mine" | "words"> | undefined;
   /** What stands over the box, a line each; none in the usual case. */
   notes: readonly string[];
+  /** What stands over the capsule beside the notes: a group's members to mention, or what of the person's didn't go. */
+  above?: ReactNode;
   field: RefObject<TextInputInstance | null>;
   /** False when the chat took nothing: the words stay in the box. */
   onSend: (words: string) => boolean;
@@ -68,7 +77,7 @@ export function PersonComposer({
   const lift = buttonLift(row, ROW);
   const liftRef = useRef<() => void>(() => {});
   const sendHost = useContext(SendHostContext);
-  const hint = t`Message ${shortName(name)}`;
+  const hint = named ?? t`Message ${shortName(name)}`;
   const lineHeight = typeScale.input.lineHeight;
 
   // leaving the app lets go of the field, so coming back finds the keyboard down, as in the chat with your Sylo; the words stay
@@ -101,14 +110,15 @@ export function PersonComposer({
           <Lines of={notes} />
         </View>
       )}
+      {above}
       <Capsule>
         {answers === undefined ? null : (
           <ReferenceLine
             key={answers.key}
-            lead={answers.mine ? t`Replying to yourself` : t`Replying to ${shortName(name)}`}
+            lead={answers.mine ? t`Replying to yourself` : t`Replying to ${answerer ?? shortName(name)}`}
             words={answers.words}
             spoken={t`Stop replying`}
-            announced={answers.mine ? t`Replying to yourself` : t`Replying to ${shortName(name)}`}
+            announced={answers.mine ? t`Replying to yourself` : t`Replying to ${answerer ?? shortName(name)}`}
             closeLabel={t`Stop replying`}
             onRemove={onDropAnswer}
           />

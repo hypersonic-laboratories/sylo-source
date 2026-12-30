@@ -441,7 +441,8 @@ describe(`crypto-objects-server ${serverFile.version.major}.${serverFile.version
   });
 });
 
-// The vectors of change `talk` (rules 371 to 383) are their own file too: its twenty-one operations, and the eight shared ones its cases also use.
+// The vectors of change `talk` (rules 371 to 383) are their own file too: its twenty-one operations, the two of change `web-talk` (rule 389), and
+// the eight shared ones its cases also use.
 const TALK_OPERATIONS = [
   "derive_talk_keys",
   "seal_talk",
@@ -449,6 +450,8 @@ const TALK_OPERATIONS = [
   "make_talk_card",
   "verify_own_talk_card",
   "verify_talk_card",
+  "seal_talk_wrap",
+  "open_talk_wrap",
   "direct_chat",
   "chat_run",
   "make_key_set",
@@ -513,6 +516,7 @@ const GROUPS_OPERATIONS = [
   "check_key_set",
   "seal_chat_message",
   "open_chat_message",
+  "make_group_alert",
   "open_alert",
   "seal_alert_keys",
   "open_alert_keys",

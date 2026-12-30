@@ -66,38 +66,38 @@ export const linesOf = (pair: ChatPair, { own, rotations, pins }: LinesSaid): Ch
 };
 
 /** Gives a device's chat one step. */
-function giveStep(core: SyloCrypto, device: Device, held: HeldChat, step: Step): void {
+async function giveStep(core: SyloCrypto, device: Device, held: HeldChat, step: Step): Promise<void> {
   const opener = openerOf(core, device.chat, device.secrets);
   if ("log" in step) {
-    held.takeEntries(step.log.n, step.log.entries.map(b64u), opener);
+    await held.takeEntries(step.log.n, step.log.entries.map(b64u), opener);
   } else if ("newer" in step) {
-    held.takeNewer(step.newer.map(asRow), opener);
+    await held.takeNewer(step.newer.map(asRow), opener);
   } else if ("older" in step) {
-    held.takeOlder(step.older.map(asRow), opener);
+    await held.takeOlder(step.older.map(asRow), opener);
   } else if ("lines" in step) {
-    held.takeLines(linesOf(held.pair, step.lines));
+    await held.takeLines(linesOf(held.pair, step.lines));
   } else {
     const { newest, log, gone } = step.now;
-    held.takeNow({ newest: { seq: newest.seq, run: b64u(newest.run) }, log: { n: log.n, id: b64u(log.id) }, gone, removals: { n: 0 } });
+    await held.takeNow({ newest: { seq: newest.seq, run: b64u(newest.run) }, log: { n: log.n, id: b64u(log.id) }, gone, removals: { n: 0 } });
   }
 }
 
 /** What a device holds after a case's steps. With `restarts` it stops after each one and goes on from its store. */
-export function heldAfter(core: SyloCrypto, device: Device, restarts: boolean): HeldChat {
+export async function heldAfter(core: SyloCrypto, device: Device, restarts: boolean): Promise<HeldChat> {
   const pair = { chat: device.chat, me: device.me, other: device.other };
   const shelf = new MemoryShelf();
-  const begin = (lines: ChatLines): HeldChat => new HeldChat(core, pair, storeOn(shelf).place(pair.chat), lines);
-  let held = begin(linesOf(pair, device.lines));
+  const begin = (lines: ChatLines): Promise<HeldChat> => HeldChat.open(core, pair, storeOn(shelf).place(pair.chat), lines);
+  let held = await begin(linesOf(pair, device.lines));
   for (const step of device.steps) {
-    giveStep(core, device, held, step);
-    held = restarts ? begin(held.lines) : held;
+    await giveStep(core, device, held, step);
+    held = restarts ? await begin(held.lines) : held;
   }
   return held;
 }
 
 /** `check_page`: what stands for each message, and what the device holds. What is so of few messages is there only where it is. */
-export function runPage(core: SyloCrypto, inputs: PageInputs, restarts: boolean): unknown {
-  const held = heldAfter(core, inputs, restarts);
+export async function runPage(core: SyloCrypto, inputs: PageInputs, restarts: boolean): Promise<unknown> {
+  const held = await heldAfter(core, inputs, restarts);
   const seqs = Array.from({ length: held.newest.seq - held.low + 1 }, (_, at) => held.low + at);
   const messages = seqs.map((seq) => {
     const shown = held.shown(seq, inputs.spans);
@@ -108,14 +108,14 @@ export function runPage(core: SyloCrypto, inputs: PageInputs, restarts: boolean)
 }
 
 /** `cut_for`. */
-export function runCut(core: SyloCrypto, inputs: CutInputs, restarts: boolean): unknown {
-  const cut = cutFor(core, heldAfter(core, inputs, restarts), inputs.card, inputs.behind);
+export async function runCut(core: SyloCrypto, inputs: CutInputs, restarts: boolean): Promise<unknown> {
+  const cut = cutFor(core, await heldAfter(core, inputs, restarts), inputs.card, inputs.behind);
   return typeof cut === "string" ? { [cut]: true } : { cut };
 }
 
 /** `may_seal`. */
-export function runSeal(core: SyloCrypto, inputs: SealInputs, restarts: boolean): unknown {
-  const held = heldAfter(core, inputs, restarts);
+export async function runSeal(core: SyloCrypto, inputs: SealInputs, restarts: boolean): Promise<unknown> {
+  const held = await heldAfter(core, inputs, restarts);
   const { chat, set, by, records, epoch, opens } = inputs;
   const read = core.decodeObject("chat-keys", set);
   const checked = core.checkChatKeySet({ chat, epoch: read.ok ? Number(read.object.epoch) : 0, set, card: by });

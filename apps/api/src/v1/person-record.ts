@@ -18,6 +18,7 @@ import { rotatedOf, writableOf } from "./epochs.ts";
 import type { ReviewHandler, RouteHandler } from "./pipeline.ts";
 import { standingOf } from "./standing.ts";
 import { asUser, inSnapshot, withChain } from "./transaction.ts";
+import { newestDecodedHead, webEntryOf } from "./web-device.ts";
 
 type Queryable = Pick<pg.Pool, "query">;
 
@@ -445,6 +446,13 @@ export interface PersonDeps {
   readonly readsPerHour?: number;
 }
 
+/** What `get_person` needs beyond the person routes' own: the core that decodes the newest head, to tell a web device's own reads apart (rule 204). */
+export interface PersonReadDeps extends PersonDeps {
+  readonly core: Core;
+  /** The reads of its own account's record a web device makes in an hour: the spec's 1200 unless a test gives fewer. */
+  readonly webReadsPerHour?: number;
+}
+
 /** The accounts the deployment's test pairs pair with `account` (rule 207), in increasing order of their bytes. */
 export function testPeersOf(pairs: readonly TestPair[], account: Uint8Array): Uint8Array[] {
   const peers = pairs.flatMap(([a, b]) => {
@@ -475,18 +483,22 @@ async function linked(db: Queryable, pair: { readonly asking: Uint8Array; readon
  * in one snapshot: a line started over or a rotation stored meanwhile shows whole or not at all, and an account purged meanwhile is either
  * still served whole or `person_gone`, never a record with no one behind it.
  */
-export function getPerson(deps: PersonDeps): RouteHandler {
+export function getPerson(deps: PersonReadDeps): RouteHandler {
   const reads = new HourCounts();
-  const limit = deps.readsPerHour ?? PERSON_LIMITS.readsPerHour;
-  return ({ user, params, now }) => {
+  const webReads = new HourCounts();
+  const limits = { account: deps.readsPerHour ?? PERSON_LIMITS.readsPerHour, web: deps.webReadsPerHour ?? PERSON_LIMITS.webReadsPerHour };
+  return async ({ user, params, now, session }) => {
     const asking = user.account;
     if (asking === null) {
       throw new Error("a request that needs the user's account came with none");
     }
     const account = accountOf(params.account);
-    const key = encodeBase64url(asking);
-    if (reads.add(key, now) > limit) {
-      return Promise.resolve(limited(reads.retryAfter(key, now, limit)));
+    // A web device's reads of its own account's record, the only record rule 148 lets it read, count apart, by its device: a busy browser
+    // never spends the account's 600, which its phones read their contacts by.
+    const web = sameBytes(asking, account) ? await webDeviceOf(deps, user.id, session) : undefined;
+    const [counts, key, limit] = web === undefined ? [reads, encodeBase64url(asking), limits.account] : [webReads, web, limits.web];
+    if (counts.add(key, now) > limit) {
+      return limited(counts.retryAfter(key, now, limit));
     }
     const paired = testPeersOf(deps.testPairs, asking).some((peer) => sameBytes(peer, account));
     const from = typeof params.n === "number" ? params.n : 1;
@@ -505,6 +517,23 @@ export function getPerson(deps: PersonDeps): RouteHandler {
       return ok({ account: encodeBase64url(account), ...(await personRecordOf(client, userId, from)), ...(await talkOf(client, userId)) });
     });
   };
+}
+
+/**
+ * The device a request came with, as `${user}/${device}`, when rule 148's step holds it to the table: its session is a web device's, or the
+ * newest head lists the device as a web entry. Undefined for any other device, and for a request with no device.
+ */
+async function webDeviceOf(
+  deps: Pick<PersonReadDeps, "pool" | "core">,
+  userId: string,
+  session: { readonly device: Uint8Array | null; readonly web: boolean } | undefined,
+): Promise<string | undefined> {
+  const device = session?.device ?? null;
+  if (device === null) {
+    return undefined;
+  }
+  const web = session?.web === true || webEntryOf(await newestDecodedHead(deps.pool, deps.core, userId), device) !== undefined;
+  return web ? `${userId}/${encodeBase64url(device)}` : undefined;
 }
 
 // The account's newest talk card and when it was stored (rule 237), or neither: a rotation marked the replaced identity's in its own

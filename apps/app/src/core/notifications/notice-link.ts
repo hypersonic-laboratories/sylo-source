@@ -1,5 +1,6 @@
 // Where a tap on a notification of a sealed notice goes. The phone's notification opens the app at `<scheme>://notice?k=<kind>&t=<chat>&s=<place>`
-// (modules/sylo-notify), or for a card `k=card&t=<chat>&c=<ask>`, or for a chat's alert `k=chat&p=<the sender's account>`, which the router would take for a route that is not there: it is read here first
+// (modules/sylo-notify), or for a card `k=card&t=<chat>&c=<ask>`, or for a chat's alert `k=chat&p=<the sender's account>` (a group's `k=chat&g=<the group's
+// id>`, the 22 characters after `g.` that its screens go by), which the router would take for a route that is not there: it is read here first
 // (src/app/+native-intent.ts), and the chat is told which message or card to open in memory (features/chat/open-message-store.ts), the way a link to
 // a message is.
 import { REMOTE_SESSION_KEY } from "@sylo/protocol/client/notice";
@@ -15,6 +16,8 @@ export type MessageTarget = { readonly seq: number; readonly thread?: string; re
 export const CHAT_ROUTE = "/chat";
 /** The Chats page, which a tap on a chat's alert opens: the page then opens the sender's chat (./chat-tap.ts). */
 export const CHATS_ROUTE = "/chats";
+/** Where a group's screen is, under its id (features/people-chats/group-address.ts `groupHref`): a group's alert opens it. */
+export const GROUPS_ROUTE = "/chats/groups";
 export const TASKS_ROUTE = "/things";
 export const REMOTE_ROUTE = "/code";
 
@@ -30,22 +33,27 @@ const LINK = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?notice\?(.*)$/i;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** An account id, base64url of 32 bytes. */
 const ACCOUNT = /^[A-Za-z0-9_-]{43}$/;
+/** A group's id, base64url of 16 bytes: its chat's name less `g.`, which names nobody. */
+const GROUP_REF = /^[A-Za-z0-9_-]{22}$/;
 
 export type NoticeTap =
   | { readonly kind: "message"; readonly target: MessageTarget | undefined }
   | { readonly kind: "card"; readonly target: MessageTarget }
   | { readonly kind: "task" }
   | { readonly kind: "remote"; readonly session?: string }
-  | { readonly kind: "chat"; readonly from?: string };
+  | { readonly kind: "chat"; readonly from?: string; readonly group?: string };
 
 /** A coding session's tap: that session when the link names one by a session key, else the list. */
 function remoteTap(session: string | null): NoticeTap {
   return session !== null && REMOTE_SESSION_KEY.test(session) ? { kind: "remote", session } : { kind: "remote" };
 }
 
-/** A chat's alert: whose chat, where the link names an account; one that names none opens the Chats page alone. */
-function chatTapOf(from: string | null): NoticeTap {
-  return from !== null && ACCOUNT.test(from) ? { kind: "chat", from } : { kind: "chat" };
+/** A chat's alert: whose chat, where the link names an account, or which group, where it names a group's id; one that names neither opens the Chats page alone. */
+function chatTapOf(from: string | null, group: string | null): NoticeTap {
+  if (from !== null && ACCOUNT.test(from)) {
+    return { kind: "chat", from };
+  }
+  return group !== null && GROUP_REF.test(group) ? { kind: "chat", group } : { kind: "chat" };
 }
 
 /** The tap a link is, or undefined when it is some other link. A place that isn't a number, or a chat id that isn't one, is left out, never guessed. */
@@ -62,7 +70,7 @@ export function readNoticeLink(link: string): NoticeTap | undefined {
     return { kind };
   }
   if (kind === "chat") {
-    return chatTapOf(params.get("p"));
+    return chatTapOf(params.get("p"), params.get("g"));
   }
   if (kind === "card") {
     const ask = params.get("c");
@@ -79,7 +87,7 @@ export function readNoticeLink(link: string): NoticeTap | undefined {
 /**
  * The route a notification link opens, with the message or card it names handed to the chat first; undefined for a link that isn't one. A card opens
  * the chat it is in (the main chat when the link names none) and is marked there; a finished task opens the person's tasks, and a coding session that waits opens that session in Remote (the list when the notice named none). A chat's alert opens the Chats page, with the
- * sender handed to `openChat` (./chat-tap.ts), which opens their chat.
+ * sender handed to `openChat` (./chat-tap.ts), which opens their chat; a group's alert opens that group's screen.
  */
 export function routeNoticeLink(link: string, open: (target: MessageTarget) => void, openChat: (account: string) => void = holdChatTap): string | undefined {
   const tap = readNoticeLink(link);
@@ -93,7 +101,8 @@ export function routeNoticeLink(link: string, open: (target: MessageTarget) => v
     if (tap.from !== undefined) {
       openChat(tap.from);
     }
-    return CHATS_ROUTE;
+    // a group's id names nobody, so its screen's address carries it, as the screens' own links do
+    return tap.group === undefined ? CHATS_ROUTE : `${GROUPS_ROUTE}/${tap.group}`;
   }
   if (tap.kind === "remote") {
     return tap.session === undefined ? REMOTE_ROUTE : `${REMOTE_ROUTE}/${tap.session}`;

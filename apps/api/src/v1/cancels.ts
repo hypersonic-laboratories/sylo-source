@@ -10,6 +10,7 @@ import { deleteCancelledDeposits } from "./deposits.ts";
 import { endGrant, removeDevices } from "./devices.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { deleteWrapsOf } from "./scope-wraps.ts";
+import { deleteTalkWrapsOf } from "./talk-wraps.ts";
 import { asUser } from "./transaction.ts";
 
 /** `post_cancel` (rule 87): the statement checked against the chain the backend stores, with no fetch, then recorded before the answer. */
@@ -53,12 +54,14 @@ export function postCancel(pool: pg.Pool, chains: ChainCache): RouteHandler {
 /**
  * Rule 150: a web device's retire, verified by the core as crypto objects rule 258 says (its own `background` key, a web entry of the last head, even
  * past its `until`). The backend records the device as retired for good, since no chain does, and ends everything it held here: its wraps, its
- * registration and push token, its sessions. Its request proofs are refused from then on (`web-device.ts`). Recording one again changes nothing.
+ * talk wraps (rule 244), its registration and push token, its sessions. Its request proofs are refused from then on (`web-device.ts`). Recording
+ * one again changes nothing.
  */
 function retireDevice(pool: pg.Pool, userId: string, device: Uint8Array, now: number) {
   return asUser(pool, userId, async (client) => {
     await client.query("INSERT INTO api.retired_devices (user_id, device, at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [userId, device, now]);
     await deleteWrapsOf(client, userId, device);
+    await deleteTalkWrapsOf(client, userId, device);
     await removeDevices(client, userId, [device], now);
     return { ...ok({ device: encodeBase64url(device), recorded: true }), log: { event: "retire" as const } };
   });

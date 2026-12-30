@@ -103,6 +103,7 @@ export function sampleAdd(state: string | undefined): ApprovePairingState {
     decline: none,
     choose: none,
     nameComputer: none,
+    chooseTalk: none,
     stop: none,
     step: "idle",
     typed: "",

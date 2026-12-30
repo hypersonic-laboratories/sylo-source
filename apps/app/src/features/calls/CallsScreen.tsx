@@ -84,7 +84,7 @@ export function CallsScreen() {
               <Segmented
                 label={t`Show`}
                 options={[
-                  { id: "all" as const, label: t`All` },
+                  { id: "all" as const, label: t({ message: "All", context: "all calls" }) },
                   { id: "unanswered" as const, label: t`Not answered` },
                 ]}
                 value={filter}

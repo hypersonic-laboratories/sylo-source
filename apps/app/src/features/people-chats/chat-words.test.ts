@@ -10,13 +10,17 @@ import {
   lastWords,
   listedSpoken,
   listTime,
+  lockedWords,
+  lostWords,
   messageSpoken,
+  noKeyWords,
   notYetWords,
   offlineWords,
   placeWords,
   quietWords,
   removeWords,
   standWords,
+  startsElsewhereWords,
   stretchTime,
   tooManyWords,
   underWords,
@@ -132,8 +136,23 @@ describe("a chat", () => {
       broken: ["Something in this chat doesn’t match.", "Don’t trust what’s new."],
       update: ["Update Sylo to go on with this chat"],
       shut: ["This chat can’t be opened right now.", "Sylo keeps trying."],
+      elsewhere: ["Start this chat in the Sylo app on your phone or computer.", "Then you can go on with it here."],
     };
     for (const [each, said] of Object.entries(why)) expect(whyWords(each as WhyNot, NAME), each).toEqual(said);
+  });
+
+  it("says under an empty chat what holds where it is: the spec's own words in a browser, and a phone's and the desktop app's as before (rule 55.9)", () => {
+    expect(noKeyWords(false)).toBe("Your Sylo can’t read this chat.");
+    expect(noKeyWords(true)).toBe("Your Sylo has no key to this chat. When it uses this computer, it can see this page and type in it.");
+  });
+
+  it("says what a browser's whole list is: locked, not given it just now, and where a new chat is started", () => {
+    expect(lockedWords()).toBe("Unlock to read your chats");
+    expect(standWords("update", true)).toEqual(["Your chats aren’t available in this browser right now."]);
+    expect(standWords("shut", true)).toEqual(standWords("shut"));
+    expect(standWords("update")).toEqual(["Update Sylo to use chats on this phone"]);
+    expect(startsElsewhereWords()).toBe("Start chats and join groups in the Sylo app on your phone or computer.");
+    expect(lostWords()).toBe("Not sent. Your words are back in the box.");
   });
 
   it("says over the box why messages wait, and that they go by themselves", () => {

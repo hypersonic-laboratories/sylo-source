@@ -19,6 +19,8 @@ export const DAY_ENTRY_BYTES = 3_145_728;
 export const PASS_REQUESTS = 600;
 /** Rule 31: a person's bell from one chat rings at most once in this long. */
 export const BELL_GAP_MS = 5000;
+/** Rule 17: a member's own object is asked again for a message refused for their pause at most once in this long. */
+export const PAUSED_ASK_MS = 60_000;
 const DAY_MS = 86_400_000;
 /** Why a run that passed the core isn't taken: no line of its account was told, so nobody vouched for the one it carries. */
 const NOT_VOUCHED = "not_vouched";

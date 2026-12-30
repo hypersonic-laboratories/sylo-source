@@ -1,8 +1,10 @@
 //! Talk (crypto objects spec, rules 371 to 376): the check of a talk card on its account's own chain, which the backend makes before it stores
-//! one. What only a full device does (making a pair of talk secrets with their record and card, opening a record, checking a contact's card)
-//! is a native instance's alone: no Worker or page holds an ARK. The two secrets stay behind a handle, and no call gives either to its caller.
+//! one. What only a full device does (making a pair of talk secrets with their record and card, opening a record, checking a contact's card,
+//! wrapping a talk secret for a browser and seeing that the card is owed a turn) is a native instance's alone: no Worker or page holds an ARK.
+//! The two secrets stay behind a handle, and no call gives either to its caller. A web device's handle (change `web-talk`) is opened in
+//! `web_device`, from a talk wrap or the key page's storage.
 
-use sylo_crypto_core::talk::{self, Card, Number, Public};
+use sylo_crypto_core::talk::{self, Card, Number, Public, TalkPublic};
 
 use super::{Args, Fault, State, unknown};
 use crate::tape::Tape;
@@ -19,8 +21,21 @@ fn keys_with(more: Vec<(&'static str, Tape)>, number: Number, public: &Public) -
     Tape::Map(more.into_iter().chain(keys).map(|(name, value)| (String::from(name), value)).collect())
 }
 
+/// A checked card: its account, number and keys, and its `head` (rule 391), 0 for a card without one.
 fn card_result(card: &Card) -> Tape {
-    keys_with(vec![("account", Tape::bytes(&card.account))], card.number, &card.public)
+    keys_with(vec![("account", Tape::bytes(&card.account)), ("head", Tape::Int(i64::from(card.head)))], card.number, &card.public)
+}
+
+/// A web device's handle with its number and the two public keys the talk secret alone gives (rule 390), with what else a call gives: no
+/// `apk`, which it can't derive.
+pub(super) fn web_keys_with(more: Vec<(&'static str, Tape)>, number: Number, public: &TalkPublic) -> Tape {
+    let keys = [
+        ("rotations", Tape::Int(i64::from(number.rotations))),
+        ("n", Tape::Int(i64::from(number.n))),
+        ("pk", Tape::bytes(&public.pk)),
+        ("spk", Tape::bytes(&public.spk)),
+    ];
+    Tape::Map(more.into_iter().chain(keys).map(|(name, value)| (String::from(name), value)).collect())
 }
 
 /// The check that needs no key.
@@ -29,6 +44,9 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &State) -> Result
         "talk_card.verify_own" => Ok(card_result(&talk::verify_own_card(state.chain(args.handle("chain")?)?, args.bytes("card")?)?)),
         #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
         "talk_card.verify" => device::verify(args),
+        // whether the account's talk card is owed a turn, which a full device makes (rule 391)
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+        "talk_card.turn_owed" => Ok(super::results([("owed", Tape::Bool(talk::turn_owed(state.chain(args.handle("chain")?)?, args.bytes("card")?)?))])),
         _ => Err(unknown(operation)),
     }
 }
@@ -39,7 +57,7 @@ pub(super) mod device {
     use sylo_crypto_core::peers::Served;
     use sylo_crypto_core::random::Random;
     use sylo_crypto_core::talk::{self, Keys, Made, Reader, ServedRecord};
-    use sylo_crypto_core::talk_handle::Talk;
+    use sylo_crypto_core::talk_handle::{Newest, Talk};
 
     use super::super::peers::{pinned_of, u32_of};
     use super::super::{Args, Fault, Object, State, results, unknown};
@@ -62,6 +80,15 @@ pub(super) mod device {
             }
             _ => Err(unknown(action)),
         }
+    }
+
+    /// `talk.seal_wrap`: a talk wrap of the handle's talk secret for a web entry of the chain's last head (rule 389), to the recipient that head
+    /// lists for it, refused while the account's newest card, `newest`, names a head past the chain's (`stale_bundle`).
+    pub(in super::super) fn seal_wrap(args: Args<'_>, state: &State, random: &mut dyn Random) -> Result<Tape, Fault> {
+        let talk = state.talk(args.handle("handle")?)?;
+        let newest = Newest { chain: state.chain(args.handle("chain")?)?, card: args.bytes("newest")? };
+        let wrap = talk.seal_wrap(&newest, args.array_of("device")?, args.uint("now")?, random)?;
+        Ok(results([("envelope", Tape::Bytes(wrap))]))
     }
 
     /// `device.rotated_talk`: the record and card of the keys this device's rotation made, or null when none wait (rule 383).

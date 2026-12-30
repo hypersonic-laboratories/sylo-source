@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use sylo_crypto_wasm::tape::{self, Tape};
 use tauri::http::{Request, StatusCode, header};
 
-use super::{MAX_BODY, MAX_INSTANCES, Native, ROUTES, Refused, Route, route};
+use super::{MAX_BODY, MAX_INSTANCES, Native, ROUTES, Refused, Route, ShelfAct, route};
+use crate::chats::shelf::Shelf;
 use crate::hands::b64u;
 use crate::keys::soft::{Presence, SoftKeys};
 use crate::keys::{Keys, Refusal};
@@ -108,9 +109,100 @@ fn every_route_reads_and_nothing_else_does() {
         assert_eq!(route(other), Err(Refused::NotFound), "{other}");
     }
     let listed: Vec<&str> = ROUTES.to_vec();
-    assert_eq!(listed.len(), 18);
-    assert!(listed.iter().all(|route| route.starts_with("crypto/") || route.starts_with("keys/") || *route == "home/facts"));
+    assert_eq!(listed.len(), 23);
+    assert!(listed.iter().all(|route| route.starts_with("crypto/") || route.starts_with("keys/") || route.starts_with("shelf/") || *route == "home/facts"));
     assert_eq!(route("sylo://localhost/home/facts"), Ok(Route::HomeFacts));
+}
+
+fn shelf_route(act: ShelfAct, key: Option<&str>) -> Route {
+    Route::Shelf(act, String::from("sylo-chats"), key.map(String::from))
+}
+
+// The store's routes name a shelf and a key of its safe set and nothing else: no path, no other shelf, no name a disk could read as more.
+#[test]
+fn the_stores_routes_read_and_no_other_name_does() {
+    assert_eq!(route("sylo://localhost/shelf/open/sylo-chats"), Ok(shelf_route(ShelfAct::Open, None)));
+    assert_eq!(route("sylo://localhost/shelf/clear/sylo-chats"), Ok(shelf_route(ShelfAct::Clear, None)));
+    assert_eq!(route("sylo://localhost/shelf/get/sylo-chats/owner"), Ok(shelf_route(ShelfAct::Get, Some("owner"))));
+    assert_eq!(route("sylo://localhost/shelf/set/sylo-chats/s:17"), Ok(shelf_route(ShelfAct::Set, Some("s:17"))));
+    assert_eq!(route("sylo://localhost/shelf/remove/sylo-chats/index"), Ok(shelf_route(ShelfAct::Remove, Some("index"))));
+    for known in ROUTES.iter().filter(|known| known.starts_with("shelf/")) {
+        let key = if matches!(*known, "shelf/open" | "shelf/clear") { "" } else { "/owner" };
+        assert!(matches!(route(&format!("sylo://localhost/{known}/sylo-chats{key}")), Ok(Route::Shelf(..))), "{known}");
+    }
+    for other in [
+        "sylo://localhost/shelf/",
+        "sylo://localhost/shelf/open",
+        "sylo://localhost/shelf/open/",
+        "sylo://localhost/shelf/open/sylo-cache",
+        "sylo://localhost/shelf/open/sylo-chats/owner",
+        "sylo://localhost/shelf/get/sylo-chats",
+        "sylo://localhost/shelf/get/sylo-chats/",
+        "sylo://localhost/shelf/get/sylo-chats/owner/more",
+        "sylo://localhost/shelf/get/sylo-chats/..",
+        "sylo://localhost/shelf/get/sylo-chats/../keys/x",
+        "sylo://localhost/shelf/get/../keys/owner",
+        "sylo://localhost/shelf/get/sylo-chats/%2E%2E",
+        "sylo://localhost/shelf/get/sylo-chats/..%2Fkeys",
+        "sylo://localhost/shelf/get/sylo-chats/Owner",
+        "sylo://localhost/shelf/get/sylo-chats/.owner",
+        "sylo://localhost/shelf/get/sylo-chats/s:1:2",
+        "sylo://localhost/shelf/get/sylo-chats/owner?x=1",
+        "sylo://localhost/shelf/get/sylo-chats/owner#x",
+        "sylo://localhost/shelf/get/sylo-vault-copy/owner",
+        "sylo://localhost/shelf/read/sylo-chats/owner",
+        "sylo://localhost/shelf/clear/sylo-chats/owner",
+        "sylo://localhost/shelf/list/sylo-chats",
+        "sylo://example.com/shelf/open/sylo-chats",
+    ] {
+        assert_eq!(route(other), Err(Refused::NotFound), "{other}");
+    }
+}
+
+// The window's own page keeps, reads, replaces, removes and wipes values through the scheme; another origin, another window or another method reaches
+// nothing and learns nothing, and a computer with no store says so.
+#[test]
+fn the_page_keeps_its_sealed_chats_through_the_scheme_and_nothing_else_reaches_them() {
+    let (native, dir) = native("shelf");
+    let native = native.with_chats(Shelf::in_app_data(&dir.0));
+    assert_eq!(ask(&native, "shelf/open/sylo-chats", Vec::new()), (StatusCode::OK, String::from("1")));
+    assert_eq!(ask(&native, "shelf/get/sylo-chats/owner", Vec::new()), (StatusCode::OK, String::from("0")));
+    assert_eq!(ask(&native, "shelf/set/sylo-chats/s:1", vec![0, 1, 254, 255]), (StatusCode::OK, String::from("1")));
+    assert_eq!(ask(&native, "shelf/get/sylo-chats/s:1", Vec::new()), (StatusCode::OK, format!("1{}", b64u::encode(&[0, 1, 254, 255]))));
+    assert_eq!(ask(&native, "shelf/set/sylo-chats/s:2", Vec::new()), (StatusCode::OK, String::from("1")));
+    assert_eq!(ask(&native, "shelf/get/sylo-chats/s:2", Vec::new()), (StatusCode::OK, String::from("1")), "an empty value is kept, and told from none");
+    assert_eq!(ask(&native, "shelf/remove/sylo-chats/s:2", Vec::new()), (StatusCode::OK, String::from("1")));
+    assert_eq!(ask(&native, "shelf/get/sylo-chats/s:2", Vec::new()).1, "0");
+    // what lies on the disk is the value the page sent, sealed by it, under the store's folder in the app's data
+    assert_eq!(std::fs::read(dir.0.join("chats/sylo-chats/v.s.1")).expect("kept"), [0, 1, 254, 255]);
+    // a value past the limit is refused, and what was kept stays
+    assert_eq!(ask(&native, "shelf/set/sylo-chats/s:1", vec![7; MAX_BODY]).0, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(ask(&native, "shelf/get/sylo-chats/s:1", Vec::new()).1, format!("1{}", b64u::encode(&[0, 1, 254, 255])));
+    for (label, origin, method) in [
+        ("main", None, "POST"),
+        ("main", Some("https://www.google.com"), "POST"),
+        ("main", Some("null"), "POST"),
+        ("main", Some("tauri://localhost.example.com"), "POST"),
+        ("other", Some("tauri://localhost"), "POST"),
+        ("main", Some("tauri://localhost"), "GET"),
+    ] {
+        for (path, body) in [("shelf/get/sylo-chats/s:1", Vec::new()), ("shelf/set/sylo-chats/s:1", vec![9]), ("shelf/clear/sylo-chats", Vec::new())] {
+            let mut built = Request::builder().method(method).uri(format!("sylo://localhost/{path}"));
+            if let Some(origin) = origin {
+                built = built.header(header::ORIGIN, origin);
+            }
+            let answer = native.answer(label, built.body(body).unwrap());
+            assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{label} {origin:?} {method} {path}");
+            assert!(answer.body().is_empty() && answer.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        }
+    }
+    assert_eq!(std::fs::read(dir.0.join("chats/sylo-chats/v.s.1")).expect("kept"), [0, 1, 254, 255], "none of them wrote or wiped");
+    assert_eq!(ask(&native, "shelf/clear/sylo-chats", Vec::new()), (StatusCode::OK, String::from("1")));
+    assert_eq!(ask(&native, "shelf/get/sylo-chats/s:1", Vec::new()).1, "0");
+    assert!(!dir.0.join("chats/sylo-chats").exists());
+    // a bad name is no route; a computer with no store (no data folder) answers that it has none
+    assert_eq!(ask(&native, "shelf/get/sylo-chats/../../keys/x", Vec::new()).0, StatusCode::NOT_FOUND);
+    assert_eq!(ask(&Native::new(None), "shelf/open/sylo-chats", Vec::new()).0, StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[test]

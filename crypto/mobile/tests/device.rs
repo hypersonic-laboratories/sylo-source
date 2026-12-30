@@ -1591,8 +1591,16 @@ fn two_phones_open_a_chat_and_the_backend_checks_all_it_carries_with_no_key() {
     assert_eq!(member(&ok(&backend, "chat.verify_removal", taking(&ana)), "id"), id);
     assert_eq!(call(&backend, "chat.verify_removal", taking(&ben)), (1, Tape::text("wrong_account")));
 
-    let alerting = vec![("chat", chat.clone()), ("id", id), ("words", Tape::text("See you at 7?")), ("to", ben.card.clone()), at(12)];
+    let alerting = vec![("chat", chat.clone()), ("id", id.clone()), ("words", Tape::text("See you at 7?")), ("to", ben.card.clone()), at(12)];
     assert_eq!(bytes(&member(&done(ana.signs("make_alert", alerting)), "alert")).len(), 2304);
+    // A group's alert: the body once, and a part for each receiver (crypto objects spec, rule 388).
+    let group = Tape::text(&format!("g.{}", "A".repeat(22)));
+    let alerting = vec![("chat", group), ("id", id), ("words", Tape::text("Tuesday?")), ("to", Tape::Array(vec![ben.card.clone()])), at(12)];
+    let made = done(ana.signs("make_group_alert", alerting));
+    let parts = member(&made, "parts");
+    let Tape::Array(parts) = &parts else { panic!("parts are an array") };
+    assert_eq!((parts.len(), member(&parts[0], "account")), (1, ben.who.account.clone()));
+    assert!(bytes(&member(&made, "body")).len() > 100);
 
     // Another of Ana's devices made the next card: this handle signs nothing under it. Dropped, it answers no more, and Ben's stays.
     let next = vec![("handle", ana.who.device.clone()), ("chain", ana.who.chain.clone()), ("n", Tape::Int(2)), ("now", Tape::Int(T0 + 9))];

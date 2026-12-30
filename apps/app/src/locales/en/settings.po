@@ -4587,6 +4587,10 @@ msgstr "Graphite"
 msgid "Green"
 msgstr "Green"
 
+#: src/features/settings/hand-on.ts
+msgid "Groups where you’re the only admin will be left without one. To hand them on first, delete your account from your phone."
+msgstr "Groups where you’re the only admin will be left without one. To hand them on first, delete your account from your phone."
+
 #: src/features/pairing/ApprovalSheet.tsx
 msgid "Guest (Code only)"
 msgstr "Guest (Code only)"
@@ -4594,6 +4598,10 @@ msgstr "Guest (Code only)"
 #: src/features/settings/data/download-view.ts
 msgid "Handed to the app you picked. The file isn’t encrypted: keep it somewhere safe."
 msgstr "Handed to the app you picked. The file isn’t encrypted: keep it somewhere safe."
+
+#: src/features/settings/hand-on.ts
+msgid "Handing on your groups"
+msgstr "Handing on your groups"
 
 #: src/features/unlock-log/copy.ts
 msgid "Hash held here"
@@ -5535,6 +5543,7 @@ msgid "Limits changed"
 msgstr "Limits changed"
 
 #: src/features/settings/slack/SlackBody.tsx
+msgctxt "join your account to a workspace"
 msgid "Link"
 msgstr "Link"
 
@@ -9361,6 +9370,10 @@ msgstr "Sylo can’t use that address or key"
 msgid "Sylo connects by itself"
 msgstr "Sylo connects by itself"
 
+#: src/features/settings/hand-on.ts
+msgid "Sylo couldn’t reach {list} to name a new admin. Hold again to delete your account anyway."
+msgstr "Sylo couldn’t reach {list} to name a new admin. Hold again to delete your account anyway."
+
 #: src/features/settings/model-connections.ts
 msgid "Sylo couldn’t reach {who}"
 msgstr "Sylo couldn’t reach {who}"
@@ -12362,6 +12375,10 @@ msgstr "Your graph: {counted} {from}. Among them {some}."
 #: src/features/onboarding/guide/born.ts
 msgid "Your graph: {counted} {from}. They are {some}."
 msgstr "Your graph: {counted} {from}. They are {some}."
+
+#: src/features/settings/hand-on.ts
+msgid "your groups"
+msgstr "your groups"
 
 #: src/features/settings/background/BackgroundEditor.tsx
 msgid "Your highlight colour"

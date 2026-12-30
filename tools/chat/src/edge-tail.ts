@@ -37,11 +37,12 @@ export function tailArgsOf(args: readonly string[]): readonly string[] | { reado
 export const REDACTED = "redacted";
 
 /**
- * The edge's `CREDENTIAL_SHAPES` (apps/edge/src/log.ts), the same patterns: a connection's offered token, an Authorization value, a session
- * token or any JWT. tools/src/edge-log-content-free.test.ts keeps the two lists the same.
+ * The edge's `CREDENTIAL_SHAPES` (apps/edge/src/log.ts), the same patterns: a connection's offered token, a chat socket's offered pass or proof, an
+ * Authorization value, a session token or any JWT. tools/src/edge-log-content-free.test.ts keeps the two lists the same.
  */
 const CREDENTIAL_SHAPES: readonly RegExp[] = Object.freeze([
   /sylo\.bearer\./iu,
+  /sylo\.(?:pass|proof)\./iu,
   /\bbearer\s+\S/iu,
   /[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{40,}/u,
 ]);

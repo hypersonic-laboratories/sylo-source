@@ -30,9 +30,9 @@ export interface AccountLine {
  *
  * - `gone: true` only when the backend answered that it holds no such account. An error, a wait that ran out or an answer that isn't in is none of that: the call
  *   throws then, since the chat deletes the person's messages by this and takes it back by nothing.
- * - `paused` always comes with it, whether or not the chats are, with the number of the newest head. It is what the head of that number says of where the Sylo
- *   lives (rule 17), never the mode the object is in at that moment: the chat takes one word for each number. So a chat that missed a call that lifts a pause
- *   hears of it with the next answer.
+ * - `paused` always comes with it, with the number of the newest head. From 1.6 it is always false, wherever the Sylo lives (rule 17): it stays for a pause an
+ *   own object set before, which the chat takes one word for each number of, and an answer it asked for after a message refused for it whatever its number. So a
+ *   chat that missed a call that lifts a pause hears of it with the next answer.
  */
 export type AccountSaid = { readonly gone: true } | ({ readonly gone: false; readonly paused: boolean; readonly head: number } & AccountLine);
 
@@ -171,7 +171,7 @@ export interface ChatApi {
    * than the chat heard before changes nothing, and neither does another first id: a line started over is heard only in an answer the chat asked for.
    */
   tellLine(told: { readonly account: string } & AccountLine): Promise<ChatHeard>;
-  /** Rule 17: the account's chats wait for its Sylo, or no longer do, by the number of the head that says so. An older head changes nothing. */
+  /** Rule 17: a pause an own object set before 1.6 is lifted, by the number of the newest head; from 1.6 none is set. An older head changes nothing. */
   tellPaused(told: { readonly account: string; readonly paused: boolean; readonly head: number }): Promise<ChatHeard>;
   /** Rule 26: the account is gone. In a group it sets the gone mark (rule 46). */
   tellGone(told: { readonly account: string }): Promise<ChatHeard>;

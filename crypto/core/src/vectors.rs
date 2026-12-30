@@ -261,15 +261,17 @@ pub const CRYPTO_OBJECTS_PEERS: [&str; 18] = [
     "open_deposit",
 ];
 
-/// The vector file of change `talk` (crypto objects spec, rules 371 to 382), its own file as change `peers`'s is: the operations the change
-/// adds, and the shared ones its cases also use.
-pub const CRYPTO_OBJECTS_TALK: [&str; 31] = [
+/// The vector file of change `talk` (crypto objects spec, rules 371 to 382, and change `web-talk`'s talk wrap, rule 389), its own file as change
+/// `peers`'s is: the operations the change adds, and the shared ones its cases also use.
+pub const CRYPTO_OBJECTS_TALK: [&str; 33] = [
     "derive_talk_keys",
     "seal_talk",
     "open_talk",
     "make_talk_card",
     "verify_own_talk_card",
     "verify_talk_card",
+    "seal_talk_wrap",
+    "open_talk_wrap",
     "direct_chat",
     "chat_run",
     "make_key_set",
@@ -299,7 +301,7 @@ pub const CRYPTO_OBJECTS_TALK: [&str; 31] = [
 
 /// The vector file of change `groups` (crypto objects spec, rules 384 to 388), its own file as change `talk`'s is: the operations the change adds,
 /// and the shared ones its cases also use.
-pub const CRYPTO_OBJECTS_GROUPS: [&str; 17] = [
+pub const CRYPTO_OBJECTS_GROUPS: [&str; 18] = [
     "make_member_entry",
     "verify_group_log",
     "seal_group_name",
@@ -312,6 +314,7 @@ pub const CRYPTO_OBJECTS_GROUPS: [&str; 17] = [
     "check_key_set",
     "seal_chat_message",
     "open_chat_message",
+    "make_group_alert",
     "open_alert",
     "seal_alert_keys",
     "open_alert_keys",

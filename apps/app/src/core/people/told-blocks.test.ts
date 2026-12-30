@@ -59,6 +59,25 @@ describe("a block and an unblock", () => {
     expect(raw.calls).toEqual([`block ${accountOf(5)}`, `unblock ${accountOf(5)}`]);
   });
 
+  it("each nudge the account's own object once the backend took it, and never when it refused (the chats spec, rule 25)", async () => {
+    const sylo = new FakeSylo();
+    const client = new ContactsClient(sylo);
+    live.push(client);
+    const nudge = vi.fn();
+    const people = blocksTellSylo(backend(), () => client, nudge);
+    await people.block(accountOf(5));
+    expect(nudge).toHaveBeenCalledTimes(1);
+    await people.unblock(accountOf(5));
+    expect(nudge).toHaveBeenCalledTimes(2);
+    // a Sylo that can't be told is nudged all the same: that is when it matters
+    expect((await blocksTellSylo(backend(), () => undefined, nudge).block(accountOf(6))).ok).toBe(true);
+    expect(nudge).toHaveBeenCalledTimes(3);
+    const refused = blocksTellSylo(backend(false), () => client, nudge);
+    await refused.block(accountOf(7));
+    await refused.unblock(accountOf(7));
+    expect(nudge).toHaveBeenCalledTimes(3);
+  });
+
   it("the backend refused: the Sylo is told nothing", async () => {
     const sylo = new FakeSylo();
     const people = told(sylo, backend(false));

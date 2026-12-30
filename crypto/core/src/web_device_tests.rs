@@ -8,11 +8,12 @@ use alloc::vec::Vec;
 use crate::cbor::{Map, Value};
 use crate::chain::{Chain, Verifier};
 use crate::dev::DevDevice;
-use crate::envelope;
+use crate::envelope::{self, Authentication};
 use crate::error::Code;
 use crate::es256::PrivateKey;
 use crate::fill::{self, Field, FillKey, Request};
 use crate::hash::{KeyAlg, key_id};
+use crate::keyring;
 use crate::lock;
 use crate::object::{Change, ObjectType, Role, entry_hash};
 use crate::otp;
@@ -22,7 +23,7 @@ use crate::secret::Secret;
 use crate::test_support::{Counter, T0, account_with_web_entries, passkey_assertion, vault_plans};
 use crate::vault_items::{self, Record, ServedLogin};
 use crate::verify::{self, KeyNeed};
-use crate::web_device::{self, ProofKind, SealedScope, WebDevice};
+use crate::web_device::{self, CHATS_SCOPE, ProofKind, SLOT_MOST, SealedScope, WebDevice};
 use crate::web_rest::{Purpose, RestKey};
 
 const START: &str = "MDEyMzQ1Njc4OTo7PD0-Pw";
@@ -492,4 +493,124 @@ fn a_web_device_opens_a_lock_item_and_no_other_kind() {
         joined.device.open_lock_item(&joined.chain, &Record { kind: lock::KIND, id: &login, version: 1 }, None, &login_record).err(),
         Some(Code::WrongContext)
     );
+}
+
+/// The context a phone gives its own store's envelopes (rule 199), built apart from the core's, as the app builds it.
+fn phone_cache_context(device: &[u8; 16], slot: &str) -> Map {
+    let device = crate::b64u::encode(device);
+    Map::new().with("use", Value::text("device-cache")).unwrap().with("device", Value::text(&device)).unwrap().with("slot", Value::text(slot)).unwrap()
+}
+
+#[test]
+fn a_web_device_seals_its_store_of_chats_as_a_phone_seals_its_own() {
+    let random = &mut Counter(9800);
+    let joined = join(random);
+    let (device, chain, now) = (&joined.device, &joined.chain, T0 + 10);
+    let plaintext = b"what waits to be sent";
+    let sealed = device.seal_chats(chain, "outbox:1", plaintext, now, random).unwrap();
+    assert_eq!(device.open_chats(chain, "outbox:1", &sealed).unwrap().as_slice(), plaintext);
+    // Each seal is fresh, and the device restored from its rest at a later visit opens it.
+    assert_ne!(device.seal_chats(chain, "outbox:1", plaintext, now, random).unwrap(), sealed);
+    assert_eq!(restore(&joined, random).open_chats(chain, "outbox:1", &sealed).unwrap().as_slice(), plaintext);
+
+    // The envelope is rule 199's: authenticated, to the current `vault` epoch, with this device's id and the slot as its context. A phone's core
+    // opens it with the same context, and what the phone's core seals with it opens here: the shape is one.
+    let header = envelope::Header::decode(&sealed).unwrap();
+    assert!(header.auth);
+    assert_eq!(header.ctx, phone_cache_context(device.id(), "outbox:1"));
+    let vault = keyring::current_epoch(chain, CHATS_SCOPE, now).unwrap();
+    assert_eq!(header.kid, key_id(KeyAlg::Kem(vault.kem), &vault.pk).unwrap());
+    let root = joined.phone.root();
+    let opened = root.open(chain, CHATS_SCOPE, &phone_cache_context(device.id(), "outbox:1"), &sealed, Authentication::Required).unwrap();
+    assert_eq!(opened.plaintext.as_slice(), plaintext);
+    let by_phone = root.seal(chain, CHATS_SCOPE, &phone_cache_context(device.id(), "#index"), b"index", now, random).unwrap();
+    assert_eq!(device.open_chats(chain, "#index", &by_phone).unwrap().as_slice(), b"index");
+
+    // No key comes back in it: not the `vault` secret, the recipient secret or any other scope secret this device holds, and not the plaintext.
+    let mut secrets: Vec<Vec<u8>> = Vec::from([device.recipient().expose().to_vec()]);
+    for (scope, epoch) in device.epochs() {
+        secrets.push(device.scope_secret(&scope, epoch).unwrap().expose().to_vec());
+    }
+    for secret in &secrets {
+        assert!(!sealed.windows(secret.len()).any(|window| window == secret.as_slice()));
+    }
+    assert!(!sealed.windows(plaintext.len()).any(|window| window == plaintext));
+}
+
+#[test]
+fn a_store_envelope_opens_only_as_its_slot_device_use_and_account() {
+    let random = &mut Counter(9900);
+    let joined = join(random);
+    let (device, chain, now) = (&joined.device, &joined.chain, T0 + 10);
+    let sealed = device.seal_chats(chain, "chat:7", b"seven", now, random).unwrap();
+
+    // Another slot: one slot's envelope never opens as another's.
+    for slot in ["chat:8", "chat:70", "#index", "chat:7 "] {
+        let expected = if slot.ends_with(' ') { Code::Malformed } else { Code::WrongContext };
+        assert_eq!(device.open_chats(chain, slot, &sealed).err(), Some(expected), "{slot:?}");
+    }
+
+    // Another device of the account, holding the same `vault` secret: its context names its own id, so this device's envelope doesn't open there,
+    // nor its envelope here.
+    let mut other = WebDevice::new([0x5a; 16], *device.account(), Secret::copy_from(&[3; 32]).unwrap());
+    for (scope, epoch) in device.epochs() {
+        other.insert_scope(&scope, epoch, Secret::copy_from(device.scope_secret(&scope, epoch).unwrap().expose()).unwrap()).unwrap();
+    }
+    assert_eq!(other.open_chats(chain, "chat:7", &sealed).err(), Some(Code::WrongContext));
+    let theirs = other.seal_chats(chain, "chat:7", b"theirs", now, random).unwrap();
+    assert_eq!(device.open_chats(chain, "chat:7", &theirs).err(), Some(Code::WrongContext));
+
+    // Another use under `vault`: a vault record, or a device-cache envelope of another device that the phone sealed, is refused by its context.
+    let (login, record, _, _) = records(&joined, random);
+    assert_eq!(device.open_chats(chain, &login, &record).err(), Some(Code::WrongContext));
+    let phones = joined.phone.root().seal(chain, CHATS_SCOPE, &phone_cache_context(&[1; 16], "chat:7"), b"phone", now, random).unwrap();
+    assert_eq!(device.open_chats(chain, "chat:7", &phones).err(), Some(Code::WrongContext));
+
+    // Another scope: the same context under `core` is no `vault` epoch's (`wrong_recipient`). Another account's chain is refused first, and an
+    // envelope of another account names no epoch this chain lists.
+    let in_core = joined.phone.root().seal(chain, "core", &phone_cache_context(device.id(), "chat:7"), b"core", now, random).unwrap();
+    assert_eq!(device.open_chats(chain, "chat:7", &in_core).err(), Some(Code::WrongRecipient));
+    let elsewhere = join(&mut Counter(9950));
+    assert_eq!(device.open_chats(&elsewhere.chain, "chat:7", &sealed).err(), Some(Code::WrongAccount));
+    assert_eq!(device.seal_chats(&elsewhere.chain, "chat:7", b"x", now, random).err(), Some(Code::WrongAccount));
+    let foreign = elsewhere.device.seal_chats(&elsewhere.chain, "chat:7", b"x", now, random).unwrap();
+    assert_eq!(device.open_chats(chain, "chat:7", &foreign).err(), Some(Code::WrongRecipient));
+
+    // Unauthenticated, as anyone holding only the bundle could write one: refused. A changed byte doesn't open.
+    let ctx = phone_cache_context(device.id(), "chat:7");
+    let unauthenticated = keyring::seal_to_current(chain, CHATS_SCOPE, &ctx, b"planted", now, random).unwrap();
+    assert_eq!(device.open_chats(chain, "chat:7", &unauthenticated).err(), Some(Code::NotAuthenticated));
+    let mut changed = sealed.clone();
+    let last = changed.len() - 1;
+    changed[last] ^= 1;
+    assert!(device.open_chats(chain, "chat:7", &changed).is_err());
+    assert_eq!(device.open_chats(chain, "chat:7", &sealed).unwrap().as_slice(), b"seven");
+}
+
+#[test]
+fn a_store_slot_is_rule_199s_and_vault_must_be_held() {
+    let random = &mut Counter(9960);
+    let joined = join(random);
+    let (device, chain, now) = (&joined.device, &joined.chain, T0 + 10);
+    let longest = "a".repeat(SLOT_MOST);
+    for slot in ["#index", "page:abc", longest.as_str()] {
+        let sealed = device.seal_chats(chain, slot, b"ok", now, random).unwrap();
+        assert_eq!(device.open_chats(chain, slot, &sealed).unwrap().as_slice(), b"ok", "{slot}");
+    }
+    let too_long = "a".repeat(SLOT_MOST + 1);
+    for slot in ["", "a b", "tab\t", "caf\u{e9}", "line\n", too_long.as_str()] {
+        assert_eq!(device.seal_chats(chain, slot, b"no", now, random).err(), Some(Code::Malformed), "{slot:?}");
+        assert_eq!(device.open_chats(chain, slot, &[0; 8]).err(), Some(Code::Malformed), "{slot:?}");
+    }
+    // A device that holds no `vault` epoch seals and opens nothing of the store.
+    let bare = WebDevice::new(*device.id(), *device.account(), Secret::copy_from(device.recipient().expose()).unwrap());
+    assert_eq!(bare.seal_chats(chain, "chat:1", b"no", now, random).err(), Some(Code::WrongRecipient));
+    let sealed = device.seal_chats(chain, "chat:1", b"yes", now, random).unwrap();
+    assert_eq!(bare.open_chats(chain, "chat:1", &sealed).err(), Some(Code::WrongRecipient));
+    // One whose `vault` secret isn't the epoch's the head lists seals nothing that would never open.
+    let mut wrong = WebDevice::new(*device.id(), *device.account(), Secret::copy_from(device.recipient().expose()).unwrap());
+    for (scope, epoch) in device.epochs() {
+        wrong.insert_scope(&scope, epoch, Secret::copy_from(&[9; 32]).unwrap()).unwrap();
+    }
+    assert_eq!(wrong.seal_chats(chain, "chat:1", b"no", now, random).err(), Some(Code::KeyMismatch));
 }

@@ -79,6 +79,8 @@ function CardFallback() {
 export function fallbackFor(key: string): ReactElement {
   if (key === REMOTE_LAYOUT) return createElement(RemoteLayoutFallback);
   if (key === REMOTE_SETTINGS) return createElement(SettingsWait);
+  // Chat's own pages past its first (the desktop window's chats with people) are a chat or a list of them, never a tab's page under Chat's title
+  if (key.startsWith("(app)/chat/")) return createElement(BareCanvas);
   return createElement(isRemoteThread(key) ? BareCanvas : key.startsWith("(app)/") ? TabFallback : CardFallback);
 }
 
@@ -93,7 +95,10 @@ function RemoteWait() {
   return createElement(View, { style: styles.fill }, createElement(WaitFrame));
 }
 
-/** A Remote page's own fallback draws nothing: the layout is mounted by then and its layer is the only bones Remote draws. */
+/**
+ * A Remote page's own fallback draws nothing: the layout is mounted by then and its layer is the only bones Remote draws. A page of Chat's chats with
+ * people draws its canvas alone too.
+ */
 function BareCanvas() {
   const { colors } = useTheme();
   return createElement(View, { style: [styles.fill, { backgroundColor: colors.bg.canvas }] });

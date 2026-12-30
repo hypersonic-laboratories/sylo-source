@@ -41,15 +41,16 @@ export const CACHE_LIMITS: CacheLimits = { total: 8 * 1024 * 1024, slot: 1024 * 
  * that maps each name to its shelf key is itself sealed, and the shelf keys are counters (`s:17`) that say nothing.
  */
 const SLOT = /^[a-z][a-z0-9-]{0,31}(:[A-Za-z0-9_./-]{1,96}){0,2}$/;
-const OWNER_KEY = "owner";
-const INDEX_KEY = "index";
+export const OWNER_KEY = "owner";
+export const INDEX_KEY = "index";
 /** The sealed index's own slot in its context: no slot name can be it (`isSlotName` refuses `#`). */
-const INDEX_SLOT = "#index";
-const shelfKey = (key: number) => `s:${key}`;
+export const INDEX_SLOT = "#index";
+export const shelfKey = (key: number) => `s:${key}`;
 
 type Entry = { readonly key: number; readonly bytes: number; readonly at: number };
-type Index = { readonly next: number; readonly slots: Readonly<Record<string, Entry>> };
-const EMPTY_INDEX: Index = { next: 1, slots: {} };
+/** What the sealed index says: the next shelf key, and each slot's key, size and when it was written. The chats' store keeps the same (core/chats/sealed-chats.ts). */
+export type Index = { readonly next: number; readonly slots: Readonly<Record<string, Entry>> };
+export const EMPTY_INDEX: Index = { next: 1, slots: {} };
 
 /** Who the envelopes on a shelf are sealed for, as its cache wrote it; none on one that holds nothing. */
 export const ownerOn = (shelf: CacheShelf): string | undefined => shelf.getText(OWNER_KEY);
@@ -252,7 +253,7 @@ export class SealedCache {
   }
 }
 
-function readIndex(value: unknown): Index | undefined {
+export function readIndex(value: unknown): Index | undefined {
   if (typeof value !== "object" || value === null) {
     return undefined;
   }

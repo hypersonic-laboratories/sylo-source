@@ -9,7 +9,9 @@
 //! Two domains of associated data keep the generic seals apart from the device's own: [`RestKey::seal`] and [`RestKey::open`], which the key
 //! page calls for what it holds itself (the credential id, the session), use `id || purpose`; `RestKey::seal_device` and
 //! `RestKey::open_device`, which only `WebDevice::seal_rest` and `open_rest` call, use `id || purpose || "device"`. So the generic `open`
-//! refuses the recipient and the scope secrets a `WebDevice` sealed: no op of the wasm package returns them to script.
+//! refuses the recipient and the scope secrets a `WebDevice` sealed: no op of the wasm package returns them to script. A talk secret (from
+//! change `web-talk`, rule 390) is sealed in the device's domain under the purpose `talk`, with its record's `rotations` and `n` after that, each
+//! as four big-endian bytes, so a seal never opens as another number's, another purpose's or a generic one.
 
 use alloc::vec::Vec;
 
@@ -54,6 +56,9 @@ pub enum Purpose {
     /// The Locked folder's secret (`ls`), which a web device keeps sealed at rest so unlocking the device does not open Locked: its own salt, so its PRF
     /// output is never the `unlock` output (crypto objects spec, rule 252 and the Locked folder's).
     Locked,
+    /// The talk secrets a browser the person gave their chats holds (crypto objects spec, change `web-talk`, rule 390): derived from the same PRF
+    /// output as `unlock` and `vault`, over the `unlock` salt.
+    Talk,
 }
 
 impl Purpose {
@@ -63,18 +68,20 @@ impl Purpose {
             Self::Unlock => "unlock",
             Self::Vault => "vault",
             Self::Locked => "locked",
+            Self::Talk => "talk",
         }
     }
 
     /// The purpose a text names.
     ///
     /// # Errors
-    /// [`Code::Malformed`] for any text but `unlock`, `vault` and `locked`.
+    /// [`Code::Malformed`] for any text but `unlock`, `vault`, `locked` and `talk`.
     pub fn parse(text: &str) -> Result<Self> {
         match text {
             "unlock" => Ok(Self::Unlock),
             "vault" => Ok(Self::Vault),
             "locked" => Ok(Self::Locked),
+            "talk" => Ok(Self::Talk),
             _ => Err(Code::Malformed),
         }
     }
@@ -127,13 +134,16 @@ impl RestKey {
         self.purpose
     }
 
-    /// The associated data of a generic seal: the id, then the purpose's UTF-8; of a device's own seal, those and [`DEVICE_DOMAIN`].
-    fn aad(&self, domain: Domain) -> Vec<u8> {
-        let mut aad = Vec::with_capacity(ID_LEN.saturating_add(self.purpose.as_str().len()).saturating_add(DEVICE_DOMAIN.len()));
+    /// The associated data of a generic seal: the id, then the purpose's UTF-8; of a device's own seal, those and [`DEVICE_DOMAIN`], then
+    /// `bound`, what a seal of the device's is bound to beside (a talk secret's number, rule 390; nothing for the others).
+    fn aad(&self, domain: Domain, bound: &[u8]) -> Vec<u8> {
+        let length = ID_LEN.saturating_add(self.purpose.as_str().len()).saturating_add(DEVICE_DOMAIN.len()).saturating_add(bound.len());
+        let mut aad = Vec::with_capacity(length);
         aad.extend_from_slice(&self.id);
         aad.extend_from_slice(self.purpose.as_str().as_bytes());
         if domain == Domain::Device {
             aad.extend_from_slice(DEVICE_DOMAIN);
+            aad.extend_from_slice(bound);
         }
         aad
     }
@@ -157,7 +167,7 @@ impl RestKey {
     /// # Errors
     /// As [`RestKey::seal`].
     pub fn seal_with_nonce(&self, plaintext: &[u8], nonce: [u8; NONCE_LEN]) -> Result<Vec<u8>> {
-        self.seal_in(Domain::Generic, plaintext, nonce)
+        self.seal_in(Domain::Generic, &[], plaintext, nonce)
     }
 
     /// As [`RestKey::seal`] in the device's domain, which [`RestKey::open`] refuses: what a `WebDevice` seals of its own secrets.
@@ -165,17 +175,27 @@ impl RestKey {
     /// # Errors
     /// As [`RestKey::seal`].
     pub(crate) fn seal_device(&self, plaintext: &[u8], random: &mut dyn Random) -> Result<Vec<u8>> {
-        let mut nonce = [0u8; NONCE_LEN];
-        random.fill(&mut nonce)?;
-        self.seal_in(Domain::Device, plaintext, nonce)
+        self.seal_device_bound(plaintext, &[], random)
     }
 
-    fn seal_in(&self, domain: Domain, plaintext: &[u8], nonce: [u8; NONCE_LEN]) -> Result<Vec<u8>> {
+    /// As `RestKey::seal_device`, with `bound` after the device's associated data: what only `RestKey::open_device_bound` with the same
+    /// `bound` opens.
+    ///
+    /// # Errors
+    /// As [`RestKey::seal`].
+    pub(crate) fn seal_device_bound(&self, plaintext: &[u8], bound: &[u8], random: &mut dyn Random) -> Result<Vec<u8>> {
+        let mut nonce = [0u8; NONCE_LEN];
+        random.fill(&mut nonce)?;
+        self.seal_in(Domain::Device, bound, plaintext, nonce)
+    }
+
+    fn seal_in(&self, domain: Domain, bound: &[u8], plaintext: &[u8], nonce: [u8; NONCE_LEN]) -> Result<Vec<u8>> {
         if plaintext.len() > MOST_PLAINTEXT {
             return Err(Code::TooLarge);
         }
         let mut sealed = Zeroizing::new(plaintext.to_vec());
-        let tag = self.cipher()?.encrypt_inout_detached(&Nonce::from(nonce), &self.aad(domain), sealed.as_mut_slice().into()).map_err(|_| Code::Internal)?;
+        let tag =
+            self.cipher()?.encrypt_inout_detached(&Nonce::from(nonce), &self.aad(domain, bound), sealed.as_mut_slice().into()).map_err(|_| Code::Internal)?;
         let mut out = Vec::with_capacity(NONCE_LEN.saturating_add(sealed.len()).saturating_add(TAG_LEN));
         out.extend_from_slice(&nonce);
         out.extend_from_slice(&sealed);
@@ -189,7 +209,7 @@ impl RestKey {
     /// [`Code::Malformed`] for fewer bytes than a nonce and a tag, or more than the largest seal; [`Code::OpenFailed`] for a seal that doesn't
     /// open: another PRF output, device or purpose, or bytes changed.
     pub fn open(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        self.open_in(Domain::Generic, sealed)
+        self.open_in(Domain::Generic, &[], sealed)
     }
 
     /// As [`RestKey::open`] for what `RestKey::seal_device` sealed, and nothing else.
@@ -197,10 +217,18 @@ impl RestKey {
     /// # Errors
     /// As [`RestKey::open`].
     pub(crate) fn open_device(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        self.open_in(Domain::Device, sealed)
+        self.open_in(Domain::Device, &[], sealed)
     }
 
-    fn open_in(&self, domain: Domain, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    /// As `RestKey::open_device` for what `RestKey::seal_device_bound` sealed with the same `bound`, and nothing else.
+    ///
+    /// # Errors
+    /// As [`RestKey::open`].
+    pub(crate) fn open_device_bound(&self, sealed: &[u8], bound: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        self.open_in(Domain::Device, bound, sealed)
+    }
+
+    fn open_in(&self, domain: Domain, bound: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         let most = MOST_PLAINTEXT.saturating_add(NONCE_LEN).saturating_add(TAG_LEN);
         if sealed.len() < NONCE_LEN.saturating_add(TAG_LEN) || sealed.len() > most {
             return Err(Code::Malformed);
@@ -210,7 +238,9 @@ impl RestKey {
         let nonce: [u8; NONCE_LEN] = nonce.try_into().map_err(|_| Code::Internal)?;
         let tag = AeadTag::try_from(tag).map_err(|_| Code::OpenFailed)?;
         let mut plaintext = Zeroizing::new(body.to_vec());
-        self.cipher()?.decrypt_inout_detached(&Nonce::from(nonce), &self.aad(domain), plaintext.as_mut_slice().into(), &tag).map_err(|_| Code::OpenFailed)?;
+        self.cipher()?
+            .decrypt_inout_detached(&Nonce::from(nonce), &self.aad(domain, bound), plaintext.as_mut_slice().into(), &tag)
+            .map_err(|_| Code::OpenFailed)?;
         Ok(plaintext)
     }
 }

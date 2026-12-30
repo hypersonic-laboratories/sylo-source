@@ -39,8 +39,13 @@ export interface ChatAlertSpec {
   readonly chat: string;
   /** The sender's account, base64url: what a tap opens their chat with. Never shown. */
   readonly from: string;
-  /** The name this person's own device keeps for the sender, never one the alert brought. */
+  /**
+   * The name this person's own device keeps for the sender, never one the alert brought. In a group, a member who is no contact by the name they gave
+   * themselves, marked "~". Never empty: a group's alert with no sender's name is drawn as the fixed words.
+   */
   readonly name: string;
+  /** A group's name, from the phone's own alert keys (crypto objects rule 388), never from a push: the notification's title. Absent for a direct chat. */
+  readonly group?: string;
   /** The message's first words. */
   readonly words: string;
   /** The message's id, base64url: one already in the notification isn't added again. */

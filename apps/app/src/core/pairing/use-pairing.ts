@@ -96,6 +96,8 @@ export type ApprovePairingState = ApproveSnapshot &
     nameComputer(text: string): void;
     /** Back to the first page from a code on show or the field, before anything asked (ApproveCore.stop). */
     stop(): void;
+    /** Whether the browser asking gets the person's chats too, where the sheet offers it (`talk` in the snapshot). */
+    chooseTalk?(on: boolean): void;
   };
 
 const IDLE_JOIN: JoinSnapshot = Object.freeze({ step: "idle", typed: "" });
@@ -244,6 +246,10 @@ export function useApprovePairing(sources: PairingSources | undefined, start?: P
         },
         changed: (id) => latest.current?.changed?.(id),
         takeLine: (device) => latest.current?.takeLine?.(device),
+        talkWraps: () => {
+          const live = latest.current;
+          return live?.backendToken === undefined ? undefined : live.devices.talkWraps?.(live.backendToken);
+        },
         wrapRoutes: () => {
           const live = latest.current;
           const backendToken = live?.backendToken;
@@ -302,5 +308,6 @@ export function useApprovePairing(sources: PairingSources | undefined, start?: P
     choose: (length) => core.choose(length),
     chooseAccess: (access) => core.chooseAccess(access),
     nameComputer: (text) => core.nameComputer(text),
+    chooseTalk: (on) => core.chooseTalk(on),
   };
 }

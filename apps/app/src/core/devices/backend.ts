@@ -417,6 +417,50 @@ export async function readCoreRecord(target: BackendSide, kind: string, id: stri
   return read.ok ? { ok: true, value: read.value.kept } : read;
 }
 
+/** A talk wrap's place (backend API spec, rule 244): the web device it is for, and the number of the talk record whose secret it holds. */
+export interface TalkWrapPlace {
+  readonly device: Uint8Array;
+  readonly rotations: number;
+  readonly n: number;
+}
+
+/** A request proven by this device for exactly the bytes sent, or `proof` when the device couldn't sign one. */
+async function proven(target: BackendSide, method: "PUT" | "DELETE", path: string, body: string | undefined, prove: (request: ProvenRequest) => Uint8Array) {
+  let proof: Uint8Array;
+  try {
+    proof = prove({ method, target: path, body: new TextEncoder().encode(body ?? "") });
+  } catch {
+    return { ok: false as const, code: "proof" };
+  }
+  const received = await asPerson(target, method, path, body, proof);
+  if (received === undefined) {
+    return { ok: false as const, code: "network" };
+  }
+  return received.status === 200 ? { ok: true as const, value: {} } : { ok: false as const, code: errorOf(received) };
+}
+
+/**
+ * A talk wrap stored for the web entry `wrap.device` (`put_talk_wrap`, backend API spec, rule 244; crypto objects rule 389), proven by this full device for
+ * exactly the bytes sent; it replaces one held for the same device and number. Never the person's computer's: the talk-wrap routes are the backend's alone.
+ */
+export function putTalkWrap(
+  target: BackendSide,
+  wrap: TalkWrapPlace & { readonly envelope: Uint8Array },
+  prove: (request: ProvenRequest) => Uint8Array,
+): Promise<Answered<Record<string, never>>> {
+  const path = `/v1/talk-wraps/${encodeBase64url(wrap.device)}/${wrap.rotations}/${wrap.n}`;
+  return proven(target, "PUT", path, JSON.stringify({ envelope: encodeBase64url(wrap.envelope) }), prove);
+}
+
+/** Every talk wrap of the web entry `device` deleted (`delete_talk_wraps`, rule 244), proven by this full device: what taking a browser's chats back sends. */
+export function deleteTalkWraps(
+  target: BackendSide,
+  device: Uint8Array,
+  prove: (request: ProvenRequest) => Uint8Array,
+): Promise<Answered<Record<string, never>>> {
+  return proven(target, "DELETE", `/v1/talk-wraps/${encodeBase64url(device)}`, undefined, prove);
+}
+
 /** The routes at the backend and the edge `target` names, with the person's backend token. */
 export function devicesRoutes(target: DevicesTarget): DevicesRoutes {
   const fetchFn: FetchFn = target.fetch ?? ((url, init) => fetch(url, init));

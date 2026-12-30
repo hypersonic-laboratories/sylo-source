@@ -58,6 +58,8 @@ class ChatAlertSpec : Record {
   @Field var id: String = ""
   @Field var at: Long = 0
   @Field var nid: String = ""
+  /** A group's name, from the phone's own alert keys (crypto objects rule 388), never from a push; empty for a direct chat. */
+  @Field var group: String = ""
 }
 
 object NoticeNotifier {
@@ -68,6 +70,8 @@ object NoticeNotifier {
   /** The extra a chat's message keeps its id in, so the same message is never added to its chat's notification twice. */
   private const val MESSAGE_ID = "mid"
   private val ACCOUNT = Regex("[A-Za-z0-9_-]{43}")
+  /** A group's chat name, `g.` and its 22-character id: the id names nobody, so a tap may carry it (`g`). */
+  private val GROUP = Regex("g\\.([A-Za-z0-9_-]{22})")
   private const val TAG = "SyloNotify"
   private const val DEFAULT_LOOK = "hedgehog"
   /** The one conversation shortcut: every chat of the Sylo shares it, so the system lists one conversation, and sign-out removes one id. */
@@ -135,13 +139,19 @@ object NoticeNotifier {
     // The fixed words drawn for this very alert while the phone was still opening it (a slow start) give way to the words themselves; another chat's stay.
     NotificationManagerCompat.from(context).cancel(genericChatId(spec.nid))
     val id = idOf("chat:${spec.chat}")
-    val face = monogram(spec.name)
+    // In a group: titled by the group's name, each message under its sender; a member's own word is marked "~", and their circle has the letter after it.
+    val isGroup = spec.group.isNotEmpty()
+    val face = monogram(spec.name.removePrefix("~").ifEmpty { spec.name })
     val sender = Person.Builder().setName(spec.name).setKey("chat:${spec.from}").setIcon(IconCompat.createWithBitmap(face)).build()
     val manager = context.getSystemService(NotificationManager::class.java)
     val shown = manager.activeNotifications.firstOrNull { it.id == id }
     val style =
       shown?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it.notification) }
         ?: NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
+    if (isGroup) {
+      style.setConversationTitle(spec.group)
+      style.setGroupConversation(true)
+    }
     if (style.messages.none { it.extras.getString(MESSAGE_ID) == spec.id }) {
       val added = NotificationCompat.MessagingStyle.Message(spec.words, spec.at, sender)
       added.extras.putString(MESSAGE_ID, spec.id)
@@ -155,7 +165,8 @@ object NoticeNotifier {
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setPublicVersion(public)
         .setStyle(style)
-        .setContentIntent(chatTap(context, id, spec.from))
+        // a group's tap opens the group, by its id: the sender's account would open their chat with the person, not the group
+        .setContentIntent(if (isGroup) chatTap(context, id, null, spec.chat) else chatTap(context, id, spec.from))
     notify(context, id, builder)
   }
 
@@ -292,10 +303,11 @@ object NoticeNotifier {
   }
 
   // A tap on a chat's alert: `<scheme>://notice?k=chat&p=<account>`, or without `p` for the fixed words, which open the Chats page.
-  private fun chatTap(context: Context, id: Int, from: String?): PendingIntent {
+  private fun chatTap(context: Context, id: Int, from: String?, group: String? = null): PendingIntent {
     val uri =
       Uri.Builder().scheme(scheme(context)).authority("notice").appendQueryParameter("k", "chat").apply {
         from?.takeIf { ACCOUNT.matches(it) }?.let { appendQueryParameter("p", it) }
+        group?.let { GROUP.matchEntire(it) }?.let { appendQueryParameter("g", it.groupValues[1]) }
       }.build()
     val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     return PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

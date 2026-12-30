@@ -24,7 +24,11 @@ export function ownChatRouteOf(method: string, pathname: string): { readonly acc
 
 /** The bytes of the proof a request shows, or nothing for none and for one of another form, which no object has to be asked about. */
 export function shownProof(request: Request): Uint8Array | undefined {
-  const text = request.headers.get(CHATS_PROOF_HEADER) ?? "";
+  return proofOf(request.headers.get(CHATS_PROOF_HEADER) ?? "");
+}
+
+/** The bytes of a proof as its header holds it, or nothing for one of another form. */
+export function proofOf(text: string): Uint8Array | undefined {
   return PROOF.test(text) ? decodeBase64url(text) : undefined;
 }
 

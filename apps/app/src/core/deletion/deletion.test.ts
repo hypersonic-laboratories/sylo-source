@@ -140,14 +140,14 @@ const CHAT = "d.a-chat-with-sam";
 const WAITING = [{ id: new Uint8Array(16), words: "See you on Friday", at: NOW, with: "QmVu" }];
 
 /** Whether anything of `me`'s chats lies on this phone. */
-function keepsChatsOf(me: string): boolean {
-  return (openKeptChats(plainDevice(decodeBase64url(me) ?? new Uint8Array(), new Uint8Array(16)))?.waitingChats().length ?? 0) > 0;
+async function keepsChatsOf(me: string): Promise<boolean> {
+  return ((await openKeptChats(plainDevice(decodeBase64url(me) ?? new Uint8Array(), new Uint8Array(16))))?.waitingChats().length ?? 0) > 0;
 }
 
 /** Chats of the account `me` on this phone, with something in one that waits to be sent. */
-function keepChats(me: string): KeptChats {
-  const store = openKeptChats(plainDevice(decodeBase64url(me) ?? new Uint8Array(), new Uint8Array(16)));
-  if (store?.keepWaiting(CHAT, WAITING) !== true) {
+async function keepChats(me: string): Promise<KeptChats> {
+  const store = await openKeptChats(plainDevice(decodeBase64url(me) ?? new Uint8Array(), new Uint8Array(16)));
+  if (store === undefined || !(await store.keepWaiting(CHAT, WAITING))) {
     throw new Error("this phone keeps no chats");
   }
   return store;
@@ -220,7 +220,7 @@ describe("deleting an account from a phone", () => {
     expect((await shelved(store)).map((entry) => entry.account)).toEqual([bAccount]);
     await noteContacts(store, aAccount);
     await noteContacts(store, bAccount);
-    const chats = keepChats(aAccount);
+    const chats = await keepChats(aAccount);
 
     expect(await a.deletion.ask()).toEqual({ ok: true });
     // A session that ends before the wait does erases nothing: it ended some other way, and there is no deletion to tell of.
@@ -247,7 +247,7 @@ describe("deleting an account from a phone", () => {
     // and nothing here says whom A knew: an iPhone's Keychain outlives the app
     expect(await notesOf(store, aAccount)).toEqual([]);
     expect(chats.isOpen).toBe(false);
-    expect(keepsChatsOf(aAccount)).toBe(false);
+    expect(await keepsChatsOf(aAccount)).toBe(false);
     expect(await notesOf(store, bAccount)).toEqual(["pins", "noted", "notices"]);
     // B's device is where it was, the index names it alone, and B's sign-in takes it up with no words.
     expect((await shelved(store)).map((entry) => entry.account)).toEqual([bAccount]);
@@ -492,7 +492,7 @@ describe("deleting an account from a phone", () => {
     const session = await app.signIn("a@example.com");
     expect(await session.standing()).toBe("on");
     const account = await accountOn(app);
-    const chats = keepChats(account);
+    const chats = await keepChats(account);
     // an erase that is refused leaves the device, and what it keeps, as they are
     const kept = await store.get("sylo.device");
     const refused = vi.spyOn(AppDevice.prototype, "forget").mockRejectedValueOnce(new Error("rotation_kept"));
@@ -503,7 +503,7 @@ describe("deleting an account from a phone", () => {
     await session.devices()?.erase(account);
     expect(await store.get("sylo.device")).toBeUndefined();
     expect(chats.isOpen).toBe(false);
-    expect(keepsChatsOf(account)).toBe(false);
+    expect(await keepsChatsOf(account)).toBe(false);
   });
 
   it("a removed phone that erases its keys keeps nothing its chats with contacts went by", async () => {

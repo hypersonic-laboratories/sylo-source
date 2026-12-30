@@ -84,15 +84,46 @@ describe.skipIf(testBuild() === undefined)("who may sign what", () => {
     expectRefused(await group.invite(pass, ana, ben, { bring: false }), "bad_entry", { detail: "entry_broken" });
   });
 
-  it("refuses a `join` without its own card entry, and a `name` under an older epoch", async () => {
+  it("takes a `join` alone from someone who left and is invited again, whose own entry has their newest card, and refuses a `name` under an older epoch", async () => {
     const group = await GroupChat.make(2);
     const [ana, ben] = [person(group, 0), person(group, 1)];
     const pass = await group.pass(ana, { make: true });
     expectTaken(await group.begin(pass, ana));
     expectTaken(await group.invite(pass, ana, ben));
-    expectRefused(await group.entry(await group.pass(ben), ben, "join", group.self(ben, group.log.n + 1)), "invalid_request");
+    expectTaken(await group.join(await group.pass(ben), ben));
+    expectTaken(await group.entry(await group.pass(ben), ben, "leave"));
+    expectTaken(await group.invite(pass, ana, ben, { bring: false }));
+    // another own entry with that card would be entry_broken (the crypto objects spec, rule 381): the join is one entry alone (rule 39)
+    expectTaken(await group.entry(await group.pass(ben), ben, "join", group.self(ben, group.log.n + 1)));
     expectTaken(await group.say(pass, ana, { renew: true }));
     expectRefused(await group.entry(pass, ana, "name", { epoch: 1, ...group.self(ana, group.log.n + 1) }), "bad_entry", { detail: "old_set" });
+  });
+});
+
+describe.skipIf(testBuild() === undefined)("a `join` alone", () => {
+  it("is taken right after a first invite too, its card brought: the object keeps no word of whether a card came brought (rule 42)", async () => {
+    const group = await GroupChat.make(2);
+    const [ana, ben] = [person(group, 0), person(group, 1)];
+    const pass = await group.pass(ana, { make: true });
+    expectTaken(await group.begin(pass, ana));
+    expectTaken(await group.invite(pass, ana, ben));
+    expectTaken(await group.entry(await group.pass(ben), ben, "join", group.self(ben, group.log.n + 1)));
+  });
+
+  it("past its invite's 30 days is not_allowed, with a set is invalid_request, and under another account's pass is wrong_account", async () => {
+    const group = await GroupChat.make(2);
+    const [ana, ben] = [person(group, 0), person(group, 1)];
+    const pass = await group.pass(ana, { make: true });
+    expectTaken(await group.begin(pass, ana));
+    expectTaken(await group.invite(pass, ana, ben));
+    const bens = await group.pass(ben);
+    expectRefused(await group.entry(bens, ben, "join", group.self(ben, group.log.n + 1), group.set(ben)), "invalid_request");
+    expectRefused(await group.entry(pass, ben, "join", group.self(ben, group.log.n + 1)), "bad_entry", { detail: "wrong_account" });
+    // a pass taken just before the invite ends, and a join signed after it
+    later(INVITE_MS - 120_000);
+    const late = await group.pass(ben);
+    later(180_000);
+    expectRefused(await group.entry(late, ben, "join", group.self(ben, group.log.n + 1)), "bad_entry", { detail: "not_allowed" });
   });
 });
 
@@ -232,6 +263,47 @@ describe.skipIf(testBuild() === undefined)("a lock-out's note", () => {
     const beforeInvite = { renew: true, set: { missed: [{ account: ben.account, epoch: 1 }] } };
     expectRefused(await group.say(passOf(passes, 0), ana, beforeInvite), "bad_set", { detail: "wrong_members" });
     expectTaken(await group.say(passOf(passes, 0), ana, { renew: true, set: { missed: [{ account: ben.account, epoch: leftOut }] } }));
+  });
+});
+
+describe.skipIf(testBuild() === undefined)("a word that an epoch is lacking, from someone left out", () => {
+  it("isn't taken or spent while the newest set leaves them out, and counts once a set takes them back (rule 45)", async () => {
+    const { group, passes } = await GroupChat.joined(3);
+    const [ana, ben, cy] = [person(group, 0), person(group, 1), person(group, 2)];
+    expectTaken(await group.say(passOf(passes, 0), ana, { renew: true }));
+    const carried = ben.line.length;
+    await ben.lockOut();
+    await group.says(ben);
+    await group.notes(ben, { statements: ben.line.slice(carried).map(({ bytes }) => bytes) });
+    const { gone: _gone, paused: _paused, head: _head, ...line } = ben.said;
+    expect(await group.api.tellLine({ account: ben.id, ...line })).toEqual({ ok: true });
+    await eventually(async () => expect((await group.get(passOf(passes, 0), "notes")).body.notes).toHaveLength(1));
+    const last = ben.line.at(-1);
+    if (last === undefined) {
+      throw new Error("no statement");
+    }
+    expectTaken(await group.say(passOf(passes, 0), ana, { renew: true, set: { to: [ana, cy], out: [{ account: ben.account, n: last.n, id: last.id }] } }));
+    const leftOut = group.epoch;
+    const benPass = await group.pass(ben);
+    const lacked = async () => await group.rows("SELECT epoch FROM lacked WHERE account = ?", ben.id);
+    // out: nobody can hand Ben that epoch yet, so the word isn't taken, and isn't spent
+    expectRefused(await group.post(benPass, "unopened", { epoch: leftOut }), "not_due");
+    // a member who isn't out is heard as ever
+    expect((await group.post(passOf(passes, 2), "unopened", { epoch: leftOut })).status).toBe(200);
+    expect(await group.rows("SELECT epoch FROM lacked WHERE account = ?", cy.id)).toEqual([{ epoch: leftOut }]);
+    const card = group.card(ben, group.log.n + 1, group.log.id, { cut: { seq: 0, run: zero() } });
+    expectTaken(await group.put(benPass, [{ entry: card, by: ben, card: ben }]));
+    // the new card is in, but the newest set still leaves Ben out
+    expectRefused(await group.post(benPass, "unopened", { epoch: leftOut }), "not_due");
+    expect(await lacked()).toEqual([]);
+    // Ben writes first: the set takes Ben back and hands nothing, as Ben holds no secret of the epoch Ben was out of
+    expectTaken(await group.say(benPass, ben, { renew: true }));
+    expect((await group.post(benPass, "unopened", { epoch: leftOut })).status).toBe(200);
+    expect(await lacked()).toEqual([{ epoch: leftOut }]);
+    // so the next set is due once more, from a member who holds that secret and hands it on
+    expectRefused(await group.say(passOf(passes, 0), ana), "old_set");
+    expectTaken(await group.say(passOf(passes, 0), ana, { renew: true, set: { missed: [{ account: ben.account, epoch: leftOut }] } }));
+    expectRefused(await group.post(benPass, "unopened", { epoch: leftOut }), "not_due");
   });
 });
 

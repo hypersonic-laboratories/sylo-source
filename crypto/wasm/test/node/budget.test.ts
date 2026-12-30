@@ -1,11 +1,11 @@
-// The module's budget: what it adds to every Worker that bundles it, and what each instance costs in memory. Raising a number here is a
-// reviewed change, with the reason in the commit.
+// The modules' budgets: what the release module adds to every Worker that bundles it, what the key page's module adds to the key page, and what
+// each instance costs in memory. Raising a number here is a reviewed change, with the reason in the commit.
 
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { SyloCrypto } from "../../ts/index.ts";
-import { loadModule } from "../../ts/node.ts";
+import { loadKeyPageModule, loadModule } from "../../ts/node.ts";
 
 const KIB = 1024;
 // The sealed view and the signed fill key each raised this to 920 and 332 on their own; together the module is 934 KiB and 334 KiB gzipped.
@@ -196,12 +196,34 @@ const KIB = 1024;
 // Holding a chat's log against the lines its reader knows (crypto objects spec, rule 381: a beginning nobody vouched for, a line that a device made
 // that was locked out, and the ids a later pin is compared with) takes it to 1692891 raw (1653.2 KiB, 3.8 KiB more) and 607905 gzipped (593.7 KiB,
 // 1.7 KiB more). The raw line is raised by 4 KiB and the gzip line by 2 KiB, to keep the margin a CI build has landed over a local one.
-const RELEASE_RAW = 1686 * KIB;
-const RELEASE_GZIP = 605 * KIB;
 // A group's log, which the chat's object checks before it stores an entry (crypto objects spec, rules 384 to 386: the member entry, who may sign
 // what at each place, the lines an invite vouches for, and the form of a group's key set), takes it from 1692793 raw (1653.1 KiB) to 1722435
 // (1682.1 KiB, 29.0 KiB more) and from 607774 gzipped (593.5 KiB) to 617821 (603.3 KiB, 9.8 KiB more). The raw line is raised
 // by 29 KiB and the gzip line by 9 KiB, to keep the margin a CI build has landed over a local one.
+// A browser's chats (crypto objects change `web-talk`, rules 389 to 391) take the same local build with the remapped paths from 1722435 bytes raw
+// to 1820836 (1778.2 KiB, 96.1 KiB more) and from 617821 gzipped to 653251 by this test (637.9 KiB, 34.6 KiB more). Measured apart, by leaving
+// each out of the module in turn: the talk wrap opened, a web device's talk secret sealed at rest and opened, a card's `head` and the talk handle's
+// state, 8.1 KiB raw and 2.6 KiB gzipped; the calls a key page makes with a web device's talk handle (the client protocol's rule 1176), 87.9 KiB
+// raw and 32.7 KiB gzipped, of which opening a key set, a message, an invite and a group's names is all but 1.7 KiB: the whole of a chat's reading
+// side, which no instance had before. The calls that make or open a full device's keys, a group's beginning, a member entry, the phone's alert
+// keys, a talk wrap and the turn's check stay out: a native instance alone makes them. The module is one for every Worker and the key page, so
+// every Worker carries the reading side too; a build for the key page alone would keep it out of the Workers' module. The raw line is raised by
+// 96 KiB and the gzip line by 35 KiB, to keep the margin a CI build has landed over a local one.
+// A web device's store of chats sealed and opened as device-cache envelopes (crypto objects change `web-device-cache`, rule 199) takes the same
+// local build from 1820836 raw to 1823901 (3.0 KiB more) and gzipped by 916 bytes. The raw line is raised by 4 KiB, to keep the margin a CI build
+// has landed over a local one; the gzip line keeps its margin.
+// The key page's module took over these two lines when the one module split in two (the Workers' release module's lines are below): the key
+// page's module is the build without the `workers` feature, the bytes the one module was until then (1823901 raw, 654150 gzipped, the same
+// file), so they keep their margins.
+const KEY_PAGE_RAW = 1786 * KIB;
+const KEY_PAGE_GZIP = 640 * KIB;
+// The Workers' release module, with the `workers` feature: the module without a key page's calls with a web device's talk handle and its store
+// of chats (the client protocol's rule 1176), which no Worker holds a handle for. That takes the same local build from 1823901 raw to 1730177
+// (1689.6 KiB, 91.5 KiB less) and from 654150 gzipped to 620366 by this test (605.8 KiB, 33.0 KiB less). The lines come down to the whole KiB
+// that keeps about the margin the one module had over a local build, room for what a CI build has landed over a local one: 5.4 KiB raw (it had
+// 4.8) and 1.2 KiB gzipped (it had 1.2).
+const RELEASE_RAW = 1695 * KIB;
+const RELEASE_GZIP = 607 * KIB;
 // Every instance starts with its stack (128 KiB, tools/ci/rust.sh) and the module's data, the public suffix list's 150 KB of rules among it;
 // one per person's object, so this counts per person. The module's data, the Hub reader's included, crossed a 64 KiB page: 384 to 448 KiB.
 const INSTANCE_START = 448 * KIB;
@@ -212,7 +234,15 @@ test("the release module stays within its size budget", () => {
   expect(gzipSync(module, { level: 9 }).length).toBeLessThanOrEqual(RELEASE_GZIP);
 });
 
-test("a new instance's memory stays within its budget", async () => {
-  const crypto = SyloCrypto.instantiate(await loadModule(), { environment: "production" });
-  expect(crypto.memoryBytes).toBeLessThanOrEqual(INSTANCE_START);
+test("the key page's module stays within its size budget", () => {
+  const module = readFileSync(new URL(import.meta.resolve("@sylo/crypto/sylo_crypto_key_page.wasm")));
+  expect(module.length).toBeLessThanOrEqual(KEY_PAGE_RAW);
+  expect(gzipSync(module, { level: 9 }).length).toBeLessThanOrEqual(KEY_PAGE_GZIP);
+});
+
+test("a new instance's memory stays within its budget, in either release module", async () => {
+  for (const load of [loadModule, loadKeyPageModule]) {
+    const crypto = SyloCrypto.instantiate(await load(), { environment: "production" });
+    expect(crypto.memoryBytes).toBeLessThanOrEqual(INSTANCE_START);
+  }
 });

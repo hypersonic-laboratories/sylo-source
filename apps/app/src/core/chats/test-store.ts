@@ -1,7 +1,8 @@
 // For tests only: a store of chats over a shelf in memory, sealed by nothing, whose disk can be made to refuse a write.
-import { type CacheSealer, type CacheShelf, SealedCache } from "../cache/sealed-cache.ts";
-import { CHAT_LIMITS, type ChatsDevice } from "./chat-shelf.ts";
+import type { CacheShelf } from "../cache/sealed-cache.ts";
+import type { ChatsDevice } from "./chat-shelf.ts";
 import { KeptChats } from "./kept-chats.ts";
+import { type ChatsSealer, indexOn, SealedChats, slotsIn } from "./sealed-chats.ts";
 
 export class MemoryShelf implements CacheShelf {
   readonly values = new Map<string, Uint8Array | string>();
@@ -43,19 +44,46 @@ export class MemoryShelf implements CacheShelf {
   }
 }
 
-const plain: CacheSealer = {
+const plain: ChatsSealer = {
   owner: "an account.a device",
-  seal: (_slot, plaintext) => plaintext.slice(),
-  open: (_slot, envelope) => envelope.slice(),
+  seal: async (_slot, plaintext) => plaintext.slice(),
+  open: async (_slot, envelope) => envelope.slice(),
 };
 
-/** The store as a launch opens it on this shelf. */
-export const storeOn = (shelf: CacheShelf): KeptChats => new KeptChats(new SealedCache(shelf, plain, CHAT_LIMITS));
+/**
+ * The store as a launch opens it on this shelf, by the steps `SealedChats.open` takes. Its seal answers at once, so the tests' phones open it where they are
+ * made.
+ */
+export function storeOn(shelf: CacheShelf): KeptChats {
+  const sealed = indexOn(shelf, plain.owner);
+  const read = slotsIn(shelf, sealed === undefined ? undefined : { json: sealed.slice() });
+  const cache = SealedChats.from(
+    shelf,
+    plain,
+    read,
+    read.named.map(({ slot, envelope }) => ({ slot, json: envelope?.slice() })),
+  );
+  cache.settle();
+  return new KeptChats(cache);
+}
 
 /** A device of `account` that seals nothing, for what only asks whose store it is. */
 export const plainDevice = (account: Uint8Array, id: Uint8Array): ChatsDevice => ({
   id,
   account: () => account,
-  sealChats: (_name, _slot, plaintext) => plaintext.slice(),
-  openChats: (_name, _slot, envelope) => envelope.slice(),
+  sealChats: async (_name, _slot, plaintext) => plaintext.slice(),
+  openChats: async (_name, _slot, envelope) => envelope.slice(),
+});
+
+/** A device whose core answers at once, as its chats are given it: by promise (core/device/app-device.ts `phoneChats`). */
+export const chatsOf = (device: {
+  readonly id: Uint8Array;
+  account(): Uint8Array;
+  sealChats(name: string, slot: string, plaintext: Uint8Array): Uint8Array | undefined;
+  openChats(name: string, slot: string, envelope: Uint8Array): Uint8Array | undefined;
+}): ChatsDevice => ({
+  id: device.id,
+  account: () => device.account(),
+  sealChats: async (name, slot, plaintext) => device.sealChats(name, slot, plaintext),
+  openChats: async (name, slot, envelope) => device.openChats(name, slot, envelope),
 });

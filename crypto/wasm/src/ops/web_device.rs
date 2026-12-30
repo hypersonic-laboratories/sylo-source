@@ -1,14 +1,22 @@
 //! A web device's operations (crypto objects spec, rules 47, 51, 252 and 256), for its key page: the secrets it holds are sealed for storage and
 //! opened again here, a scope wrap is opened here, a vault record's labels and a fill are made here from the record, and the proofs its
-//! `background` key signs are made and finished here. Every call takes the device behind its handle and gives public bytes, sealed bytes or seals:
-//! a scope secret, the recipient secret, a PRF output or a vault plaintext never crosses to JavaScript.
+//! `background` key signs are made and finished here. From change `web-talk` (rules 389 and 390), a talk wrap is opened here to a web device's
+//! talk handle, and the talk secret behind one is sealed for storage and opened again; and, in the key page's module, the browser's store of
+//! chats is sealed and opened here as device-cache envelopes under `vault` (rule 199; the client protocol's rule 1176), which the Workers' release
+//! module (the `workers` feature) leaves out. Every call takes the device behind its handle and gives
+//! public bytes, sealed bytes or seals: a scope secret, a talk secret, the recipient secret, a PRF output or a vault plaintext never crosses to
+//! JavaScript.
 
 use sylo_crypto_core::fill::{CodeTarget, Field, Target};
 use sylo_crypto_core::random::Random;
+use sylo_crypto_core::talk::Number;
+use sylo_crypto_core::talk_handle::Talk;
 use sylo_crypto_core::vault_items::{Record, ServedLogin};
 use sylo_crypto_core::web_device::{self, ProofKind, SealedScope, WebDevice};
 
+use super::peers::u32_of;
 use super::root::vault_chain;
+use super::talk::web_keys_with;
 use super::{Args, Fault, Object, State, from_value, misuse, results, unknown};
 use crate::tape::Tape;
 
@@ -22,8 +30,51 @@ fn served(args: Args<'_>) -> Result<ServedLogin<'_>, Fault> {
     Ok(ServedLogin { id: args.text("id")?, version: args.uint("version")?, seen: args.nullable_uint("seen")?, envelope: args.bytes("envelope")? })
 }
 
+/// The number of a talk record a call names (rule 372).
+fn number_of(args: Args<'_>) -> Result<Number, Fault> {
+    Ok(Number { rotations: u32_of(args, "rotations")?, n: u32_of(args, "n")? })
+}
+
+/// Keeps a web device's talk handle, and gives it with its number and its `pk` and `spk` (rule 390).
+fn talk_held(talk: Talk, state: &mut State) -> Result<Tape, Fault> {
+    let (number, public) = (talk.number(), talk.talk_public()?);
+    Ok(web_keys_with(vec![("handle", state.keep(Object::Talk(Box::new(talk)))?)], number, &public))
+}
+
+/// One of the browser's store of chats' device-cache envelopes, under the current `vault` epoch, for the web device's own id and the slot (rule 199;
+/// the client protocol's rule 1176): the app's bytes in, sealed bytes out, and the reverse; never a key. Not in the Workers' release module (the
+/// `workers` feature): no Worker holds a browser's store of chats.
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors", not(feature = "workers")))]
+fn chats(operation: &str, args: Args<'_>, state: &State, random: &mut dyn Random) -> Result<Tape, Fault> {
+    let (device, chain, slot) = (state.web_device(args.handle("handle")?)?, state.chain(args.handle("chain")?)?, args.text("slot")?);
+    if operation == "web_device.seal_chats" {
+        Ok(results([("sealed", Tape::Bytes(device.seal_chats(chain, slot, args.bytes("plaintext")?, args.uint("now")?, random)?))]))
+    } else {
+        Ok(results([("plaintext", Tape::bytes(&device.open_chats(chain, slot, args.bytes("envelope")?)?))]))
+    }
+}
+
 pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
     match operation {
+        // a talk wrap opened to a web device's talk handle (rule 389): whether a card vouches for it, every call that signs or seals checks
+        "web_device.open_talk_wrap" => {
+            let talk = state.web_device(args.handle("handle")?)?.open_talk_wrap(number_of(args)?, args.bytes("envelope")?)?;
+            talk_held(talk, state)
+        }
+        // the talk secret behind a web device's talk handle, sealed for the key page's storage under the purpose `talk` (rule 390)
+        "web_device.seal_talk_rest" => {
+            let device = state.web_device(args.handle("handle")?)?;
+            let talk = state.talk(args.handle("talk")?)?;
+            Ok(results([("sealed", Tape::Bytes(device.seal_talk_rest(talk, state.rest_key(args.handle("rest")?)?, random)?))]))
+        }
+        "web_device.open_talk_rest" => {
+            let device = state.web_device(args.handle("handle")?)?;
+            let talk = device.open_talk_rest(state.rest_key(args.handle("rest")?)?, number_of(args)?, args.bytes("sealed")?)?;
+            talk_held(talk, state)
+        }
+        // one of the browser's store of chats' device-cache envelopes (rule 199; the client protocol's rule 1176), but in the Workers' module
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors", not(feature = "workers")))]
+        "web_device.seal_chats" | "web_device.open_chats" => chats(operation, args, state, random),
         "web_device.seal_rest" => {
             let device = state.web_device(args.handle("handle")?)?;
             let sealed = device.seal_rest(state.rest_key(args.handle("unlock")?)?, state.rest_key(args.handle("vault")?)?, random)?;

@@ -91,6 +91,7 @@ pub mod version;
 pub mod view;
 pub mod web_device;
 pub mod web_rest;
+pub mod web_talk;
 pub mod web_unlock;
 
 #[cfg(test)]
@@ -183,6 +184,8 @@ mod vault_tests;
 mod web_device_tests;
 #[cfg(test)]
 mod web_rest_tests;
+#[cfg(test)]
+mod web_talk_tests;
 #[cfg(test)]
 mod web_unlock_tests;
 

@@ -238,7 +238,7 @@ export const HUB_LINES = {
     return t`A maintainer merged it after the automatic checks. The report says what was checked, and the source is public.`;
   },
   get reportRow() {
-    return t`Report`;
+    return t({ message: "Report", context: "a written report" });
   },
   get seeReport() {
     return t`See the report`;

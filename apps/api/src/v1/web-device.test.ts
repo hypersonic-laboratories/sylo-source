@@ -4,9 +4,9 @@
 // recipient checks of `putScopeWrap`, the deletion of wraps with a retire and with a stored head.
 import { afterEach, describe, expect, it } from "vitest";
 import { bearer, devSignIn, json, type RawRequest, type TestBackend } from "../test/backend.ts";
-import { type FakeHead, fakeCancel, fakeEnvelope, fakeHead, fakeRecipient } from "../test/fake-core.ts";
+import { type FakeHead, fakeCancel, fakeEnvelope, fakeHead, fakeRecipient, fakeStatement, fakeTalkCard } from "../test/fake-core.ts";
 import { appWrite, deviceId, postHead } from "../test/fake-requests.ts";
-import { type Approver, approver, approverWrite, b64, LAPTOP, PHONE, pairingBackend, WEB_DEVICE } from "../test/pairing.ts";
+import { type Approver, approver, approverRead, approverWrite, b64, LAPTOP, PHONE, pairingBackend, WEB_DEVICE } from "../test/pairing.ts";
 
 const backends: TestBackend[] = [];
 afterEach(async () => {
@@ -16,8 +16,8 @@ afterEach(async () => {
 const OTHER_WEB = deviceId(6);
 
 /** A person whose phone and laptop are full devices and whose `WEB_DEVICE` is a web entry, and the web device's own session, tied to it. */
-async function world(web: readonly string[] = [WEB_DEVICE]) {
-  const { backend } = await pairingBackend();
+async function world(web: readonly string[] = [WEB_DEVICE], options: Parameters<typeof pairingBackend>[0] = {}) {
+  const { backend } = await pairingBackend(options);
   backends.push(backend);
   const phone = await approver(backend, "dev-a", [PHONE, LAPTOP, ...web], web);
   const session = await devSignIn(backend, "dev-a");
@@ -128,6 +128,75 @@ describe("what a web device's requests reach (rule 148)", () => {
   it("reaches nothing as a full device does: a device the head lists as a full device is not held to the table", async () => {
     const w = await world();
     expect((await w.backend.send({ method: "GET", target: "/v1/devices", headers: [bearer(w.phone.user.token)] })).status).toBe(200);
+  });
+});
+
+/** Gives the approver's account a line and its talk card number `n`, each by the phone's proof, as a full device puts them (rules 209 and 236). */
+async function withTalkCard(w: World, who: Approver, n: number, device = PHONE): Promise<Uint8Array> {
+  const account = b64(who.account);
+  if (n === 1) {
+    const statement = fakeStatement({ account, n: 0, step: "first", seq: 0, at: w.backend.clock.now });
+    const line = await approverWrite(w.backend, who, json("PUT", "/v1/people/line", { statement: b64(statement) }), { device });
+    expect(line.status).toBe(200);
+  }
+  const card = fakeTalkCard({ account, n });
+  const stored = await approverWrite(w.backend, who, json("PUT", "/v1/people/talk-card", { card: b64(card) }), { device });
+  expect([stored.status, stored.json?.error]).toEqual([200, undefined]);
+  return card;
+}
+
+describe("its own account's talk card (rules 148 and 237)", () => {
+  it("web_device_reads_own_talk_card: a web device reads its own account's record and newest talk card, never another account's", async () => {
+    const w = await world();
+    await withTalkCard(w, w.phone, 1);
+    const newest = await withTalkCard(w, w.phone, 2);
+    const own = await sessionOnly(w, { method: "GET", target: `/v1/people/${b64(w.phone.account)}?n=4294967295` });
+    expect([own.status, own.json?.account, own.json?.talk]).toEqual([200, b64(w.phone.account), b64(newest)]);
+    // Another person, related to this one by a contact row, so that a full device of this account is served their record and card.
+    const otherPhone = deviceId(7);
+    const other = await approver(w.backend, "dev-b", [otherPhone]);
+    const theirs = await withTalkCard(w, other, 1, otherPhone);
+    await w.backend.pool.query("INSERT INTO api.contacts (user_id, contact, made) VALUES ($1, $2, 0)", [w.phone.user.user, other.account]);
+    const target = `/v1/people/${b64(other.account)}`;
+    const byPhone = await approverRead(w.backend, w.phone, target);
+    expect([byPhone.status, byPhone.json?.talk]).toEqual([200, b64(theirs)]);
+    // The web device is refused at rule 148's step, before the route's own checks: not even `person_unknown` says whether the two are related.
+    expect((await sessionOnly(w, { method: "GET", target })).json).toEqual(WRONG_DEVICE);
+    expect((await sessionOnly(w, { method: "GET", target: `/v1/people/${b64(new Uint8Array(32).fill(9))}` })).json).toEqual(WRONG_DEVICE);
+  });
+
+  it("web_own_reads_counted_apart: a web device's reads of its own record have their own hourly count, and never spend the account's", async () => {
+    const w = await world([WEB_DEVICE], { personReadsPerHour: 2, personWebReadsPerHour: 3 });
+    await withTalkCard(w, w.phone, 1);
+    const target = `/v1/people/${b64(w.phone.account)}`;
+    const byWeb = () => sessionOnly(w, { method: "GET", target });
+    const byPhone = () => approverRead(w.backend, w.phone, target);
+    for (let each = 0; each < 3; each += 1) {
+      expect((await byWeb()).status).toBe(200);
+    }
+    const limited = await byWeb();
+    expect([limited.status, limited.json?.error]).toEqual([429, "rate_limited"]);
+    expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
+    // The account's 2 are untouched by the browser's 4: the phone reads twice, and only its third is refused.
+    expect((await byPhone()).status).toBe(200);
+    expect((await byPhone()).status).toBe(200);
+    expect((await byPhone()).status).toBe(429);
+  });
+
+  it("reaches no other person route: the card, the line, the talk card and the contacts stay a full device's", async () => {
+    const w = await world();
+    await withTalkCard(w, w.phone, 1);
+    const refused = [
+      json("PUT", "/v1/people/talk-card", { card: b64(fakeTalkCard({ account: b64(w.phone.account), n: 2 })) }),
+      json("PUT", "/v1/people/line", { statement: b64(new Uint8Array(64)) }),
+      json("PUT", "/v1/people/card", { card: b64(new Uint8Array(64)) }),
+      { method: "DELETE", target: `/v1/contacts/${b64(new Uint8Array(32).fill(9))}` },
+      { method: "DELETE", target: `/v1/talk-wraps/${WEB_DEVICE}` },
+      json("PUT", `/v1/talk-wraps/${WEB_DEVICE}/0/1`, { envelope: b64(new Uint8Array(64)) }),
+    ];
+    for (const request of refused) {
+      expect((await asWeb(w, request)).json, `${request.method} ${request.target}`).toEqual(WRONG_DEVICE);
+    }
   });
 });
 

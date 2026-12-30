@@ -7,6 +7,7 @@ import {
   CHAT_PATH_PREFIX,
   CHATS_PROOF_HEADER,
   type ChatFrame,
+  type ChatFreshAsk,
   type ChatKeysPage,
   type ChatListFrame,
   type ChatListPage,
@@ -190,6 +191,12 @@ export class ChatServer {
 
   set(prove: Prove, account: string, change: ChatSetAsk): Promise<ChatAnswer<ChatRowSet>> {
     return this.#own(prove, "POST", account, "set", change);
+  }
+
+  /** The nudge a full device sends once the backend took a block, an unblock or a removal (rule 25, from 1.6): the own object asks the backend again. */
+  fresh(prove: Prove, account: string): Promise<ChatAnswer<Record<string, never>>> {
+    const ask: ChatFreshAsk = { fresh: true };
+    return this.#own(prove, "POST", account, "set", ask);
   }
 
   async listLive(prove: Prove, account: string): Promise<LiveSocket<ChatListFrame>> {

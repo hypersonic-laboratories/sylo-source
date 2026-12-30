@@ -1056,7 +1056,7 @@ msgstr "{seconds, plural, one {{clock} de # segundo} many {{clock} de # de segun
 
 #: src/features/chat/WorkLedger.tsx
 msgid "{seconds}s"
-msgstr "{seconds}s"
+msgstr "{seconds} s"
 
 #: src/features/chat/cards/requests/SignInCard.tsx
 msgid "{site} asks for your email or username first."
@@ -1687,6 +1687,7 @@ msgid "Adds {host} to this login, then fills it"
 msgstr "Añade {host} a este inicio de sesión y luego lo completa"
 
 #: src/features/calls/CallsScreen.tsx
+msgctxt "all calls"
 msgid "All"
 msgstr "Todas"
 
@@ -2526,7 +2527,7 @@ msgstr "Cambia a quién va, el asunto o el mensaje, en su propia pantalla"
 
 #: src/features/chat/noted/words.ts
 msgid "Changed"
-msgstr "Modificado"
+msgstr "Cambiado"
 
 #: src/features/chat/noted/words.ts
 msgid "Changed back"
@@ -2757,8 +2758,12 @@ msgstr "Cierra esto. Puedes activarlo después en Ajustes"
 msgid "code"
 msgstr "el código"
 
-#: src/features/chat/cards/requests/SignInCard.tsx
 #: src/features/sylo/journal/items/groups.ts
+msgid "Code"
+msgstr "Código"
+
+#: src/features/chat/cards/requests/SignInCard.tsx
+msgctxt "a one-time code you were sent"
 msgid "Code"
 msgstr "Código"
 
@@ -4726,7 +4731,7 @@ msgstr "necesita el código de seguridad de tu tarjeta"
 
 #: src/features/chat/HistoryScreen.tsx
 msgid "New chat"
-msgstr "Nuevo chat"
+msgstr "Chat nuevo"
 
 #: src/features/chat/JumpToLatest.tsx
 msgid "New messages below. Jump to the latest"
@@ -6358,7 +6363,7 @@ msgstr "Reservar una mesa en {title}"
 
 #: src/features/sylo/customize/words.ts
 msgid "Reset to default"
-msgstr "Restablecer valores predeterminados"
+msgstr "Restablecer"
 
 #: src/features/sidechats/DeskEdge.web.tsx
 msgid "Resize the sidebar"
@@ -6792,6 +6797,7 @@ msgid "Shares it as a text file"
 msgstr "Lo comparte como archivo de texto"
 
 #: src/features/chat/held/words.ts
+msgctxt "what your Sylo is doing"
 msgid "Sharing"
 msgstr "Compartiendo"
 

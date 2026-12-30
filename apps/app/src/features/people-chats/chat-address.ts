@@ -6,9 +6,17 @@
 import type { Href } from "expo-router";
 
 import type { Chats } from "@/core/chats/face";
+import { DESKTOP } from "@/nav/desktop";
+import { BROWSER_SHELL } from "./browser-shell";
 import type { ChatPeople } from "./chat-people";
 
-export const CHATS_HREF = "/chats" as Href;
+/**
+ * Where the list and one chat stand: over the app on a phone (app/chats), and in the desktop app's window and a browser inside Chat, in the main column
+ * beside the sidebar (app/(app)/chat/people), so the rail, the sidebar and the title row stay. The sheets (a new message, a new group, an invite, a group's page) are
+ * over the app on both.
+ */
+export const CHATS_PATH = DESKTOP || BROWSER_SHELL ? "/chat/people" : "/chats";
+export const CHATS_HREF = CHATS_PATH as Href;
 export const NEW_MESSAGE_HREF = "/chats/new" as Href;
 
 const PREFIX = "chat-";
@@ -43,7 +51,7 @@ export function chatRef(chats: Chats, account: string, people: Pick<ChatPeople, 
 }
 
 export function chatHref(chats: Chats, account: string, people: Pick<ChatPeople, "of">): Href {
-  return `/chats/${encodeURIComponent(chatRef(chats, account, people))}` as Href;
+  return `${CHATS_PATH}/${encodeURIComponent(chatRef(chats, account, people))}` as Href;
 }
 
 /** Whose chat an address names, or undefined for one that names none in these chats. */

@@ -184,6 +184,14 @@ export const EXAMPLES = {
   }),
   update: example("Aiko Mori", "Only a newer app can go on in it", [theirs("Try the new thing", 6 * HOUR)], { writing: { may: false, why: "update" } }),
   shut: example("Ben Adeyemi", "This phone can't open what it keeps of it just now", [], { writing: { may: false, why: "shut" }, isBeingRead: true }),
+  elsewhere: example(
+    "Rosa Lima",
+    "A browser's chat that no phone or computer of the person's began: it is started there",
+    [theirs("Are you around later?", 40 * MINUTE)],
+    {
+      writing: { may: false, why: "elsewhere" },
+    },
+  ),
   unreadHere: example("Clara Jensen", "The list knows only who wrote the newest one and when", [theirs("Look at this", 12 * MINUTE)], {
     unread: 3,
     isUnreadHere: true,
@@ -213,6 +221,10 @@ export interface ExampleInput {
   readonly takesMs?: number;
   /** Nobody answers what the list is asked. */
   readonly isUnanswered?: boolean;
+  /** They are a browser's chats (`Chats.isBrowser`). */
+  readonly isBrowser?: boolean;
+  /** The store turns back each message it took, after `takesMs`: its row goes, and the screen is told to give the words back (`send`'s `onLost`). */
+  readonly losesWrites?: boolean;
 }
 
 const isMessage = (row: ChatRow): row is WordsRow | PlaceRow => "at" in row;
@@ -377,6 +389,10 @@ export class ExampleChats implements Chats {
   watchers = 0;
   view: ChatsView;
 
+  get isBrowser(): boolean {
+    return this.#input.isBrowser === true;
+  }
+
   constructor(input: ExampleInput = {}) {
     this.#input = input;
     this.#takesMs = input.takesMs ?? 600;
@@ -412,7 +428,7 @@ export class ExampleChats implements Chats {
         stops.add(stop);
         return stop;
       },
-      send: (words, answers) => this.#send(chat, words, answers),
+      send: (words, answers, onLost) => this.#send(chat, words, answers, onLost),
       retry: (key) => {
         if (chat.writing.may) {
           chat.change(key, (row) => (row.is === "words" && row.state === "failed" ? { ...row, state: this.#leaves(chat, key) } : row));
@@ -469,12 +485,22 @@ export class ExampleChats implements Chats {
     return Promise.resolve(true);
   }
 
-  #send(chat: ExampleChat, words: string, answers: string | undefined): boolean {
+  #send(chat: ExampleChat, words: string, answers: string | undefined, onLost: (() => void) | undefined): boolean {
     if (!chat.writing.may || words.trim() === "" || [...words].length > MOST_WORDS) {
       return false;
     }
     const to = chat.rows.find((row) => row.key === answers);
     const key = chat.newKey();
+    if (this.#input.losesWrites === true) {
+      // the store took it, then turned the write back: the row goes before it is ever sent
+      const written: WordsRow = { is: "words", key, mine: true, at: this.#input.now ?? EXAMPLE_NOW, words, state: "sending" };
+      chat.put([...chat.rows, to === undefined ? written : { ...written, answers: answerTo(to) }]);
+      setTimeout(() => {
+        chat.put(chat.rows.filter((row) => row.key !== key));
+        onLost?.();
+      }, this.#takesMs);
+      return true;
+    }
     const written: WordsRow = { is: "words", key, mine: true, at: this.#input.now ?? EXAMPLE_NOW, words, state: this.#leaves(chat, key) };
     chat.put([...chat.rows, to === undefined ? written : { ...written, answers: answerTo(to) }]);
     return true;

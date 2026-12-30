@@ -1,7 +1,7 @@
 // The ONE file that talks to the key page's frame: it posts requests to it and reads its answers and pushes (key page protocol version 1, DESIGN-3
 // section 2.2). The key page lives on its own origin; this app origin learns from it a state and the device's id, nothing else, and asks it for
 // nothing but the ops below. No secret, code or share ever crosses to here (D4): `result` is read for `state` and `device` alone, whatever else a
-// message carries. A test holds the rest of the feature to never posting a message of its own (key-frame.test.ts, `key_frame_is_the_only_poster`).
+// message carries, and, for a chat op of client protocol rule 1176, its `chats` as plain values alone (`chats`): what the key page opened or made, never a key. A test holds the rest of the feature to never posting a message of its own (key-frame.test.ts, `key_frame_is_the_only_poster`).
 //
 // The frame is the page's: `attach` is handed its window once the iframe has loaded (KeyFrameHost). A request made before that waits for it.
 
@@ -36,6 +36,7 @@ export type KeyCode =
   | "unsupported"
   | "none"
   | "level"
+  | "no_chats"
   | "unreachable";
 
 const CODES: readonly KeyCode[] = [
@@ -59,6 +60,7 @@ const CODES: readonly KeyCode[] = [
   "unsupported",
   "none",
   "level",
+  "no_chats",
 ];
 
 /** An answer: the state (and the device's id, base64url, when there is one), or the code of the refusal. */
@@ -74,7 +76,15 @@ export type KeyReply =
     }
   | { readonly ok: false; readonly code: KeyCode };
 
+/** The chat ops of client protocol rule 1176: what the app's chats ask the key page for each step that needs a key (core/chats/web-chats.ts). */
+export const CHATS_OPS = ["talk_numbers", "talk_open", "talk_make", "chats_seal", "chats_open", "chat_proof"] as const;
+export type ChatsOp = (typeof CHATS_OPS)[number];
+
+/** A chat op's answer: its `chats` as plain values (text, numbers, booleans, lists and objects of them), or the code of the refusal. */
+export type ChatsReply = { readonly ok: true; readonly chats: unknown } | { readonly ok: false; readonly code: KeyCode };
+
 type Op =
+  | ChatsOp
   | "status"
   | "join"
   | "unlock"
@@ -155,10 +165,17 @@ const WAIT_MS: Readonly<Record<Op, number>> = {
   locked_forget: 5_000,
   locked_sign: 0,
   locked_relay: 5_000,
+  // a chat op is answered by the key page's core with no person in the way: one that doesn't come in this long is the page's that is gone or stuck
+  talk_numbers: 10_000,
+  talk_open: 20_000,
+  talk_make: 20_000,
+  chats_seal: 10_000,
+  chats_open: 10_000,
+  chat_proof: 10_000,
 };
 
 interface Pending {
-  readonly resolve: (reply: KeyReply) => void;
+  readonly resolve: (reply: KeyReply, chats?: unknown) => void;
   readonly timer: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -311,11 +328,32 @@ export class KeyFrameClient {
     return this.#ask("cancel", {});
   }
 
-  #ask(op: Op, members: Readonly<Record<string, unknown>>): Promise<KeyReply> {
+  /**
+   * One chat op of client protocol rule 1176, with exactly its members (core/chats/web-chats.ts builds them): answered with the `chats` of the key page's
+   * result, copied as plain values alone, or a code (`locked`, `no_chats`, `bad_request` from an older page, `unsupported`, `unreachable`).
+   */
+  async chats(op: ChatsOp, members: Readonly<Record<string, unknown>>): Promise<ChatsReply> {
+    let chats: unknown;
+    const reply = await this.#ask(op, members, (given) => {
+      chats = given;
+    });
+    if (!reply.ok) {
+      return reply;
+    }
+    return chats === undefined ? { ok: false, code: "damaged" } : { ok: true, chats };
+  }
+
+  #ask(op: Op, members: Readonly<Record<string, unknown>>, onChats?: (chats: unknown) => void): Promise<KeyReply> {
     this.#sequence += 1;
     const id = `r${this.#sequence}`;
     const message = { v: 1, id, op, ...members };
-    return new Promise<KeyReply>((resolve) => {
+    return new Promise<KeyReply>((answer) => {
+      const resolve = (reply: KeyReply, chats?: unknown): void => {
+        if (reply.ok && chats !== undefined) {
+          onChats?.(chats);
+        }
+        answer(reply);
+      };
       const wait = WAIT_MS[op];
       const timer =
         wait === 0
@@ -411,8 +449,42 @@ export class KeyFrameClient {
     if (reply.ok) {
       this.#set(reply.state);
     }
-    waiting.resolve(reply);
+    const result = reply.ok ? Reflect.get(data, "result") : undefined;
+    waiting.resolve(reply, typeof result === "object" && result !== null ? plainCopy(Reflect.get(result, "chats")) : undefined);
   }
+}
+
+/** The deepest a chat op's answer goes: a group's names, its people and each one's members. */
+const CHATS_DEPTH = 8;
+
+/**
+ * A chat op's `chats` as plain values alone (text, finite numbers, booleans, and lists and plain objects of them), copied: a typed array, a handle or
+ * anything else a page could post is never kept here. What it means is read member by member where it is asked (core/chats/web-chats.ts).
+ *
+ * A list keeps its positions: an item that isn't plain is `null` in its place, never dropped, since a batch's answers are matched to its asks by where they
+ * stand. Every member is put as an own property, so one named `__proto__` stays a member and changes no prototype.
+ */
+function plainCopy(value: unknown, depth = 0): unknown {
+  if (depth > CHATS_DEPTH) {
+    return undefined;
+  }
+  if (typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => plainCopy(item, depth + 1) ?? null);
+  }
+  if (typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [name, member] of Object.entries(value)) {
+      const copied = plainCopy(member, depth + 1);
+      if (copied !== undefined) {
+        Object.defineProperty(out, name, { value: copied, enumerable: true, writable: true, configurable: true });
+      }
+    }
+    return out;
+  }
+  return undefined;
 }
 
 /** The longest frame the key page may relay back, in characters: an answer to a Locked write is a few hundred bytes. */

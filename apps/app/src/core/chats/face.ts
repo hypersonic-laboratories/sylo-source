@@ -11,8 +11,10 @@ export const MOST_WORDS = 4000;
  * How the chats stand on this phone.
  * - `starting`: nothing is known yet, for a moment after the app starts. Draw nothing for it.
  * - `open`: the list is what `ChatsView` says.
- * - `shut`: what this phone keeps of them doesn't open just now, as before the phone was first unlocked. It is tried again by itself.
- * - `update`: this app can't keep chats on this phone. A newer one may.
+ * - `shut`: what this phone keeps of them doesn't open just now, as before the phone was first unlocked. It is tried again by itself. In a browser
+ *   (`Chats.isBrowser`) it is also how they stand while its key page is locked (the chats spec, rule 55.2): they open again at its unlock.
+ * - `update`: this app can't keep chats on this phone. A newer one may. In a browser: its key page doesn't give it chats just now (an older or rolled-back
+ *   key page, or chats never given to this browser, or taken back; rule 55.1).
  * - `closed`: there are no chats where this app is signed in. The list isn't there at all.
  */
 export type ChatsStand = "starting" | "open" | "shut" | "update" | "closed";
@@ -59,7 +61,10 @@ export interface ChatsView {
   readonly hidden: readonly ListedChat[];
   /** The list was read since the app started: with nothing in `shown`, there are no chats yet. */
   readonly isRead: boolean;
-  /** What the app's badge counts: the unread messages of every chat shown that isn't muted. */
+  /**
+   * What the app's badge counts: the unread messages of every chat shown that isn't muted, and of every group shown that the person is in: all of them with
+   * alerts on all, the unread mentions of the person with alerts on mentions, none with alerts off.
+   */
   readonly unread: number;
   /**
    * How many messages wait to be sent, over all chats, and of the person's own taken back that the chat doesn't have yet. Signing out loses them, so it says so
@@ -125,8 +130,10 @@ export type ChatRow = WordsRow | PlaceRow | QuietRow;
  * - `broken`: "Something in this chat doesn't match. Don't trust what's new.", with Report. It stays so.
  * - `update`: only a newer app can go on in it.
  * - `shut`: the phone can't open what it keeps of it just now. It is tried again by itself.
+ * - `elsewhere`: a browser's chat that the person's phone or computer hasn't begun: a browser makes no chat's first entries (the chats spec, rule 55.4),
+ *   so it is started there, and can be written in here after.
  */
-export type WhyNot = "link_again" | "not_connected" | "closed" | "broken" | "update" | "shut";
+export type WhyNot = "link_again" | "not_connected" | "closed" | "broken" | "update" | "shut" | "elsewhere";
 
 /**
  * Whether the person may write. With `waits` they may, and what they write goes by itself later.
@@ -179,9 +186,11 @@ export interface OneChat {
   subscribe(listener: () => void): () => void;
   /**
    * Sends `words`, in answer to the row `answers` where one is given. True once this phone keeps them: they are a row then, outlive the app, and go once and
-   * in order. False when it took nothing (blank, too long, or nothing may be written), and the words stay in the box.
+   * in order. False when it took nothing (blank, too long, or nothing may be written), and the words stay in the box. `onLost` is called, once, where the
+   * store then refused to keep them after all (its write was turned back, and nothing later holds them): the row is gone, and the screen gives the words
+   * back to the box.
    */
-  send(words: string, answers?: string): boolean;
+  send(words: string, answers?: string, onLost?: () => void): boolean;
   /** Sends a `failed` one again. */
   retry(key: string): void;
   /**
@@ -203,9 +212,26 @@ export interface OneChat {
   close(): void;
 }
 
-/** The person's chats with other people. There is none (undefined) where this app has no chats: on the web, in the desktop app, and while they are off. */
+/**
+ * The newest message of the other person's in a chat, as a read with no socket found it for the desktop app's alert (the chats spec, rule 54): its words only
+ * where this device opened, checked and shows them.
+ */
+export interface PeekedLine {
+  readonly seq: number;
+  readonly words?: string;
+}
+
+/**
+ * The person's chats with other people. There is none (undefined) where this app has no chats: in a browser or the desktop app whose switch is off, in a
+ * browser that holds no web device, and while they are off.
+ */
 export interface Chats {
   readonly view: ChatsView;
+  /**
+   * These are a browser's chats (the chats spec, rule 55): its keys lock in its key page, it starts no chat, makes no group, invites nobody and joins
+   * nothing (rule 55.4), and your Sylo is not fenced from it as from a phone or the desktop app (rule 55.9). False or not there anywhere else.
+   */
+  readonly isBrowser?: boolean;
   subscribe(listener: () => void): () => void;
   /** The list is on the screen, until what this gives is called: it is kept up to the second then. */
   watch(): () => void;
@@ -217,6 +243,13 @@ export interface Chats {
   setMuted(account: string, muted: boolean): Promise<boolean>;
   /** Takes a chat off the list on all of the person's phones, or puts it back. What is in it stays. */
   setHidden(account: string, hidden: boolean): Promise<boolean>;
+  /**
+   * The newest message in the chat with `account` where it is the other person's, read with no socket where no screen holds the chat: the chat's object counts
+   * it open on no device, so the person's phone still rings. For the desktop app's alerts (rule 54); undefined where nothing came of it.
+   */
+  peek?(account: string): Promise<PeekedLine | undefined>;
+  /** The person's groups, where this phone's core knows them and chats are open; undefined otherwise. */
+  readonly groups?: Groups | undefined;
 }
 
 // Groups (the chats spec, rules 38 to 53), on a phone whose crypto core knows them. A group is named by its chat's name (`g.` and 22 characters); a member by
@@ -231,7 +264,11 @@ export type GroupStand = "checking" | "making" | "invited" | "member" | "out" | 
 
 export interface GroupMemberView {
   readonly account: string;
+  /** The person themselves. */
+  readonly mine: boolean;
   readonly admin: boolean;
+  /** The log number of their `join`, or of `make`: the lowest has been in it longest, and is proposed as the next admin (rule 47). */
+  readonly since: number;
   /** The name the member gave themselves, as this device opened and checked it; the screens mark it as their own word (rule 48). */
   readonly ownName?: string;
   /** The object marked their account gone (rule 46). */
@@ -247,12 +284,26 @@ export interface GroupLine {
   readonly from: string;
   readonly mine: boolean;
   readonly at: number;
+  /** The number of the log entry it was signed after: a member event of that number or lower stands before it. */
+  readonly log: number;
   /** From someone the person blocked: kept, and folded by the screen to "Message from someone you blocked", with no alert (rule 51). */
   readonly blocked?: true;
   /** Its words, or what stands in their place. */
   readonly shown:
     | { readonly as: "words"; readonly words: string; readonly reply?: Uint8Array; readonly mentions: readonly string[] }
     | { readonly as: "unopened" | "unchecked" | "later" | "unknown" | "removed" | "gone" };
+}
+
+/**
+ * Who came, went or changed something, by the log this device checked: `join`, `leave`, `remove` (`by` took `of` out), `rename` (by `by`), `admin` (`by` made
+ * `of` one). From the person's newest invite on. `n` is its log number, so it stands before the messages signed after it.
+ */
+export interface GroupEvent {
+  readonly n: number;
+  readonly kind: "join" | "leave" | "remove" | "rename" | "admin";
+  readonly by: string;
+  readonly of: string;
+  readonly at: number;
 }
 
 export interface OpenGroupView {
@@ -267,6 +318,8 @@ export interface OpenGroupView {
   readonly closed: boolean;
   /** Messages from the person's newest invite on, oldest first. */
   readonly lines: readonly GroupLine[];
+  /** Who came, went or changed something, from the person's newest invite on, oldest first. */
+  readonly events: readonly GroupEvent[];
   /** What waits of the person's own: messages, and steps. */
   readonly waiting: readonly {
     readonly key: string;
@@ -290,6 +343,11 @@ export type GroupState = "invited" | "member" | "left" | "removed" | "declined" 
 /** A group's alerts, the person's own (rule 50). */
 export type GroupAlerts = "all" | "mentions" | "off";
 
+/** A group's newest message as its row shows it: who wrote it, and its words where this phone shows them. `blocked`: from someone the person blocked. */
+export type GroupLastLine =
+  | { readonly as: "words"; readonly from: string; readonly mine: boolean; readonly words: string }
+  | { readonly as: "removed" | "blocked" | "other"; readonly from: string; readonly mine: boolean };
+
 /** One group in the list. */
 export interface ListedGroup {
   readonly chat: string;
@@ -301,6 +359,14 @@ export interface ListedGroup {
   readonly unread: number;
   readonly alerts: GroupAlerts;
   readonly hidden: boolean;
+  /** The person joined and the join is on its way: `state` is still `invited`, and the row says it is joining. */
+  readonly joining?: true;
+  /** Its newest message this phone holds; none before it holds one. */
+  readonly last?: GroupLastLine;
+  /** The messages after the read mark this phone holds that mention the person, from nobody they blocked: what a group on `mentions` counts toward the badge. */
+  readonly unreadMentions?: number;
+  /** Who is in it by the log this phone holds, the person among them and none who are gone, with the names they gave themselves; none before it holds the log. */
+  readonly people?: readonly { readonly account: string; readonly mine: boolean; readonly ownName?: string }[];
 }
 
 /**
@@ -324,14 +390,46 @@ export interface GroupsView {
   readonly isRead: boolean;
 }
 
+/**
+ * What a report of a group member's message may carry with the person's okay (the chats spec, rule 51; the backend API spec, rule 243): the reported message
+ * and up to 20 before it of the reporter's and the reported person's alone, never another member's, each one this phone shows with its words and holds
+ * signed, and the talk cards that signed them, each once. `account` is whom it reports.
+ */
+export interface GroupReported extends ReportedChat {
+  readonly account: string;
+  /** The name they gave themselves in the group, as this phone checked it: only their own word (rule 48). */
+  readonly ownName?: string;
+}
+
+/** A group's message after the person's read mark, as a read with no socket found it for the desktop app's alert (rules 50, 51 and 54). */
+export interface PeekedGroupLine {
+  readonly seq: number;
+  readonly from: string;
+  /** The name the sender gave themselves in the group, as this device checked it: only their own word (rule 48). */
+  readonly ownName?: string;
+  /** Its words, where this device opened and checked them. */
+  readonly words?: string;
+  /** Its signed `mentions` name the person. */
+  readonly mentioned: boolean;
+  /** From someone the person blocked: it alerts nobody (rule 51). */
+  readonly blocked: boolean;
+}
+
 /** One group, as a screen that shows it holds it. Each act is kept and goes once, by itself, also after the app restarts; its outcome shows in `steps`. */
 export interface OneGroup {
   readonly view: OpenGroupView;
   subscribe(listener: () => void): () => void;
-  /** Sends `words`, mentioning those of `mentions` who are members (rule 50). False when it took nothing. */
-  send(words: string, mentions?: readonly string[]): boolean;
+  /**
+   * Sends `words`, mentioning those of `mentions` who are members (rule 50), in answer to the message whose key is `answers`. False when it took nothing.
+   * `onLost`, as a chat's `send` has it: called once where the store turned the write back after this said true.
+   */
+  send(words: string, mentions?: readonly string[], answers?: string, onLost?: () => void): boolean;
   /** Takes back a message of the person's own for everyone; one that hasn't gone never will (rule 24). False for no such message. */
   remove(key: string): boolean;
+  /** Sends one of the person's own that didn't go again. */
+  retry(key: string): void;
+  /** What a report of the message `key` of another member may carry; undefined for one that isn't theirs with words and a signed copy here. Nothing leaves the phone by this. */
+  reported(key: string): GroupReported | undefined;
   invite(account: string): boolean;
   /** Takes someone out, or takes back an invite (rule 43). */
   takeOut(account: string): boolean;
@@ -352,6 +450,16 @@ export interface Groups {
   subscribe(listener: () => void): () => void;
   /** The list is on the screen, until what this gives is called. */
   watch(): () => void;
+  /**
+   * The list's socket is kept open with no screen on it, until what this gives is called: the desktop app's alerts hear each new message by it (rule 54). Unlike
+   * `watch`, it holds no invite open.
+   */
+  listen?(): () => void;
+  /**
+   * The group's messages after the person's read mark that aren't their own, the newest first, read with no socket where no screen holds the group, so the
+   * person's phone still rings: for the desktop app's alerts (rule 54). Undefined where the person isn't a member, or nothing came of it in time.
+   */
+  peek?(chat: string): Promise<readonly PeekedGroupLine[] | undefined>;
   /** Makes a group named `name`, in which the person is `me`, and invites those of `invite` who are their contacts: its chat's name, or none. */
   make(name: string, me: string, invite: readonly string[]): string | undefined;
   open(chat: string): OneGroup | undefined;

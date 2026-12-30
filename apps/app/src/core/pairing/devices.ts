@@ -146,6 +146,8 @@ export interface ApproverDevice {
    * waiting for the device list's next look. Whether none is left owed; what stays owed is put at that look.
    */
   owePaysWraps?(head: Uint8Array, routes: DevicesRoutes): Promise<boolean>;
+  /** Whether this device seals talk wraps for a browser (a full device's native core of change `web-talk`): only then does the sheet offer it chats. */
+  readonly wrapsTalk?: boolean;
   /** A request proof with the background key, for the routes that take one. */
   requestProof(request: ProvenRequest): Uint8Array;
 }
@@ -160,4 +162,11 @@ export interface PairingDevices {
   joined(joining: JoiningDevice): Promise<void>;
   /** This device approving, when it is the account the person's session names; undefined otherwise. */
   approver(backendToken: () => Promise<string>): Promise<ApproverDevice | undefined>;
+  /**
+   * Where this build has chats: posts a talk wrap of every talk record of the account for the web device `browser`, with the session's backend token
+   * (core/people/talk-wraps.ts `postTalkWraps`). Left out, no browser is given chats.
+   */
+  talkWraps?(
+    backendToken: () => Promise<string>,
+  ): (browser: Uint8Array) => Promise<{ readonly ok: true; readonly count: number } | { readonly ok: false; readonly code: string }>;
 }

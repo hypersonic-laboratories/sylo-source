@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sylo",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "description": "Let your Sylo control your browser.",
   "icons": {
     "16": "icon-16.png",

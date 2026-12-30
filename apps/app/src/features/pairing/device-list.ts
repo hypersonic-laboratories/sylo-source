@@ -4,7 +4,7 @@ import { plural, t } from "@lingui/core/macro";
 import type { RenameTarget } from "@/core/devices/devices-core";
 import type { DevicesState } from "@/core/devices/use-devices";
 
-import { type DevicePlatformName, placeWords, REMOVED_WORDS, RENAME_WORDS } from "../../core/devices/words";
+import { type DevicePlatformName, placeWords, REMOVED_WORDS, RENAME_WORDS, takeChatsBackWords } from "../../core/devices/words";
 import { lockOutLine, SIGNED_OUT_WORDS } from "../../core/rotation/words";
 
 /** Every word the page writes itself; the rest is the core's (src/core/devices/words.ts). */
@@ -161,8 +161,10 @@ export interface DeviceRowView {
   readonly isNew: boolean;
   readonly remove?: Press;
   readonly rename?: RenameView;
-  /** Asked before Remove goes to the core, which then asks for Face ID, a fingerprint or the passcode. */
+  /** Asked before Remove goes to the core, which then asks for Face ID, a fingerprint or the passcode; or before a browser's chats are taken back. */
   readonly confirm?: { readonly title: string; readonly body: string; readonly yes: Press; readonly no: Press };
+  /** A browser given chats, from a device that can take them back: asks first, as Remove does, since it can't be undone and isn't a removal. */
+  readonly takeChats?: Press;
 }
 
 export interface LoginRowView {
@@ -321,18 +323,20 @@ export function deviceListView(state: DevicesState, now: number, asking: Asking,
           isNew,
           ...renameOf(state, renaming, { kind: "device", id: device.id }, device.label ?? "", device.canRename),
         };
-        if (!device.canRemove) {
-          return row;
+        const chats = takeChatsOf(state, asking, device);
+        if (chats.confirm !== undefined || !device.canRemove) {
+          return { ...row, ...chats };
         }
         if (device.isRemoving) {
           return { ...row, remove: { label: DEVICE_LIST_WORDS.removing, isBusy: true, press: () => undefined } };
         }
         const remove = press(DEVICE_LIST_WORDS.remove, () => asking.ask(device.id));
         if (asking.id !== device.id) {
-          return { ...row, remove };
+          return { ...row, ...chats, remove };
         }
         return {
           ...row,
+          ...chats,
           remove,
           confirm: {
             title: DEVICE_LIST_WORDS.confirm(device.name),
@@ -404,6 +408,38 @@ function newFirst<T extends { readonly isNew: boolean; readonly isThis?: boolean
     ...rows.filter((row) => row.isNew && row.isThis !== true),
     ...rows.filter((row) => !row.isNew && row.isThis !== true),
   ];
+}
+
+/** What the asking state names while the person is asked whether to take a browser's chats back: apart from Remove's, which is the device's id. */
+const CHATS_ASK = "chats:";
+
+/** A browser's "Take back chats", where its entry says this device can, and the question it asks first while it is the one asked. */
+function takeChatsOf(state: DevicesState, asking: Asking, device: DevicesState["devices"][number]): Pick<DeviceRowView, "takeChats" | "confirm"> {
+  const web = device.web;
+  const take = state.takeChatsBack;
+  if (web === undefined || take === undefined || (web.canTakeChats !== true && web.isTakingChats !== true)) {
+    return {};
+  }
+  const words = takeChatsBackWords();
+  if (web.isTakingChats === true) {
+    return { takeChats: { label: words.action, isBusy: true, press: () => undefined } };
+  }
+  const takeChats = press(words.action, () => asking.ask(`${CHATS_ASK}${device.id}`));
+  if (asking.id !== `${CHATS_ASK}${device.id}`) {
+    return { takeChats };
+  }
+  return {
+    takeChats,
+    confirm: {
+      title: words.title,
+      body: words.body,
+      yes: press(words.confirm, () => {
+        asking.ask(undefined);
+        void take(device.id);
+      }),
+      no: press(DEVICE_LIST_WORDS.cancel, () => asking.ask(undefined)),
+    },
+  };
 }
 
 function press(label: string, act: () => void): Press {

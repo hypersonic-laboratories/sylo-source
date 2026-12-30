@@ -17,6 +17,7 @@ use crate::check::{array_of, bytes_of, check_ext, invalid, is_bytes, is_int, is_
 use crate::ed25519;
 use crate::envelope::{self, Authentication};
 use crate::error::{Code, Result};
+use crate::group::GROUP_MOST;
 use crate::hash::{self, HASH_LEN};
 use crate::item_body::is_plain_text;
 use crate::kem::{KEM_X25519, Recipient};
@@ -81,10 +82,15 @@ pub(crate) fn make(keys: &Keys, alert: &Alert<'_>, random: &mut dyn Random) -> R
         if let Some(whole) = with_words(keys, alert, words, random)? {
             return Ok(whole);
         }
-        let mut fewer = words.chars();
-        fewer.next_back().ok_or(Code::TooLarge)?;
-        words = fewer.as_str();
+        words = fewer(words)?;
     }
+}
+
+/// `words` with its last code point left out; [`Code::TooLarge`] for none.
+fn fewer(words: &str) -> Result<&str> {
+    let mut fewer = words.chars();
+    fewer.next_back().ok_or(Code::TooLarge)?;
+    Ok(fewer.as_str())
 }
 
 /// The front of a message's words an alert may have.
@@ -94,33 +100,132 @@ fn first_words(words: &str) -> &str {
     words.get(..end).unwrap_or_default()
 }
 
-/// The alert with exactly `words`, or nothing when no pad brings it to its size. Each try seals under secrets of its own.
-fn with_words(keys: &Keys, alert: &Alert<'_>, words: &str, random: &mut dyn Random) -> Result<Option<Vec<u8>>> {
+/// What every receiver's part of one message shares: the chat, the message, the sender's clock, and the body's secret and hash.
+struct Common<'a> {
+    chat: &'a str,
+    id: &'a [u8; ID_LEN],
+    at: u64,
+    secret: &'a Secret<32>,
+    body: [u8; HASH_LEN],
+}
+
+/// The body (rule 382): `words` and the sender's card sealed to a fresh secret, and that secret.
+fn seal_body(card: &[u8], words: &str, random: &mut dyn Random) -> Result<(Secret<32>, Vec<u8>)> {
     let mut secret = Secret::<32>::zeroed();
     random.fill(secret.expose_mut())?;
     let recipient = Recipient::derive(KEM_X25519.into(), secret.expose())?;
-    let says = Map::new().with("words", Value::text(words))?.with("card", Value::bytes(alert.card))?;
+    let says = Map::new().with("words", Value::text(words))?.with("card", Value::bytes(card))?;
     let says = Zeroizing::new(cbor::encode(&Value::Map(says))?);
     let body = envelope::seal(KEM_X25519.into(), recipient.public(), &body_context()?, &says, Some(recipient.auth_key()), random)?;
+    Ok((secret, body))
+}
+
+/// One receiver's part (rule 382): the body's secret and a statement signed for `to`, sealed to their `apk`.
+fn seal_part(keys: &Keys, common: &Common<'_>, to: &Card, random: &mut dyn Random) -> Result<Vec<u8>> {
     let sender = keys.holder();
     let said = Map::new()
-        .with("chat", Value::text(alert.chat))?
-        .with("to", Value::bytes(&alert.to.account))?
+        .with("chat", Value::text(common.chat))?
+        .with("to", Value::bytes(&to.account))?
         .with("from", Value::bytes(&sender.account))?
         .with("card", Value::Map(sender.number.write(Map::new())?))?
-        .with("id", Value::bytes(&alert.id))?
-        .with("at", time_value(alert.at)?)?
-        .with("body", Value::bytes(&hash::sha256(&body)))?;
+        .with("id", Value::bytes(common.id))?
+        .with("at", time_value(common.at)?)?
+        .with("body", Value::bytes(&common.body))?;
     let statement = sign_object_of(ObjectType::ChatAlert, &said, SigningKey::Ed25519(&keys.signing()?), random)?;
-    let inside = Zeroizing::new(Value::Map(Map::new().with("k", Value::bytes(secret.expose()))?.with("s", Value::Bytes(statement))?));
+    let inside = Zeroizing::new(Value::Map(Map::new().with("k", Value::bytes(common.secret.expose()))?.with("s", Value::Bytes(statement))?));
     let inside = Zeroizing::new(cbor::encode(&inside)?);
-    let part = envelope::seal(KEM_X25519.into(), &alert.to.public.apk, &part_context()?, &inside, None, random)?;
+    envelope::seal(KEM_X25519.into(), &to.public.apk, &part_context()?, &inside, None, random)
+}
+
+/// The alert with exactly `words`, or nothing when no pad brings it to its size. Each try seals under secrets of its own.
+fn with_words(keys: &Keys, alert: &Alert<'_>, words: &str, random: &mut dyn Random) -> Result<Option<Vec<u8>>> {
+    let (secret, body) = seal_body(alert.card, words, random)?;
+    let common = Common { chat: alert.chat, id: &alert.id, at: alert.at, secret: &secret, body: hash::sha256(&body) };
+    let part = seal_part(keys, &common, alert.to, random)?;
     whole(part, body)
+}
+
+/// What a group's alert is made of (rule 388): as an [`Alert`], with every receiver's card.
+#[derive(Debug, Clone, Copy)]
+pub struct GroupAlert<'a> {
+    /// The group's name in the chat sense.
+    pub chat: &'a str,
+    /// The message's id.
+    pub id: [u8; ID_LEN],
+    /// The message's words.
+    pub words: &'a str,
+    /// The sender's newest talk card, which the body carries.
+    pub card: &'a [u8],
+    /// Each receiver's, checked by the caller: every member a message's set is for but the sender, each once.
+    pub to: &'a [Card],
+    /// The sender's clock.
+    pub at: u64,
+}
+
+/// A group's alert as a send carries it (the chats spec, rule 50): the body once, and each receiver's part, in the order of
+/// [`GroupAlert::to`]. The chat's object makes each receiver's alert of their part and the body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupAlerts {
+    /// The body's envelope.
+    pub body: Vec<u8>,
+    /// Each receiver's account and part.
+    pub parts: Vec<([u8; HASH_LEN], Vec<u8>)>,
+}
+
+/// A group's alert (rule 388, operation `make_group_alert`): the body once, and a part for each receiver, each of which makes an alert of rule
+/// 382's size with that body. Words that don't fit with every part are cut, one code point after another, and each try draws its own secrets:
+/// the body first, then the parts in the order of `to`.
+///
+/// # Errors
+/// [`Code::WrongChat`] for a chat that isn't a group's; [`Code::TooLarge`] for more receivers than a group has others; [`Code::WrongAccount`] for
+/// the sender among them; [`Code::InvalidObject`] for someone there twice; then as [`make`].
+pub(crate) fn make_group(keys: &Keys, alert: &GroupAlert<'_>, random: &mut dyn Random) -> Result<GroupAlerts> {
+    if !is_group(Some(&Value::text(alert.chat))) {
+        return Err(Code::WrongChat);
+    }
+    if alert.to.len() >= GROUP_MOST {
+        return Err(Code::TooLarge);
+    }
+    let sender = keys.holder().account;
+    if alert.to.iter().any(|to| to.account == sender) {
+        return Err(Code::WrongAccount);
+    }
+    let mut seen = alert.to.iter().map(|to| to.account).collect::<Vec<_>>();
+    seen.sort_unstable();
+    seen.dedup();
+    invalid(seen.len() == alert.to.len())?;
+    let mut words = first_words(alert.words);
+    loop {
+        if let Some(made) = group_with_words(keys, alert, words, random)? {
+            return Ok(made);
+        }
+        words = fewer(words)?;
+    }
+}
+
+/// The body with exactly `words` and every part, or nothing when some part makes no alert of its size with it.
+fn group_with_words(keys: &Keys, alert: &GroupAlert<'_>, words: &str, random: &mut dyn Random) -> Result<Option<GroupAlerts>> {
+    let (secret, body) = seal_body(alert.card, words, random)?;
+    let common = Common { chat: alert.chat, id: &alert.id, at: alert.at, secret: &secret, body: hash::sha256(&body) };
+    let mut parts = Vec::with_capacity(alert.to.len());
+    for to in alert.to {
+        parts.push((to.account, seal_part(keys, &common, to, random)?));
+    }
+    // The body itself is shorter than an alert, with parts or none.
+    if body.len() >= ALERT_LEN {
+        return Ok(None);
+    }
+    for (_, part) in &parts {
+        if whole(part.clone(), body.clone())?.is_none() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(GroupAlerts { body, parts }))
 }
 
 /// The two envelopes with the zero bytes that bring them to an alert's size: nothing for two that are too long, or that leave a length the
 /// pad's own head steps over.
-fn whole(part: Vec<u8>, body: Vec<u8>) -> Result<Option<Vec<u8>>> {
+pub(crate) fn whole(part: Vec<u8>, body: Vec<u8>) -> Result<Option<Vec<u8>>> {
     let bare = Map::new().with("v", Value::Int(1))?.with("part", Value::Bytes(part))?.with("body", Value::Bytes(body))?;
     let of = |pad: usize| cbor::encode(&Value::Map(bare.clone().with("pad", Value::Bytes(alloc::vec![0; pad]))?));
     let Some(room) = ALERT_LEN.checked_sub(of(0)?.len()) else {

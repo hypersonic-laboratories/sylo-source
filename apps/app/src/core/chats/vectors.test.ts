@@ -32,7 +32,7 @@ function plain(value: VectorValue): unknown {
   return Array.isArray(value) ? value.map(plain) : value;
 }
 
-function run(core: SyloCrypto, { operation, inputs }: VectorCase, restarts: boolean): unknown {
+function run(core: SyloCrypto, { operation, inputs }: VectorCase, restarts: boolean): Promise<unknown> {
   const given = plain(inputs);
   switch (operation) {
     case "check_page":
@@ -73,10 +73,10 @@ describe.skipIf(noPhoneCore)("chats, as a device decides them", async () => {
   });
 
   // each case twice: by one that goes on, and by one that is stopped after every step and goes on from what it stored
-  test.for(ours)("$id", (vector) => {
+  test.for(ours)("$id", async (vector) => {
     const expected = "expected" in vector ? plain(vector.expected) : undefined;
     for (const restarts of [false, true]) {
-      expect(core && run(core, vector, restarts)).toEqual(expected);
+      expect(core && (await run(core, vector, restarts))).toEqual(expected);
     }
   });
 });

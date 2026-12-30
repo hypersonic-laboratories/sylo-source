@@ -58,6 +58,7 @@ import {
   type Member,
   otherThan,
   PASS_REQUESTS,
+  PAUSED_ASK_MS,
   Refused,
   stateFor,
   unopenedCounts,
@@ -215,6 +216,8 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
   /** When each own object last answered, and when an ask of it last failed. A restart forgets both, which costs one more ask. */
   readonly #answeredAt = new Map<string, number>();
   readonly #failedAt = new Map<string, number>();
+  /** When each paused member's own object was last asked again for a message refused for that pause (rule 17). A restart forgets it, which costs one more ask. */
+  readonly #pauseAskedAt = new Map<string, number>();
 
   constructor(ctx: DurableObjectState, env: SyloEnv) {
     super(ctx, env);
@@ -498,7 +501,8 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
       case "log": {
         const { after = 0 } = numbers(query, ["after"]);
         const page = this.#store.entriesAfter(after).map((entry) => encodeBase64url(entry));
-        return { entries: page, newest: this.#now(pass.account).log } satisfies ChatLogPage;
+        const { log, at } = this.#now(pass.account);
+        return { entries: page, newest: log, at } satisfies ChatLogPage;
       }
       default:
         return route satisfies never;
@@ -571,6 +575,37 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
     return await this.#step(pass, work, new Set([...asked, done.account]), joined);
   }
 
+  /**
+   * A send's step (rule 9). When it is refused for a member's pause, whoever sends it, that member's own object is asked again for rule 15's answer, at most once in
+   * `PAUSED_ASK_MS` for each member, and a lift in that answer is taken whatever its number (rule 17). So an own object that nothing else wakes, such as a relay
+   * whose computer is off, still lifts a pause it set before 1.6; once it is lifted nothing is asked. In a group only the sender's own pause refuses (rule 44).
+   */
+  async #refusedForPause(pass: KeptPass, work: (view: ChatView, asking: GroupAsking) => Done<ChatTaken>): Promise<ChatTaken> {
+    try {
+      return await this.#step(pass, work);
+    } catch (error) {
+      if (error instanceof Refused && (error.code === "paused" || error.code === "waiting") && this.#store.made) {
+        const paused = this.#store.view().members.filter((each) => each.paused && !each.gone && (!this.#group || each.account === pass.account));
+        for (const { account } of paused) {
+          this.#askPaused(account);
+        }
+      }
+      throw error;
+    }
+  }
+
+  /** Rule 17's ask of a paused member's own object, unless one went out less than `PAUSED_ASK_MS` ago or an ask of it is on its way already. */
+  #askPaused(account: string): void {
+    const now = Date.now();
+    const last = this.#pauseAskedAt.get(account);
+    // A time that is still to come is a clock that went back.
+    if ((last !== undefined && last <= now && now - last < PAUSED_ASK_MS) || this.#asking.has(account)) {
+      return;
+    }
+    this.#pauseAskedAt.set(account, now);
+    this.ctx.waitUntil(this.#ask(account, false, true));
+  }
+
   /** Owes a joiner's own object where its person stands, after `groupJoins` kept a place for a join that wasn't stored. */
   async #release(account: string): Promise<void> {
     if (!this.#store.made || this.#store.over) {
@@ -605,7 +640,7 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
     const send = parsed(chatSendSchema, body);
     checkEnvelope(this.#core(), this.ctx.id.name ?? "", send, pass.account);
     const hash = await sha256(send.envelope);
-    return await this.#step(pass, (view, asking): Done<ChatTaken> => {
+    return await this.#refusedForPause(pass, (view, asking): Done<ChatTaken> => {
       const admitted = admitSend(this.#core(), view, send, hash, asking);
       if ("taken" in admitted) {
         return { answer: admitted.taken };
@@ -660,7 +695,7 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
     const send = parsed(chatGroupSendSchema, body);
     checkEnvelope(this.#core(), this.ctx.id.name ?? "", send, pass.account);
     const hash = await sha256(send.envelope);
-    return await this.#step(pass, (view, asking): Done<ChatTaken> => {
+    return await this.#refusedForPause(pass, (view, asking): Done<ChatTaken> => {
       const admitted = admitGroupSend(this.#core(), view, send, hash, asking);
       if ("taken" in admitted) {
         return { answer: admitted.taken };
@@ -767,6 +802,8 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
       gone: this.#group ? false : otherThan(view, account).gone,
       closed: view.closed,
       ...marks,
+      // the object's clock, which a device signs a member entry's time by (rules 10 and 39)
+      at: Date.now(),
     };
   }
 
@@ -982,19 +1019,20 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
 
   /**
    * Asks an own object for rule 15's answer, and keeps it. False when there was none. `again`: before an entry about its account is refused (rule 13). That comes
-   * only once the first ask was answered, so the two are never on their way together.
+   * only once the first ask was answered, so the two are never on their way together. `lifts`: asked after a message was refused for the account's pause, so a lift
+   * in the answer is taken whatever its number (rule 17).
    */
-  #ask(account: string, again: boolean): Promise<boolean> {
+  #ask(account: string, again: boolean, lifts = false): Promise<boolean> {
     const asking =
       this.#asking.get(account) ??
-      this.#askNow(account, again).finally(() => {
+      this.#askNow(account, again, lifts).finally(() => {
         this.#asking.delete(account);
       });
     this.#asking.set(account, asking);
     return asking;
   }
 
-  async #askNow(account: string, again: boolean): Promise<boolean> {
+  async #askNow(account: string, again: boolean, lifts: boolean): Promise<boolean> {
     try {
       const chat = this.ctx.id.name ?? "";
       const said = this.#group
@@ -1002,7 +1040,7 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
         : await this.#own(account).chatAsks({ chat, account, other: otherThan(this.#store.view(), account).account, again });
       this.#answeredAt.set(account, Date.now());
       if (this.#store.made) {
-        await this.#commit((view) => this.#heard(view, account, said));
+        await this.#commit((view) => this.#heard(view, account, said, lifts));
       }
       return true;
     } catch (error) {
@@ -1012,7 +1050,7 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
     }
   }
 
-  #heard(view: ChatView, account: string, said: AccountSaid): Done<ChatHeard> {
+  #heard(view: ChatView, account: string, said: AccountSaid, lifts: boolean): Done<ChatHeard> {
     const known = view.members.find((each) => each.account === account);
     if (said.gone) {
       // An account a group has no row of yet is one about to be brought in: nothing of it is kept.
@@ -1026,7 +1064,7 @@ export class Chat extends DurableObject<SyloEnv> implements ChatApi, ChatCloseAp
     if (!member.gone) {
       const { gone: _gone, paused, head, ...line } = said;
       this.#store.setLine(account, heardLine(member.line, line, true));
-      this.#store.setPaused(account, paused, head);
+      this.#store.setPaused(account, paused, head, lifts);
       this.#store.setAnswered(account);
       this.#wantNote(account);
     }

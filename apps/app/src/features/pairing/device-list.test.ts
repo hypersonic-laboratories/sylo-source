@@ -492,6 +492,33 @@ describe("a computer that can sign in for you", () => {
     expect(JSON.stringify([DEVICE_LIST_WORDS.webType, DEVICE_LIST_WORDS.webConfirmBody])).not.toMatch(/\b(agent|assistant|bot)s?\b|\u2014/i);
   });
 
+  it("offers to take back the chats of one given them, asks first, says that isn't removing it, and only then takes them back", () => {
+    const GIVEN: ListedDevice = { ...WEB, web: { until: NOW + 20 * DAY, synced: true, scopes: ["core", "vault"], talk: true, canTakeChats: true } };
+    const state = {
+      ...devicesState({ devices: [THIS, GIVEN] }),
+      takeChatsBack: vi.fn<NonNullable<DevicesState["takeChatsBack"]>>(() => Promise.resolve(true)),
+    };
+    const ask = asking();
+    const row = ready(deviceListView(state, NOW, ask)).devices.find((each) => each.key === WEB.id);
+    expect(row?.takeChats?.label).toBe("Take back chats");
+    expect(row?.confirm).toBeUndefined();
+    row?.takeChats?.press();
+    expect(ask.ask).toHaveBeenCalledWith(`chats:${WEB.id}`);
+    expect(state.takeChatsBack).not.toHaveBeenCalled();
+    const asked = ready(deviceListView(state, NOW, asking(`chats:${WEB.id}`))).devices.find((each) => each.key === WEB.id);
+    expect(asked?.confirm?.title).toBe("Take back chats from this browser?");
+    // it stays on the account and keeps what it had; removing it is what cuts it off
+    expect(asked?.confirm?.body).toContain("stays on your account");
+    expect(asked?.confirm?.body).toContain("remove it");
+    asked?.confirm?.yes.press();
+    expect(state.takeChatsBack).toHaveBeenCalledWith(WEB.id);
+    // one not given chats, or a list from a device that can't take them back, offers nothing
+    expect(ready(deviceListView(devicesState({ devices: [THIS, WEB] }), NOW, asking())).devices.find((each) => each.key === WEB.id)?.takeChats).toBeUndefined();
+    expect(
+      ready(deviceListView(devicesState({ devices: [THIS, GIVEN] }), NOW, asking())).devices.find((each) => each.key === WEB.id)?.takeChats,
+    ).toBeUndefined();
+  });
+
   it("a removed phone that keeps a lock-out it hasn't seen through offers no erase, says why, and offers Try again", () => {
     const state = devicesState({ state: "removed", removed: { at: 1, isErased: false, rotationKept: true }, devices: [], logins: [] });
     const view = deviceListView(state, 2, asking());

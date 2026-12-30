@@ -594,7 +594,7 @@ function SignInBody({
                 <Field
                   corner={concentric(radius.panel, CARD_PAD)}
                   ref={passwordRef}
-                  label={isCode ? t`Code` : t`Password`}
+                  label={isCode ? t({ message: "Code", context: "a one-time code you were sent" }) : t`Password`}
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry={!shown}

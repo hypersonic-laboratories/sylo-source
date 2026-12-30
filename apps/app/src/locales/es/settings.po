@@ -2210,7 +2210,7 @@ msgstr "Consultando a {label}…"
 #: src/features/settings/PlanScreen.tsx
 #: src/features/settings/SparksMeter.tsx
 msgid "Asking {name} for your plan…"
-msgstr "Preguntándole a {name} por tu plan…"
+msgstr "Preguntando a {name} por tu plan…"
 
 #: src/features/vault/ScanKey.native.tsx
 msgid "Asking for the camera…"
@@ -4587,6 +4587,10 @@ msgstr "Grafito"
 msgid "Green"
 msgstr "Verde"
 
+#: src/features/settings/hand-on.ts
+msgid "Groups where you’re the only admin will be left without one. To hand them on first, delete your account from your phone."
+msgstr "Los grupos en los que eres el único admin se quedarán sin admin. Para pasarlos antes a otra persona, elimina tu cuenta desde tu teléfono."
+
 #: src/features/pairing/ApprovalSheet.tsx
 msgid "Guest (Code only)"
 msgstr "Invitado (solo Code)"
@@ -4594,6 +4598,10 @@ msgstr "Invitado (solo Code)"
 #: src/features/settings/data/download-view.ts
 msgid "Handed to the app you picked. The file isn’t encrypted: keep it somewhere safe."
 msgstr "Entregado a la app que elegiste. El archivo no está cifrado: guárdalo en un lugar seguro."
+
+#: src/features/settings/hand-on.ts
+msgid "Handing on your groups"
+msgstr "Pasando tus grupos a otra persona"
 
 #: src/features/unlock-log/copy.ts
 msgid "Hash held here"
@@ -5535,6 +5543,7 @@ msgid "Limits changed"
 msgstr "Límites cambiados"
 
 #: src/features/settings/slack/SlackBody.tsx
+msgctxt "join your account to a workspace"
 msgid "Link"
 msgstr "Vincular"
 
@@ -5720,7 +5729,7 @@ msgstr "MacBook Air"
 
 #: src/features/settings/made-words.ts
 msgid "Made {day}"
-msgstr "Creado {day}"
+msgstr "Creada el {day}"
 
 #: src/features/settings/account-lines.ts
 msgid "Made {madeOn}"
@@ -5894,7 +5903,7 @@ msgstr "Mepedia"
 
 #: src/features/settings/background/EditorPreview.tsx
 msgid "Message {name}"
-msgstr "Mensaje para {name}"
+msgstr "Escribe a {name}"
 
 #: src/features/settings/ChannelSheet.tsx
 msgid "Message {name} this code from {chName}, and that chat is linked to your pod. {sentenceName} answers you there."
@@ -9361,6 +9370,10 @@ msgstr "Sylo no puede usar esa dirección o clave"
 msgid "Sylo connects by itself"
 msgstr "Sylo se conecta solo"
 
+#: src/features/settings/hand-on.ts
+msgid "Sylo couldn’t reach {list} to name a new admin. Hold again to delete your account anyway."
+msgstr "Sylo no pudo llegar a {list} para nombrar un admin nuevo. Mantén pulsado otra vez para eliminar tu cuenta de todos modos."
+
 #: src/features/settings/model-connections.ts
 msgid "Sylo couldn’t reach {who}"
 msgstr "Sylo no pudo conectar con {who}"
@@ -10530,7 +10543,7 @@ msgstr "Este inicio de sesión ya no está en tu Bóveda."
 
 #: src/features/settings/slack/parts.tsx
 msgid "This Mac"
-msgstr "Este Mac"
+msgstr "Esta Mac"
 
 #: src/features/onboarding/join/new-device.ts
 msgid "This Mac is new here."
@@ -10662,7 +10675,7 @@ msgstr "Ya usaste los Sparks de esta semana. Se renuevan {when}."
 
 #: src/features/settings/SparksMeter.tsx
 msgid "This week’s Sparks used"
-msgstr "Sparks usados esta semana"
+msgstr "Sparks de esta semana usados"
 
 #: src/features/autonomy/envelope.ts
 msgid "Those limits can’t be signed."
@@ -12362,6 +12375,10 @@ msgstr "Tu grafo: {counted} {from}. Entre ellos {some}."
 #: src/features/onboarding/guide/born.ts
 msgid "Your graph: {counted} {from}. They are {some}."
 msgstr "Tu grafo: {counted} {from}. Son {some}."
+
+#: src/features/settings/hand-on.ts
+msgid "your groups"
+msgstr "tus grupos"
 
 #: src/features/settings/background/BackgroundEditor.tsx
 msgid "Your highlight colour"

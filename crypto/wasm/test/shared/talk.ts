@@ -101,7 +101,11 @@ export function defineTalkTests(runtime: string, load: () => Promise<CompiledMod
         pk: want.bytes("pk"),
         spk: want.bytes("spk"),
         apk: want.bytes("apk"),
+        head: 0,
       });
+      // A card with `head` (rule 391) gives it, and is taken as one without it.
+      const headed = named("verify-own-talk-card-head");
+      expect((await open(headed)).verifyOwnTalkCard(headed.inputs.bytes("card"))).toMatchObject({ ok: true, head: 1 });
       const crypto = SyloCrypto.instantiate(await load(), { environment: "staging" });
       const members = { type: "talk-card", account: want.bytes("account"), pk: want.bytes("pk") };
       expect(ok(crypto.decodeObject("talk-card", taken.inputs.bytes("card"))).object).toMatchObject(members);
@@ -137,6 +141,28 @@ export function defineTalkTests(runtime: string, load: () => Promise<CompiledMod
       expect(() => device.makeTalk({ chain: stranger, n: 7, now: T0 + 1 })).toThrow(SyloCryptoError);
     });
 
+    test("a phone wraps its talk keys for a browser and asks whether its card is owed a turn, by its own chain (crypto objects rules 389 and 391)", async () => {
+      const envelope = new Uint8Array(12).fill(6);
+      const answers = new Map<string, TapeMap>([
+        ["device.open_talk", { ...keys, handle: 901 }],
+        ["talk.seal_wrap", { envelope }],
+        ["talk_card.turn_owed", { owed: true }],
+      ]);
+      const { crypto, asked } = phone(await load(), answers);
+      const { device, chain } = await account(crypto);
+      const { talk } = ok(device.openTalk({ chain, id: "aaaaaaaaaaaaaaaaaaaaaa", version: 1, seen: null, envelope: new Uint8Array(8) }));
+      const web = new Uint8Array(16).fill(8);
+      const card = new Uint8Array(9).fill(5);
+      expect(talk.sealWrap({ chain, newest: card, device: web, now: T0 + 2 })).toEqual({ ok: true, envelope });
+      expect(chain.talkTurnOwed(card)).toEqual({ ok: true, owed: true });
+      expect(asked.slice(1)).toEqual([
+        ["talk.seal_wrap", { handle: expect.any(Number), chain: expect.any(Number), newest: card, device: web, now: T0 + 2 }],
+        ["talk_card.turn_owed", { chain: expect.any(Number), card }],
+      ]);
+      const stranger = (await account(phone(await load(), answers).crypto)).chain;
+      expect(() => talk.sealWrap({ chain: stranger, newest: card, device: web, now: T0 + 2 })).toThrow(SyloCryptoError);
+    });
+
     test("a phone asks for the talk keys a rotation left it by its chain, and says when they are stored", async () => {
       const sent = { id: "aaaaaaaaaaaaaaaaaaaaaa", envelope: new Uint8Array(8).fill(4), card: new Uint8Array(9).fill(5) };
       const answers = new Map<string, TapeMap>([
@@ -166,11 +192,11 @@ export function defineTalkTests(runtime: string, load: () => Promise<CompiledMod
 
     test("a contact's card is checked with everything its reader has or lacks, each said", async () => {
       const contact = new Uint8Array(32).fill(6);
-      const { crypto, asked } = phone(await load(), new Map([["talk_card.verify", { account: contact, ...keys }]]));
+      const { crypto, asked } = phone(await load(), new Map([["talk_card.verify", { account: contact, head: 0, ...keys }]]));
       const [first, held, card] = [7, 8, 9].map((fill) => new Uint8Array(12).fill(fill)) as [Uint8Array, Uint8Array, Uint8Array];
       const id = new Uint8Array(32).fill(10);
       const pin = { first: id, n: 3, line: id, rotations: 1, identity: id, floor: 2, epoch: 2 };
-      expect(crypto.verifyTalkCard({ contact, first, line: [held], pin, firstId: id, held, card })).toEqual({ ok: true, account: contact, ...keys });
+      expect(crypto.verifyTalkCard({ contact, first, line: [held], pin, firstId: id, held, card })).toEqual({ ok: true, account: contact, head: 0, ...keys });
       expect(crypto.verifyTalkCard({ contact, first: null, line: [], pin: null, firstId: null, held: null, card }).ok).toBe(true);
       const nothing: TapeValue = null;
       expect(asked.map(([, args]) => args)).toEqual([

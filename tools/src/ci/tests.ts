@@ -124,6 +124,8 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
     "docs/specs/device-host/v1.md",
     "packages/cli/src/namespaces/",
     "tools/ci/rust.sh",
+    "tools/dev-qa/groups-phone.ts",
+    "tools/dev-qa/groups-run.ts",
     "tools/src/dev-env/key-set.ts",
     "tools/src/ingest-eval/muse-bench/",
     "tools/src/test-tmp/",

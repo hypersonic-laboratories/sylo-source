@@ -57,14 +57,14 @@ export function onMenuBar(open: (place: MenuPlace) => void) {
 /** What the native side tells the page when the person clicks one of its notifications: the notification's kind (apps/desktop src/notify). */
 const NOTIFY_EVENT = "sylo:notify";
 
-/** The kinds a notification click names. */
-export type NotifiedKind = "message" | "card" | "task";
+/** The kinds a notification click names: `chat` is a chat with a person or a group (features/people-chats/desk-alerts.ts). */
+export type NotifiedKind = "message" | "card" | "task" | "chat";
 
 /** Calls `open` with the kind when the person clicks a notification of the app's; the native side has shown the window by then. */
 export function onNotificationClick(open: (kind: NotifiedKind) => void): () => void {
   if (!DESKTOP) return () => {};
   const heard = (e: Event) => {
-    if (e instanceof CustomEvent && (e.detail === "message" || e.detail === "card" || e.detail === "task")) open(e.detail);
+    if (e instanceof CustomEvent && (e.detail === "message" || e.detail === "card" || e.detail === "task" || e.detail === "chat")) open(e.detail);
   };
   window.addEventListener(NOTIFY_EVENT, heard);
   return () => window.removeEventListener(NOTIFY_EVENT, heard);

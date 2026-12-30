@@ -1,11 +1,12 @@
 // Rule 148's session side, against the real backend with the fake core: a web device's session, from the approval that says `web` to the head that lists it.
 // It ends 30 days after the approval and no later than the entry's `until`, which a head moves; it is held to the web device's allow-list from the claim,
 // before any stored head lists the device, and by its own device's proofs alone; its tokens say `vault`; and an approval's `web` is its head's word.
+import { responseSchemas } from "@sylo/protocol/api/routes";
 import { parseSessionToken } from "@sylo/protocol/api/session-token";
 import { afterEach, describe, expect, it } from "vitest";
 import { bearer, devSignIn, json, type TestBackend } from "../test/backend.ts";
-import { fakeHead } from "../test/fake-core.ts";
-import { appWrite, postHead } from "../test/fake-requests.ts";
+import { fakeHead, fakeStatement, fakeTalkCard } from "../test/fake-core.ts";
+import { appWrite, deviceId, postHead } from "../test/fake-requests.ts";
 import { type Approver, approver, approverWrite, b64, bytesOf, LAPTOP, offeredByJoiner, PHONE, pairingBackend, poll, WEB_DEVICE } from "../test/pairing.ts";
 
 const DAY_MS = 24 * 3_600_000;
@@ -249,6 +250,46 @@ describe("a web device's session (rule 148)", () => {
     expect(answered).toMatchObject({ state: "claimed" });
     expect(answered).not.toHaveProperty("session");
     expect(await webRow(backend)).toEqual([]);
+  });
+});
+
+// The session a browser's web login keeps is what its chats read the account's own line and talk card with (rules 148, 204 and 237; the app's
+// core/people/own-line.ts `readOwnRecord`, which session/owner.ts hands a browser's chats): the pairing's own session, from the claim and after its head is
+// stored, as the app pages it, and parsed as the app parses it. Another account's record stays out of its reach. It fails with `get_person` taken out of the
+// web device's table (./web-device.ts `WEB_VAULT_ROUTES`).
+describe("a web login's session reads its own record for its chats (rules 148, 204 and 237; chats spec, rule 55)", () => {
+  it("web_login_reads_own_person: the claimed session reads its own account's line and newest talk card, paged as the app pages it, and no other account's", async () => {
+    const { backend, phone } = await started();
+    const account = b64(phone.account);
+    const statement = fakeStatement({ account, n: 0, step: "first", seq: 0, at: backend.clock.now });
+    expect((await approverWrite(backend, phone, json("PUT", "/v1/people/line", { statement: b64(statement) }), { device: PHONE })).status).toBe(200);
+    const card = fakeTalkCard({ account, n: 1 });
+    expect((await approverWrite(backend, phone, json("PUT", "/v1/people/talk-card", { card: b64(card) }), { device: PHONE })).status).toBe(200);
+    // Another person, related to this one by a contact row, so a full device of this account would be served their record.
+    const otherPhone = deviceId(7);
+    const other = await approver(backend, "dev-b", [otherPhone]);
+    await backend.pool.query("INSERT INTO api.contacts (user_id, contact, made) VALUES ($1, $2, 0)", [phone.user.user, other.account]);
+    const { pairing } = await approved(backend, phone, { web: true });
+    const session = await claim(backend, pairing);
+    const reads = async () => {
+      // the app's first page, from number 0, and the page past the line's end
+      const first = await read(backend, session.backendToken, `/v1/people/${account}?n=0`);
+      const parsed = responseSchemas.get_person.safeParse(first.json);
+      expect([first.status, parsed.success]).toEqual([200, true]);
+      expect(parsed.data).toMatchObject({ account, line: [b64(statement)], talk: b64(card) });
+      expect((await read(backend, session.backendToken, `/v1/people/${account}?n=1`)).status).toBe(200);
+      expect((await read(backend, session.backendToken, `/v1/people/${b64(other.account)}`)).json).toEqual(WRONG_DEVICE);
+    };
+    // from the claim, before the head that lists the device is stored
+    await reads();
+    // and once it is, as the web device's for good
+    const posted = await backend.send({
+      ...json("POST", "/v1/bundle", { head: b64(addingHead(backend, 10 * DAY_MS)) }),
+      headers: [bearer(session.backendToken), ["content-type", "application/json"]],
+    });
+    expect(posted.json).toMatchObject({ seq: 1 });
+    expect((await webRow(backend))[0]).toMatchObject({ web: true });
+    await reads();
   });
 });
 

@@ -147,6 +147,8 @@ describe.skipIf(noPhoneCore)("a group", async () => {
     phone.group.act({ kind: "invite", account: ben.account });
     await pass();
     server.skew = 20 * 60_000;
+    // an object from before its pages carried its clock: the phone learns it from the refusal
+    server.givesClock = false;
     const bens = phoneOf(server, ben, [ana]);
     bens.group.start();
     await pass();
@@ -155,6 +157,60 @@ describe.skipIf(noPhoneCore)("a group", async () => {
     expect(server.group?.members).toHaveLength(2);
     expect(bens.group.head.offset).toBeGreaterThan(19 * 60_000);
     expect(ben.account).toBeDefined();
+  });
+
+  test("a join is signed by the object's clock its page gave, with no retry, however far off the phone's is (rules 10 and 39)", async () => {
+    const { ana, ben, server, phone } = await made();
+    phone.group.act({ kind: "invite", account: ben.account });
+    await pass();
+    server.skew = 45 * 60_000;
+    const refusedBefore = server.wrongTimes;
+    const bens = phoneOf(server, ben, [ana]);
+    bens.group.start();
+    await pass();
+    bens.group.act({ kind: "join", me: "Benji" });
+    await pass(5000);
+    expect(server.group?.members).toHaveLength(2);
+    expect(server.wrongTimes).toBe(refusedBefore);
+    expect(bens.group.head.offset).toBeGreaterThan(44 * 60_000);
+  });
+
+  test("a message's alert is one body with a part for each other member, and each member's alert of the two opens on their phone (rule 50)", async () => {
+    const { ana, ben, cy, server, phone } = await made();
+    for (const person of [ben, cy]) {
+      phone.group.act({ kind: "invite", account: person.account });
+      await pass();
+      const theirs = phoneOf(server, person, [ana]);
+      theirs.group.start();
+      await pass();
+      theirs.group.act({ kind: "join", me: person === ben ? "Benji" : "Cyd" });
+      await pass(1000);
+    }
+    expect(server.group?.members).toHaveLength(3);
+    phone.group.send("Tuesday?");
+    await pass(1000);
+    const { alert } = server.rows.at(-1) as (typeof server.rows)[number];
+    expect(alert.parts.map(({ account }) => account).sort()).toEqual([encode(ben.account), encode(cy.account)].sort());
+    // the object's work (the chats spec, rule 50): a receiver's part and the one body, padded to 2304 bytes
+    const alertOf = (part: Uint8Array): Uint8Array | undefined => {
+      const of = (pad: number) => core.encodeCbor({ v: 1, part, body: alert.body, pad: new Uint8Array(pad) });
+      const bare = of(0);
+      const room = bare.ok ? 2304 - bare.bytes.length : -1;
+      const sized = [room - 2, room - 1, room].filter((pad) => pad >= 0).map(of);
+      return sized.flatMap((each) => (each.ok && each.bytes.length === 2304 ? [each.bytes] : []))[0];
+    };
+    const members = [ana, ben, cy].map(({ account }) => ({ account }));
+    for (const person of [ben, cy]) {
+      const part = alert.parts.find(({ account }) => account === encode(person.account))?.part ?? new Uint8Array();
+      const sized = alertOf(part);
+      expect(sized?.length).toBe(2304);
+      const opened = core.runVector("crypto-objects-groups", "open_alert", {
+        ...{ alert: sized ?? new Uint8Array(), account: person.account, rotations: person.card.rotations, n: person.card.n },
+        ...{ secret: person.card.alert ?? new Uint8Array(), now: Date.now(), groups: [{ chat: server.chat, members }] },
+        people: [{ account: ana.account, identity: ana.identity, rotations: ana.card.rotations, n: ana.card.n }],
+      });
+      expect(opened).toMatchObject({ ok: true, outputs: { words: "Tuesday?", chat: server.chat } });
+    }
   });
 
   test("an invite is declined, and is no more", async () => {
@@ -328,7 +384,7 @@ describe.skipIf(noPhoneCore)("a group", async () => {
     expect(wordsOn(bens)).toEqual(["(removed)", "Fine"]);
     // Ben can't take back Ana's message: a removal he signs of it is forced in by the object, and changes nothing
     const fine = server.rows[server.rows.length - 1];
-    const forged = bens.talk.makeRemoval({ newest: bens.person.card.bytes, chat: server.chat, id: fine?.id ?? new Uint8Array(16), at: Date.now() });
+    const forged = await bens.talk.makeRemoval({ newest: bens.person.card.bytes, chat: server.chat, id: fine?.id ?? new Uint8Array(16), at: Date.now() });
     if (!forged.ok) {
       throw new Error(forged.code);
     }
@@ -343,6 +399,22 @@ describe.skipIf(noPhoneCore)("a group", async () => {
     expect(phone.group.remove(never?.key ?? "")).toBe(true);
     await pass(5000);
     expect(server.rows.some((row) => row.id.every((byte, at) => byte === (decodeKey(never?.key ?? "")[at] ?? -1)))).toBe(false);
+  });
+
+  test("a message taken back once it went, though its answer was lost, is taken back for everyone (rule 24)", async () => {
+    const { server, phone, bens } = await joined();
+    // the object takes it, and the answer never comes: the phone holds it sealed, as it went, to send again
+    server.lost.push("POST messages");
+    phone.group.send("Sent, unanswered");
+    await pass();
+    const sent = phone.group.view.waiting.find((each) => each.words === "Sent, unanswered");
+    expect([server.rows.length > 0, sent !== undefined]).toEqual([true, true]);
+    expect(phone.group.remove(sent?.key ?? "")).toBe(true);
+    await pass(5000);
+    expect(server.removals).toHaveLength(1);
+    bens.group.run();
+    await pass(1000);
+    expect(wordsOn(bens).at(-1)).toBe("(removed)");
   });
 
   test("a message from someone the person blocked is kept and marked for the screen to fold (rule 51)", async () => {
@@ -361,6 +433,110 @@ describe.skipIf(noPhoneCore)("a group", async () => {
     phone.group.act({ kind: "admin", account: ben.account });
     await pass(1000);
     expect(server.group?.members.every((each) => each.admin)).toBe(true);
+  });
+  test("says who joined, who was made an admin and who was taken out, by the log, from the person's invite on", async () => {
+    const { ana, ben, cy, server, phone, bens } = await joined();
+    phone.group.act({ kind: "admin", account: ben.account });
+    await pass(1000);
+    phone.group.act({ kind: "invite", account: cy.account });
+    await pass(1000);
+    const cys = phoneOf(server, cy, [ana]);
+    cys.group.start();
+    await pass();
+    cys.group.act({ kind: "join", me: "Cy" });
+    await pass(1000);
+    phone.group.act({ kind: "remove", account: cy.account });
+    await pass(1000);
+    bens.group.run();
+    await pass(1000);
+    const names = new Map([
+      [encode(ana.account), "Ana"],
+      [encode(ben.account), "Ben"],
+      [encode(cy.account), "Cy"],
+    ]);
+    const said = (phone_: GroupPhone) => phone_.group.view.events.map((each) => `${each.kind} ${names.get(each.of)}`);
+    expect(said(phone)).toEqual(["join Ben", "admin Ben", "join Cy", "remove Cy"]);
+    // Ben was invited after the make: he is told of what came from his invite on, his own join first
+    expect(said(bens)).toEqual(["join Ben", "admin Ben", "join Cy", "remove Cy"]);
+    expect(phone.group.view.events.every((each) => each.by.length > 0 && each.at > 0)).toBe(true);
+  });
+
+  test("a report of a member's message carries theirs and the reporter's alone, with the cards that signed them (rule 51)", async () => {
+    const { ana, cy, server, phone, bens } = await joined();
+    phone.group.act({ kind: "invite", account: cy.account });
+    await pass(1000);
+    const cys = phoneOf(server, cy, [ana]);
+    cys.group.start();
+    await pass();
+    cys.group.act({ kind: "join", me: "Cy" });
+    await pass(1000);
+    phone.group.run();
+    await pass(1000);
+    phone.group.send("From Ana");
+    await pass(1000);
+    for (const each of [cys, bens]) {
+      each.group.run();
+      await pass(1000);
+    }
+    cys.group.send("Cy one");
+    await pass(1000);
+    bens.group.run();
+    await pass(1000);
+    bens.group.send("Ben one");
+    await pass(1000);
+    cys.group.run();
+    await pass(1000);
+    cys.group.send("Cy two");
+    await pass(1000);
+    bens.group.run();
+    await pass(1000);
+    expect(wordsOn(bens)).toEqual(["From Ana", "Cy one", "Ben one", "Cy two"]);
+    const last = bens.group.view.lines.at(-1);
+    const reported = bens.group.reported(last?.key ?? "");
+    expect(reported?.account).toBe(encode(cy.account));
+    expect(reported?.name).toBe(server.chat);
+    expect(reported?.messages.map((each) => [each.words, each.mine])).toEqual([
+      ["Cy one", false],
+      ["Ben one", true],
+      ["Cy two", false],
+    ]);
+    expect(reported?.short).toBe(false);
+    // one card for each of the two, and none of Ana's
+    expect(reported?.cards).toHaveLength(2);
+    // the person's own message, and one that isn't there, report nothing
+    expect(bens.group.reported(bens.group.view.lines.find((each) => each.mine)?.key ?? "")).toBeUndefined();
+    expect(bens.group.reported("nothing")).toBeUndefined();
+  });
+
+  test("the last admin of a closed group leaves with a leave alone: a closed group takes no admin (rule 46)", async () => {
+    const { server, phone } = await joined();
+    server.closed = true;
+    phone.group.send("Anyone?");
+    await pass(1000);
+    phone.group.run();
+    await pass(1000);
+    expect(phone.group.view.closed).toBe(true);
+    const before = server.entries.length;
+    phone.group.act({ kind: "leave" });
+    await pass(1000);
+    const added = server.entries.slice(before).map((entry) => core.decodeObject("chat-member", entry));
+    expect(added.map((read) => (read.ok ? String(read.object.kind) : read.code))).toEqual(["leave"]);
+  });
+
+  test("a message the object refused for good says so, and goes when the person tries again", async () => {
+    const { server, phone } = await joined();
+    server.refusing.set("POST messages", { error: "too_large", times: 1 });
+    phone.group.send("Try me");
+    await pass(1000);
+    const failed = phone.group.view.waiting.find((each) => each.words === "Try me");
+    expect(failed?.failed).toBe("too_large");
+    phone.group.retry(failed?.key ?? "");
+    expect(phone.group.view.waiting.find((each) => each.words === "Try me")?.failed).toBeUndefined();
+    await pass(1000);
+    phone.group.run();
+    await pass(1000);
+    expect(wordsOn(phone)).toContain("Try me");
+    expect(phone.group.view.waiting).toEqual([]);
   });
 });
 

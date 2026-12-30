@@ -58,6 +58,11 @@ export interface CompanionHome extends HomeDevice {
    * made answers a refusal.
    */
   verifyHands(grant: Uint8Array, now: number): Promise<Result<VerifiedIntent>>;
+  /**
+   * The account's chain as this browser verified it from its pin, and the heads it was opened from, for a web device's chats (the chats spec, rule 55): read
+   * once from the open connection where none was read yet; undefined while none can be.
+   */
+  ownChain(): Promise<{ readonly chain: BundleChain; readonly heads: readonly Uint8Array[] } | undefined>;
 }
 
 /** The companion's part in reaching a Sylo on the person's computer, for a login whose transfer carried the head. */
@@ -69,6 +74,8 @@ export function companionHome(input: CompanionHomeInput): CompanionHome | undefi
   }
   let pin: CompanionPin = input.login.pin;
   let chain: BundleChain | undefined;
+  /** The heads `chain` was opened from. */
+  let read: readonly Uint8Array[] = [];
   /** The way to ask the open connection for heads, handed over by the socket (client protocol, rule 967). */
   let asking: HeadsServer | undefined;
   const now = input.now ?? Date.now;
@@ -90,6 +97,7 @@ export function companionHome(input: CompanionHomeInput): CompanionHome | undefi
     }
     chain?.drop();
     chain = opened.chain;
+    read = heads;
     const last = chain.last();
     const home = chain.home();
     const next: CompanionPin = { seq: last.seq, head: encodeBase64url(last.head), home: home === null ? null : encodeBase64url(home) };
@@ -117,8 +125,16 @@ export function companionHome(input: CompanionHomeInput): CompanionHome | undefi
     return first ?? { ok: false, code: "unavailable" };
   };
 
+  const ownChain = async (): Promise<{ readonly chain: BundleChain; readonly heads: readonly Uint8Array[] } | undefined> => {
+    if (chain === undefined && asking !== undefined) {
+      await readHeads(asking);
+    }
+    return chain === undefined ? undefined : { chain, heads: read };
+  };
+
   return {
     kind: "companion",
+    ownChain,
     serveHeads: (server) => {
       asking = server;
     },

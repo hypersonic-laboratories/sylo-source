@@ -48,7 +48,7 @@ export function UpdateSheet({
             {t`It also wants to:`}
           </T>
         </View>
-        <Block title={t`New`} pad={GUTTER} testID="update-adds">
+        <Block title={t({ message: "New", context: "what an update adds" })} pad={GUTTER} testID="update-adds">
           <View style={styles.lines}>
             {update.adds.map((add) => (
               <T key={`${add.kind}:${add.what}:${add.to ?? ""}`} kind="body" style={styles.line}>

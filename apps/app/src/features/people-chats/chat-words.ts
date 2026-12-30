@@ -187,6 +187,8 @@ export function whyWords(why: WhyNot, name: string | undefined): readonly string
       return [t`Update Sylo to go on with this chat`];
     case "shut":
       return [t`This chat can’t be opened right now.`, t`Sylo keeps trying.`];
+    case "elsewhere":
+      return [t`Start this chat in the Sylo app on your phone or computer.`, t`Then you can go on with it here.`];
   }
 }
 
@@ -196,10 +198,37 @@ export function notYetWords(name: string | undefined): string {
   return t`${first} can’t get messages yet`;
 }
 
-/** The whole list's own state, where it is no list: this phone can't open it, or this app can't keep it. A sentence to a line. */
-export function standWords(stand: "shut" | "update"): readonly string[] {
-  return stand === "shut" ? [t`Your chats can’t be opened right now.`, t`Sylo keeps trying.`] : [t`Update Sylo to use chats on this phone`];
+/**
+ * The whole list's own state, where it is no list: this phone can't open it, or this app can't keep it. A sentence to a line. In a browser (`isBrowser`)
+ * `update` is its key page not giving it chats just now (the chats spec, rule 55.1), which no update of the app's mends; a locked key page has its own
+ * words (`lockedWords`).
+ */
+export function standWords(stand: "shut" | "update", isBrowser = false): readonly string[] {
+  if (stand === "shut") return [t`Your chats can’t be opened right now.`, t`Sylo keeps trying.`];
+  return isBrowser ? [t`Your chats aren’t available in this browser right now.`] : [t`Update Sylo to use chats on this phone`];
 }
+
+/** A browser's chats while its key page is locked (the chats spec, rule 55.2): nothing of them is open until it is unlocked. */
+export const lockedWords = (): string => t`Unlock to read your chats`;
+
+/**
+ * Under an empty chat. A phone and the desktop app are fenced from the person's Sylo (rule 54.2); a browser isn't, so it says what holds there instead,
+ * as the chats spec's rule 55.9 has it.
+ */
+export function noKeyWords(isBrowser: boolean): string {
+  return isBrowser
+    ? t`Your Sylo has no key to this chat. When it uses this computer, it can see this page and type in it.`
+    : t`Your Sylo can’t read this chat.`;
+}
+
+/** Where a browser would look for a new chat, a new group or an invite's Join: it starts and joins none of them (rule 55.4). */
+export const startsElsewhereWords = (): string => t`Start chats and join groups in the Sylo app on your phone or computer.`;
+
+/** Under a browser's chat menu, where Block would be: a browser blocks nobody (rule 55.4; the people spec, rule 51). */
+export const blockElsewhereWords = (): string => t`To block someone, use the Sylo app on your phone or computer.`;
+
+/** Said when the store turned back a message it had taken: it never went, and its words are in the box again. */
+export const lostWords = (): string => t`Not sent. Your words are back in the box.`;
 
 /** What signing out does to messages that haven't gone, and to messages taken back that the chat doesn't have yet; nothing where none wait. */
 export function unsentWords(unsent: number | undefined): string | undefined {

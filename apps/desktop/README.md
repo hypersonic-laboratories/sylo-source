@@ -42,6 +42,22 @@ staging channel's build (Sylo Staging, `0.0.0-staging.<run>`) with staging's web
 a download needs `chmod +x` on macOS and Linux (a download loses the bit), and on macOS `xattr -d com.apple.quarantine sylo-desktop-macos`
 before it opens. The Mac's is kept as Sylo Staging.app too, `sylo-desktop-macos-app.zip`.
 
+### Chats with people in the window
+
+Chats with people are on in the window in staging's builds (`RELEASE.chatsDesktop` in `apps/app/src/release.ts`), so `pnpm dev:desktop` and
+CI's staging release have them, and off in production's. On a Mac the window has them only from macOS 26, where programs the device host runs
+can't take a picture of the screen (`chatsDesktopHolds`). To try them against a local stack (the edge and backend on this machine), make step 2
+a local build that asks for them, then steps 3 and 4 with the local edge:
+
+```sh
+EXPO_PUBLIC_SYLO_ENV=local EXPO_PUBLIC_SYLO_CHATS_DESKTOP=on pnpm --filter @sylo/app build:web
+SYLO_EDGE_URL=ws://127.0.0.1:8787/connect tools/ci/rust.sh desktop build
+```
+
+The switch takes both: the environment `local`, named (a build with none named talks to this machine too, but has no chats), and the word
+`on`. Any other environment leaves it off, whatever the second says. In the window, People shows in the sidebar over the side chats, and a chat
+opens in Chat's main column (`apps/app/src/features/people-chats/desk-pane.ts`).
+
 ## Installers
 
 Design sections 4 and 6 of the desktop plan: one installer per system, from the same `rust.sh` build, for a release channel.
@@ -762,6 +778,15 @@ approval cards arrive on its connection, after its sync, while the window isn't 
   ("Your Sylo has a message", "Your Sylo needs you", "Your Sylo finished a task"), whatever the page sent. It is on unless the person turns it
   off, as on the phone, and never leaves the computer.
 - **Nothing shows while the window shows and has the focus**, which the app checks again itself; nothing else holds one back, however many come.
+- **A message from a person or a group** (kind `chat`, chats spec rule 54.4), where the window has chats (`RELEASE.chatsDesktop`): no push
+  reaches a computer, so while the app runs, window shown or not, the page keeps its list's sockets open, reads the new message with no socket
+  (so the chat counts open on no device and the phone still rings), and asks for one (`apps/app/src/features/people-chats/desk-alerts.ts`),
+  as the chat's mute and a group's All, Mentions or Off say, none for a blocked sender, none for the chat open in front, folded to one in five
+  seconds a chat. On, it is titled with the person's own name for the contact (a group's: its name, the sender in front of the words); off,
+  or with no name or words, it says "Sylo" and "New message" and names nobody. It shows while the window has the focus too, as a phone shows
+  a chat's alert in front for any other chat. Its `chat` is a number the page gave the chat for this run, never the chat's name or id, and a
+  click brings back only the kind: the page opens the one chat it told of, or the chats when several wait. The words go from the page to the
+  system's notification and nowhere else here: never kept, never logged (a test reads the log's lines).
 - **macOS:** `UNUserNotificationCenter`, in Sylo.app alone (a bare build has no notification center). The system asks the person the first
   time one is about to show, and keeps their answer in System Settings → Notifications. A chat's notifications are grouped as its thread.
 - **Windows:** a toast under the app's AppUserModelID, which is its identifier and which the Start menu shortcut the setup makes carries (a
@@ -780,7 +805,7 @@ approval cards arrive on its connection, after its sync, while the window isn't 
   app registers the class object on a thread of its own in COM's multithreaded apartment, then, where a shortcut at the top of the person's
   Start menu programs carries its identifier, points the class at itself and gives each such shortcut the class, writing only what says
   something else (a build with no shortcut writes nothing). A click held while the page loads is told once the page first asks a notification
-  command, which it does as its listener for clicks comes up. Only a click on this build's own toasts whose `launch` is one of the three kinds
+  command, which it does as its listener for clicks comes up. Only a click on this build's own toasts whose `launch` is one of the four kinds
   is taken, read no further than a kind's length; nothing it carries reaches an address, a file or a command. Where the activator isn't in
   place (no shortcut names the class), a click while the app runs reaches the toast itself, of which the latest 20 are kept alive. An
   uninstall takes the class's key away when it names the program being removed (`--unregister`, `notify::forget_activator`); an update keeps it.
@@ -1529,6 +1554,29 @@ outside Windows and to a copy of the folder (a backup, a profile moved to anothe
 the Keychain does not stop another build of the same team. When the seal can't be made the link is still kept, with its secret in the file
 as before, the log says `hands.link_secret_plain` (nothing else), and every start tries the seal again. `--remove-local-data` removes the
 file with the folder; nothing of it is kept elsewhere.
+
+## The store of the chats
+
+The person's chats with people keep what they keep on this computer as a phone does (chats spec, rule 54.1): envelopes the page has already
+sealed under the device's chats scope (`vault`), the shelf's owner word, and the word that a wipe the app refused is still owed (the key `wipe`,
+which goes with the rest at that wipe). The app adds a store for them (`src/chats/shelf.rs`), in `chats/`
+of its local data folder: `~/Library/Application Support/<identifier>/chats` on a Mac, `%LOCALAPPDATA%\<identifier>\chats` on Windows (never
+the roaming part), `$XDG_DATA_HOME/<identifier>/chats` on Linux. Folders and files go through `home::private` (0700 and 0600, or a DACL of this
+user alone), each value is written whole and renamed into place, and a value is read only as this user's own private file, never through a
+link. On a Mac the folder carries Time Machine's own exclusion (`NSURLIsExcludedFromBackupKey`, set through Core Foundation before any value
+goes in, and a value is never kept there unmarked). Other backup tools aren't told. A wipe renames the shelf's folder away and then removes it;
+what a crash or a refused removal left is removed at the run's first `shelf/open`, which the page asks before anything else, so sealed bytes a
+wipe renamed away don't wait for the next value kept. Nothing here seals, opens or logs anything, and the folder is made by the first value
+kept, never by a read or an open.
+
+The page reaches it through the scheme alone, with the same rule as every other route: `shelf/open/<shelf>`, `shelf/get/<shelf>/<key>`,
+`shelf/set/<shelf>/<key>`, `shelf/remove/<shelf>/<key>` and `shelf/clear/<shelf>`. The one shelf is `sylo-chats`, and a key is one or two parts
+of lower-case letters, digits and `-`, kept as the file `v.<key>` with `.` for `:`. A request with any other name is no route, so no request
+names a file. `src/chats/tests.rs` checks that only `native.rs` and `main.rs` name the module or its routes: nothing in `hands`, `home`,
+`notify` or the error reports does. The device host's own tests name the folder for every channel: rule 23 protects it from every files op,
+and both sandbox profiles of rule 104 refuse it to every program (`host-core`'s `own_config::chats_stores`). `--remove-local-data` takes it
+with the rest of the local data folder. Chats are on in the window only in a local build that asks for them
+([Chats with people in the window](#chats-with-people-in-the-window)).
 
 ## Tests, and where the releases run them
 

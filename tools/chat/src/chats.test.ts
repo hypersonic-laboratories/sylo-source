@@ -11,6 +11,8 @@ import { CHAT_PASS_HEADER } from "@sylo/protocol/chat";
 import { PRODUCTION_BACKEND } from "@sylo/protocol/deployments";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { storedIn } from "./chats-cli.ts";
+import { HomeComputer, movesBack } from "./chats-computer.ts";
+import { HomePath } from "./chats-home.ts";
 import { PhoneChip } from "./chats-keys.ts";
 import { ChatsPath, dueRefusal, lookedAt, NotChecked, type PhoneSide, type Sought, type StoredFile } from "./chats-path.ts";
 import { ChatPhone, given, type PhonePlace, phoneFile, savedPhone, settleLockOut } from "./chats-phone.ts";
@@ -170,6 +172,50 @@ describe("a scripted phone", () => {
       expect(place.files.readText(place.path), next).not.toContain('"next"');
       await after.lockOut();
     }
+  });
+});
+
+describe("the computer of a home account", () => {
+  it("is moved to with its own statement, signs a ticket under the home head, and the phone alone brings the Sylo back", async () => {
+    const backend = new OneAccount();
+    const phone = await opened(backend, placeOf());
+    const computer = await HomeComputer.paired(phone);
+    const head = await computer.movesIn();
+    expect(backend.heads.at(-1)).toEqual(head);
+    expect(hex(phone.device.chain.home() ?? new Uint8Array())).toBe(hex(computer.id()));
+    await movesBack(phone);
+    expect(phone.device.chain.home()).toBeNull();
+    expect(backend.heads).toHaveLength(phone.device.heads().length);
+    await expect(movesBack(phone)).rejects.toThrow(/in the cloud already/u);
+  });
+
+  it("can't be locked out from the phone while it is the home (rule 340, step 3); back in the cloud, a lock-out removes it with every other device", async () => {
+    const backend = new OneAccount();
+    const phone = await opened(backend, placeOf());
+    const computer = await HomeComputer.paired(phone);
+    await computer.movesIn();
+    const heads = backend.heads.length;
+    await expect(phone.lockOut()).rejects.toThrow(/refused to begin a lock-out: home_mismatch/u);
+    expect(backend.heads).toHaveLength(heads);
+    await movesBack(phone);
+    await phone.lockOut();
+    expect(phone.device.chain.home()).toBeNull();
+    expect(phone.device.chain.last().devices).toHaveLength(1);
+  });
+
+  it("stays the home while the phone removes another phone with a plain head", async () => {
+    const backend = new OneAccount();
+    const phone = await opened(backend, placeOf());
+    const other = await phone.pairs("biometric");
+    const computer = await HomeComputer.paired(phone);
+    await computer.movesIn();
+    const card = phone.talk.card;
+    await phone.removes(other);
+    const listed = phone.device.chain.last().devices.map(({ id }) => hex(id));
+    expect(listed).not.toContain(hex(other.id()));
+    expect(listed).toContain(hex(computer.id()));
+    expect(hex(phone.device.chain.home() ?? new Uint8Array())).toBe(hex(computer.id()));
+    expect(phone.talk.card).toEqual(card);
   });
 });
 
@@ -396,8 +442,41 @@ describe("the run", () => {
   it("refuses production's backend before anything is asked of it", async () => {
     const fetched = vi.spyOn(globalThis, "fetch");
     const io = { home: HOME, environ: { SYLO_API_URL: PRODUCTION_BACKEND }, output: { write: () => undefined }, files: memoryFiles() };
-    await expect(runPeople(["chats-run", "--user", "bench-ana", "--with", "bench-ben"], io)).rejects.toThrow(/production's address/u);
+    for (const step of ["chats-run", "chats-home-run"]) {
+      await expect(runPeople([step, "--user", "bench-ana", "--with", "bench-ben"], io), step).rejects.toThrow(/production's address/u);
+    }
     expect(fetched).not.toHaveBeenCalled();
     fetched.mockRestore();
+  });
+});
+
+describe("the run with a home account", () => {
+  it("takes the chats run's options, and --bound alone besides", () => {
+    const run = ["chats-home-run", "--user", "dev-home-a", "--with", "dev-home-b"];
+    expect(parsePeopleArgs(run, {})).toMatchObject({ step: "chats-home-run", env: "staging", user: "dev-home-a", other: "dev-home-b" });
+    expect(parsePeopleArgs(run, {})).not.toHaveProperty("bound");
+    expect(parsePeopleArgs([...run, "--bound"], {})).toMatchObject({ bound: true });
+    expect(parsePeopleArgs([...run, "--env", "local", "--watch", "/tmp/x"], {})).toMatchObject({ watch: "/tmp/x" });
+    expect(parsePeopleArgs([...run, "--tail", "/tmp/tail.jsonl"], {})).toMatchObject({ tail: "/tmp/tail.jsonl" });
+    expect(() => parsePeopleArgs(run.slice(0, 3), {})).toThrow(/--with <user>/u);
+    expect(() => parsePeopleArgs(["chats-run", "--user", "dev-a", "--with", "dev-b", "--bound"], {})).toThrow(/--bound goes with chats-home-run/u);
+    expect(() => parsePeopleArgs(["chats-home-run", "--user", "ana", "--with", "dev-b"], {})).toThrow(/isn't a bench or dev test account's name/u);
+  });
+
+  it("stops after a first step that fails, still cleans up, and counts a step that can't run apart from one that failed", async () => {
+    const lines: string[] = [];
+    const side = (account: string): PhoneSide =>
+      ({
+        person: { account, user: "dev-home-a", setup: () => Promise.reject(new TypeError("Are you coming tonight?")) },
+        phone: { device: { chain: { home: () => null, last: () => ({ devices: [{}] }) } } },
+      }) as unknown as PhoneSide;
+    const server = new ChatServer({ edge: "https://edge.example.com" });
+    const path = new HomePath({ a: side("one"), b: side("two"), server, edge: "https://edge.example.com", say: (line) => lines.push(line) });
+    expect(await path.run()).toBe(false);
+    expect(lines[0]).toMatch(/^FAIL {2}1 .*: stopped on TypeError$/u);
+    expect(lines[1]).toBe("not run: the 9 steps after it");
+    expect(lines[2]).toMatch(/^pass 11 .*: 0 messages taken back; the two weren't made ready/u);
+    expect(lines.at(-1)).toMatch(/^1 of 11 steps passed, 10 failed \(run [0-9a-f]{6}\)$/u);
+    expect(lines.join("\n")).not.toContain("tonight");
   });
 });

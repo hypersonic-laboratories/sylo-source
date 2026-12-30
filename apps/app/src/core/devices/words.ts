@@ -196,3 +196,30 @@ export const REMOVED_WORDS = Object.freeze({
     return t`This device's keys are erased. To use Sylo here again, add it from another of your devices.`;
   },
 });
+
+/**
+ * Taking a browser's chats back, on Devices (the chats spec, rule 55, item 1): what the offer says first, since it isn't a removal. The browser stays on the
+ * account with its passes and every talk secret it opened, so it can still fetch and open whatever was sealed before each chat's next key set, loaded or
+ * not; only removing it ends what it can reach.
+ */
+export function takeChatsBackWords(): { readonly action: string; readonly title: string; readonly body: string; readonly confirm: string } {
+  return {
+    action: t`Take back chats`,
+    title: t`Take back chats from this browser?`,
+    body: t`It stays on your account, and it can still open the messages sent before this, even ones it hasn't loaded yet. It can't read what's sent once each chat moves to new keys. To cut it off completely, remove it.`,
+    confirm: t`Take chats back`,
+  };
+}
+
+/**
+ * Why taking a browser's chats back didn't finish, as a plain sentence. `isWrittenOff`: its record says no already, so Devices offers it no more, and what is
+ * left (the card's turn, noted before the record was written) the phone's next look does by itself.
+ */
+export function takeChatsBackLine(code: string, isWrittenOff: boolean): string {
+  if (isWrittenOff) {
+    return t`Sylo will finish this shortly. To cut it off now, remove this browser.`;
+  }
+  return code === "network"
+    ? t`Can't reach Sylo right now. Check your connection and try again.`
+    : t`Taking chats back didn't finish. Try again, or remove this browser to cut it off.`;
+}

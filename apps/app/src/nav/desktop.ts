@@ -9,7 +9,7 @@ export type MenuPlace = "computer-use" | "updates";
 export function onMenuBar(_open: (place: MenuPlace) => void) {}
 
 /** The kinds a notification click names (desktop.web.ts). */
-export type NotifiedKind = "message" | "card" | "task";
+export type NotifiedKind = "message" | "card" | "task" | "chat";
 
 export function onNotificationClick(_open: (kind: NotifiedKind) => void): () => void {
   return () => {};

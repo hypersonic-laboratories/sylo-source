@@ -131,7 +131,13 @@ export function AddSheet() {
                 </PressableScale>
               );
             })}
-            <Button label={t`Add ${chosen.length}`} onPress={() => void addChosen()} disabled={chosen.length === 0 || busy} loading={busy} block />
+            <Button
+              label={t({ message: `Add ${chosen.length}`, context: "a number of songs" })}
+              onPress={() => void addChosen()}
+              disabled={chosen.length === 0 || busy}
+              loading={busy}
+              block
+            />
           </>
         )}
         {line ? <ErrorLine text={line.text} /> : null}

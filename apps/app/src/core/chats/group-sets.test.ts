@@ -25,7 +25,7 @@ const member = (of: Uint8Array, since: number, invite?: number) => ({
 const group: ChatGroup = { maker: ana, members: [member(ana, 2), member(ben, 6, 4), member(cy, 10, 8)], invited: [], named: hash };
 const card = (of: Uint8Array, rotations = 0, n = 1): GroupCard => ({
   ...{ account: of, rotations, n, card: of, cut: { seq: 0, run: new Uint8Array(32) }, statement: { n: 0, id: of } },
-  ...{ line: of, held: 0 },
+  ...{ line: of, held: 0, current: true },
 });
 const cards = [card(ana), card(ben), card(cy)];
 const to = (...people: Uint8Array[]) => people.map((of) => ({ account: of, rotations: 0, n: 1, box: new Uint8Array(1) }));
@@ -71,6 +71,15 @@ describe("a group's key set", () => {
         cards: [card(ana), card(ben), { ...card(cy), held: null }],
       }),
     ).toBe("bad");
+    // a card past `held` counts on the line the signer has now, and not on one they had before, which ended
+    const past = { ...card(cy), statement: { n: 2, id: cy } };
+    expect(setStand(set(3, 10, to(ana, ben, cy), { by: { account: cy, rotations: 0, n: 1 } }), { ...facts, cards: [card(ana), card(ben), past] })).toBe("good");
+    expect(
+      setStand(set(3, 10, to(ana, ben, cy), { by: { account: cy, rotations: 0, n: 1 } }), {
+        ...facts,
+        cards: [card(ana), card(ben), { ...past, current: false }],
+      }),
+    ).toBe("bad");
     // a gone signer, even where the set still names them for an epoch before the mark
     expect(setStand(set(2, 10, to(ana, ben, cy), { by: { account: cy, rotations: 0, n: 1 } }), { ...facts, marks: [{ account: b64(cy), epoch: 1 }] })).toBe(
       "bad",
@@ -85,6 +94,12 @@ describe("a group's key set", () => {
     expect(setStand(set(3, 10, to(ana, ben), out), { ...facts, notes: [{ ...note, n: 5 }] })).toBe("bad");
     // a note no higher than the card in the log leaves nobody out
     expect(setStand(set(3, 10, to(ana, ben), out), { ...facts, notes: [note], cards: [card(ana), card(ben), card(cy, 1, 1)] })).toBe("note");
+    // held to their card at the set's entry (rule 45): once their new card with the note's count is in after it, the set that left them out stays good, as
+    // their own device, which reads it only after its card went in, must open it to take them back; a set at an entry their new card came before doesn't
+    const back = { ...facts, notes: [note], cards: [card(ana), card(ben), card(cy), card(cy, 1, 1)] };
+    expect(setStand(set(3, 10, to(ana, ben), out), { ...back, rotationsAt: () => 0 })).toBe("good");
+    expect(setStand(set(3, 10, to(ana, ben), out), { ...back, rotationsAt: () => 1 })).toBe("note");
+    expect(setStand(set(3, 10, to(ana, ben), out), back)).toBe("note");
   });
 
   test("hands on only what someone in it missed from their newest invite on", () => {

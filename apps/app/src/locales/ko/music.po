@@ -49,6 +49,7 @@ msgstr "재생목록에는 노래를 {songs}곡까지 담을 수 있어요."
 
 #. placeholder {0}: chosen.length
 #: src/apps/music/AddSheet.tsx
+msgctxt "a number of songs"
 msgid "Add {0}"
 msgstr "{0}곡 추가"
 
@@ -104,7 +105,7 @@ msgstr "취소"
 
 #: src/apps/music/NowPlayingScreen.tsx
 msgid "Clear"
-msgstr "비우기"
+msgstr "지우기"
 
 #: src/apps/music/words.ts
 msgid "Couldn’t read that song."
@@ -160,6 +161,7 @@ msgid "Go to artist"
 msgstr "아티스트로 이동"
 
 #: src/apps/music/MakeSheet.tsx
+msgctxt "a song's length"
 msgid "How long"
 msgstr "길이"
 
@@ -189,6 +191,7 @@ msgstr "가사"
 
 #: src/apps/music/LibraryScreen.tsx
 #: src/apps/music/ListScreen.tsx
+msgctxt "songs"
 msgid "Made by your Sylo"
 msgstr "내 사일로가 만든 곡"
 
@@ -266,7 +269,7 @@ msgstr "또는 내 사일로에게 보내 준 곡을 추가해 달라고 하세�
 
 #: src/apps/music/NowPlayingScreen.tsx
 msgid "Pause"
-msgstr "일시정지"
+msgstr "일시 중지"
 
 #: src/apps/music/ListScreen.tsx
 #: src/apps/music/Making.tsx
@@ -317,7 +320,7 @@ msgstr "음악에서 제거"
 
 #: src/apps/music/ListScreen.tsx
 msgid "Rename"
-msgstr "이름 바꾸기"
+msgstr "이름 변경"
 
 #: src/apps/music/NowPlayingScreen.tsx
 msgid "Repeat all"
@@ -389,7 +392,7 @@ msgstr "즐겨찾기에서 빼기"
 
 #: src/apps/music/words.ts
 msgid "That didn’t work. Try again."
-msgstr "잘 안 됐어요. 다시 시도해 주세요."
+msgstr "잘되지 않았어요. 다시 시도해 주세요."
 
 #: src/apps/music/words.ts
 msgid "That song is not in your Music any more."
@@ -433,6 +436,7 @@ msgid "Upbeat synth-pop about a road trip, female vocals"
 msgstr "드라이브 여행을 노래하는 경쾌한 신스팝, 여성 보컬"
 
 #: src/apps/music/MakeSheet.tsx
+msgctxt "who sings a song"
 msgid "Voice"
 msgstr "보컬"
 

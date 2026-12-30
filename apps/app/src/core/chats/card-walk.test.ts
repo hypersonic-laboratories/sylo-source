@@ -58,7 +58,7 @@ class World {
           : undefined,
       kept: {
         cardWalk: () => this.kept,
-        keepCardWalk: (walk) => {
+        keepCardWalk: async (walk) => {
           this.writes.push(walk);
           this.kept = walk;
           return true;

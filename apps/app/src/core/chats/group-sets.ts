@@ -3,7 +3,7 @@
 // and epochs is this, against the log this device checked, the line notes it checked itself and the gone marks the object shows.
 import type { ChatGroup, ChatKeySet } from "@sylo/crypto";
 import { sameBytes } from "./bytes.ts";
-import { b64, type GroupCard, type MemberEntry, newestCardOf } from "./group-log.ts";
+import { b64, cardCounts, type GroupCard, type MemberEntry, newestCardOf } from "./group-log.ts";
 
 /** The most `missed` in one set (rule 52); the rest follow in the sets after. */
 export const MOST_MISSED = 128;
@@ -19,6 +19,8 @@ export interface KnownEpoch {
   readonly opens: boolean;
   /** What its `missed` handed on, each `account:epoch`: an epoch handed to someone once isn't handed to them again. */
   readonly handed?: readonly string[];
+  /** Whom it left out (rule 44), each account. */
+  readonly out?: readonly string[];
 }
 
 /** A gone mark (rule 46): from the epoch after `epoch` on, the account is sealed to no more. */
@@ -61,6 +63,11 @@ export interface SetFacts {
   readonly cards: readonly GroupCard[];
   /** Every earlier epoch's set this device knows. */
   readonly epochs: readonly KnownEpoch[];
+  /**
+   * The count of lock-outs of `account`'s newest card in the log up to entry `n`, the set's: what someone left out is held to (rule 45). Without it, their
+   * newest card in the whole log, as for a set made now.
+   */
+  readonly rotationsAt?: (account: Uint8Array, n: number) => number | undefined;
 }
 
 /**
@@ -69,7 +76,7 @@ export interface SetFacts {
  */
 export type SetStand = "good" | "old" | "waits" | "note" | "bad";
 
-export function setStand(set: ChatKeySet, { group, marks, notes, cards, epochs }: SetFacts): SetStand {
+export function setStand(set: ChatKeySet, { group, marks, notes, cards, epochs, rotationsAt }: SetFacts): SetStand {
   if (group === undefined) {
     return "old";
   }
@@ -77,7 +84,7 @@ export function setStand(set: ChatKeySet, { group, marks, notes, cards, epochs }
     return "bad";
   }
   const stands = [
-    ...(set.out ?? []).map((left) => outStand(left, notes, cards)),
+    ...(set.out ?? []).map((left) => outStand(left, notes, rotationsAt?.(left.account, set.log.n) ?? newestCardOf(cards, left.account)?.rotations ?? 0)),
     ...(set.missed ?? []).map((missed) => missedStand(missed, set, group, epochs)),
   ];
   // the worst of them: bad, then note, then waits
@@ -94,7 +101,8 @@ function isSigner(set: ChatKeySet, group: ChatGroup, marks: readonly GoneMark[],
   const isOut = (set.out ?? []).some((each) => sameBytes(each.account, by.account));
   const to = set.to.find((each) => sameBytes(each.account, by.account));
   const card = cards.find((each) => sameBytes(each.account, by.account) && each.rotations === by.rotations && each.n === by.n);
-  const isHeld = card !== undefined && card.held !== null && card.statement.n <= card.held;
+  // on a line with `held` (rule 45), as `cardCounts` says: of a member who isn't the person's contact that is the line the newest invite names, held at 0
+  const isHeld = card !== undefined && cardCounts(card);
   return isMember && !goneFor(marks, set.epoch).has(b64(by.account)) && !isOut && to !== undefined && to.rotations === by.rotations && to.n === by.n && isHeld;
 }
 
@@ -106,10 +114,14 @@ function namesTheMembers(set: ChatKeySet, group: ChatGroup, marks: readonly Gone
   return named.length === new Set(named).size && named.length === members.length && members.every((account) => named.includes(account));
 }
 
-/** Someone left out stands only on a note this device checked, whose last statement is the one `out` names (rule 44, step 4). */
-function outStand(left: NonNullable<ChatKeySet["out"]>[number], notes: readonly CheckedNote[], cards: readonly GroupCard[]): SetStand {
-  const note = noteAbove(notes, cards, left.account);
-  if (note === undefined) {
+/**
+ * Someone left out stands only on a note this device checked, whose count of lock-outs is higher than that of their newest card in the log at the set's entry
+ * (`rotations`), and whose last statement is the one `out` names (rule 44, step 4; rule 45). A card of theirs that came in after the set, with the note's count,
+ * doesn't make it wrong: their own device reads it only once that card went in, and must open it to be taken back.
+ */
+function outStand(left: NonNullable<ChatKeySet["out"]>[number], notes: readonly CheckedNote[], rotations: number): SetStand {
+  const note = notes.find((each) => each.account === b64(left.account));
+  if (note === undefined || note.rotations <= rotations) {
     return "note";
   }
   return note.n === left.n && sameBytes(note.id, left.id) ? "good" : "bad";

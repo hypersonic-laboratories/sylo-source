@@ -12,7 +12,7 @@ const all = <T extends string>(members: Readonly<Record<T, true>>): readonly str
 const OWN = all<OwnState>({ sending: true, waiting: true, sent: true, failed: true });
 const ROWS = all<ChatRow["is"]>({ words: true, later: true, unchecked: true, update: true, removed: true, missing: true, differs: true });
 const LAST = all<LastLine["as"]>({ words: true, unread_here: true, removed: true, update: true, unchecked: true });
-const WHY = all<WhyNot>({ link_again: true, not_connected: true, closed: true, broken: true, update: true, shut: true });
+const WHY = all<WhyNot>({ link_again: true, not_connected: true, closed: true, broken: true, update: true, shut: true, elsewhere: true });
 const WAITS = all<NonNullable<Extract<Writing, { may: true }>["waits"]>>({ for_them: true, for_computer: true });
 const STANDS = { starting: true, open: true, shut: true, update: true, closed: true } satisfies Record<ChatsStand, true>;
 

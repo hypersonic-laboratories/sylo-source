@@ -46,9 +46,10 @@ case $1 in
     printf 'registry.example.invalid/sylo-rust@%s\\n' "\${digest}"
     ;;
   build)
-    printf 'module.sh build %s\\n' "$2" >>"\${STAND_IN_LOG}"
+    printf 'module.sh build %s\\n' "\${*:2}" >>"\${STAND_IN_LOG}"
     mkdir -p "$2"
-    printf 'module' >"$2/sylo_crypto.wasm"
+    # The key page's module with --key-page, and the Workers' release module without it.
+    if [[ \${3:-} == --key-page ]]; then printf 'module' >"$2/sylo_crypto_key_page.wasm"; else printf 'module' >"$2/sylo_crypto.wasm"; fi
     printf 'advisories ok, bans ok, licenses ok, sources ok\\nVetting Succeeded (44 fully audited, 3 partially audited, 76 exempted)\\n'
     printf 'sha256 %s\\ncommit %s, image registry.example.invalid/sylo-rust@%s\\n' "\${MODULE_SHA}" "$(git -C "\${root}" rev-parse HEAD)" "\${digest}"
     ;;
@@ -322,10 +323,10 @@ describe("apps/keys/sign-release.sh", () => {
     expect(result.output).toContain(`no new signature is needed: the release committed under ${RELEASES} is this commit's build. Nothing was signed.`);
     expect(result.status).toBe(0);
     const [install, reference, build = "", page, verify, ...more] = calls();
-    const [, work = ""] = build.match(/^module\.sh build (.+)\/module$/) ?? [];
+    const [, work = ""] = build.match(/^module\.sh build (.+)\/module --key-page$/) ?? [];
     expect([install, reference]).toEqual(["pnpm install --frozen-lockfile", "module.sh reference"]);
     expect(work).not.toBe("");
-    expect(page).toBe(`node apps/keys/build.mjs --env production --wasm ${work}/module/sylo_crypto.wasm`);
+    expect(page).toBe(`node apps/keys/build.mjs --env production --wasm ${work}/module/sylo_crypto_key_page.wasm`);
     expect(verify).toMatch(/^node apps\/keys\/src\/release\/cli\.ts verify --env production --dist \S+\/apps\/keys\/dist$/);
     expect(more).toEqual([]);
     expectUntouched();
@@ -402,11 +403,11 @@ describe("apps/keys/sign-release.sh", () => {
     expect(result.output).toContain(`Signed. The release is one commit on the branch keys-release/production-${short}; nothing was pushed.`);
     expect(result.status).toBe(0);
     const [install, reference, build = "", page, before, signing, after, ...more] = calls();
-    const [, work = ""] = build.match(/^module\.sh build (.+)\/module$/) ?? [];
+    const [, work = ""] = build.match(/^module\.sh build (.+)\/module --key-page$/) ?? [];
     const dist = `${repo}/apps/keys/dist`;
     const key = `${join(dir, "home")}/.config/sylo-app/keys-release/production-1.key`;
     expect([install, reference]).toEqual(["pnpm install --frozen-lockfile", "module.sh reference"]);
-    expect(page).toBe(`node apps/keys/build.mjs --env production --wasm ${work}/module/sylo_crypto.wasm`);
+    expect(page).toBe(`node apps/keys/build.mjs --env production --wasm ${work}/module/sylo_crypto_key_page.wasm`);
     expect(before).toBe(`node apps/keys/src/release/cli.ts verify --env production --dist ${dist}`);
     expect(signing).toBe(`node apps/keys/src/release/cli.ts sign --env production --dist ${dist} --key ${key} --same-as ${other}`);
     expect(after).toBe(before);

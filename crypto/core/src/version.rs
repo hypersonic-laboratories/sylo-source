@@ -23,4 +23,9 @@
 /// 6: its change `groups` (rules 384 to 388): the member entry and the check of a group's log, a group's key set with `out`, `missed` and its
 /// names, the names sealed in an invite and an entry, mentions, and a group's alerts. An app lists groups (`kinds=group`, the chats spec's rule
 /// 53) only on a core that reports this number or above: an older one checks no group's log.
-pub const CORE_VERSION: u32 = 6;
+///
+/// 7: its change `web-talk` (rules 389 to 391): the talk wrap, a web device's talk handle from the talk secret alone and that secret sealed at
+/// rest under the purpose `talk`, a talk card's `head`, and the check that the card is owed a turn. An app posts talk wraps and turns the card
+/// only on a core that reports this number or above, and a key page holds chats only on one. It asks nothing of the account's other devices: an
+/// older core ignores `head` (rule 93) and never reads a talk wrap, and the next device of this number turns a card an older one didn't.
+pub const CORE_VERSION: u32 = 7;

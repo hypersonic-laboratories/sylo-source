@@ -19,7 +19,9 @@
  * a card's menu: the account is the card's, and what was sent goes only while "Include what was sent" is on and as it is listed under it (./ReportItems.tsx).
  * Or /report-person?chat=<the chat's address>[&message=<a row's key>], from a chat (features/people-chats): the account is the chat's, and its messages go only
  * while "Include messages" is on and as they are listed: the held message of theirs and up to 20 before it, or with none their newest and 20 before it
- * (core/chats/reported.ts; the chats spec, rule 35).
+ * (core/chats/reported.ts; the chats spec, rule 35). Or /report-person?group=<the group's address>&message=<a row's key>, from a group: the account is the
+ * message's sender, and what goes is that message and up to 20 before it of the reporter's and the sender's alone, never another member's (the chats spec,
+ * rule 51; the backend API spec, rule 243).
  */
 
 import { Trans } from "@lingui/react/macro";
@@ -39,7 +41,7 @@ import { useSession } from "@/session/session";
 import { Button, Field, lastWordsTogether, PressableScale, Text } from "@/ui";
 import { ReportItems } from "./ReportItems";
 import { PERSON_NOTE_MAX, personReasons, personReport, REPORT_PERSON_WORDS, reportedCard, reportedPart, reportPersonProblem } from "./report";
-import { chatAccount, chatReads, chatReported, hasChats } from "./report-chat";
+import { chatAccount, chatReads, chatReported, groupReported, hasChats, reportedName } from "./report-chat";
 import { createReportItems, itemsToSend } from "./report-items";
 
 /** The account of the contact whose record id is `contact`, read from the person's own contacts; none when it isn't one of theirs. */
@@ -59,16 +61,24 @@ function cardNamed(id: string | undefined): { readonly card: RequestCard; readon
 
 export function ReportPersonSheet() {
   useLanguageUpdates();
-  const params = useLocalSearchParams<{ contact?: string; card?: string; chat?: string; message?: string }>();
+  const params = useLocalSearchParams<{ contact?: string; card?: string; chat?: string; group?: string; message?: string }>();
   // whom a report from a chat is about, by the person's own name for them, once the chat's messages were read; none where the session has no chats
   const [chatName, setChatName] = useState<string | undefined>(undefined);
-  const [isChat] = useState(() => params.chat !== undefined && hasChats());
+  const [isChat] = useState(() => (params.chat !== undefined || params.group !== undefined) && hasChats());
+  // a group's report is about the sender of the message held, read with its messages
+  const groupAccount = useRef<string | undefined>(undefined);
   // the card as the sheet opened: one whose record goes meanwhile is still reported, with what is listed
   const [opened] = useState(() => cardNamed(params.card));
   // each read of the chat's messages keeps its own part: exactly the list on screen goes, and only while it is listed
   const [reads] = useState(chatReads);
   const [items] = useState(() =>
     createReportItems(async () => {
+      if (isChat && params.group !== undefined) {
+        const found = groupReported(params.group, params.message);
+        groupAccount.current = found?.account;
+        setChatName(await reportedName(found));
+        return reads.read(found);
+      }
       if (isChat) {
         const whom = await chatAccount(params.chat);
         setChatName(whom?.name);
@@ -85,7 +95,8 @@ export function ReportPersonSheet() {
       return card === undefined ? undefined : reportedCard(card, itemsToSend(items.getState()));
     }
     if (isChat) {
-      const account = (await chatAccount(params.chat))?.account;
+      const account =
+        params.group !== undefined ? (groupAccount.current ?? groupReported(params.group, params.message)?.account) : (await chatAccount(params.chat))?.account;
       const shown = items.getState();
       const chat = itemsToSend(shown) === undefined ? undefined : reads.partOf(shown.read);
       return account === undefined ? undefined : { account, ...(chat === undefined ? {} : { chat }) };

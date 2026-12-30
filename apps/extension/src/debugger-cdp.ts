@@ -9,7 +9,7 @@ import { type DisplayInfo, PAGE_METRICS, placeAside } from "./display.ts";
 import { type FetchPattern, forDriver, Guard } from "./guard.ts";
 import { kindOf, PictureGate, StaleInput } from "./input-gate.ts";
 import { Ownership } from "./ownership.ts";
-import { idleTabs, openRefusal } from "./policy.ts";
+import { idleTabs, openRefusal, syloHosts } from "./policy.ts";
 import { DEFAULT_SETTINGS, LOCAL, type Settings } from "./remote-config.ts";
 import { ALL_RULE_IDS, networkRules } from "./rules.ts";
 
@@ -88,6 +88,8 @@ export interface DebuggerCdpOptions {
   readonly log: BrokerLog;
   /** A development build's hosts whose answer from a loopback address is tolerated; empty in a release build. */
   readonly loopbackHosts?: ReadonlySet<string>;
+  /** The app and key page origins the build adds to those every build refuses (app-origins.ts `refusedOrigins`): the guard and the network rules refuse them. */
+  readonly syloOrigins?: readonly string[];
   /** The debugger bar Chrome shows ("started debugging this browser") was closed, by a press on Cancel or by Chrome: the kill switch, which ends the link. */
   readonly onCancelled?: () => void;
   /** How long a tab may go without a command, with no call running and no view watching it, before the debugger is let go of (and the bar with it). */
@@ -208,6 +210,8 @@ export class DebuggerCdp implements CdpClient {
   readonly #loading = new Map<number, { readonly frames: Map<string, number>; readonly requests: Map<string, string> }>();
   /** Tabs the guard's gate is on: the network rules cover a tab only until it is. */
   readonly #gated = new Set<number>();
+  /** The Sylo app's and its key page's hosts, which the network rules block in every tab they cover (policy.ts `syloHosts`). */
+  readonly #syloHosts: ReadonlySet<string>;
   readonly #log: BrokerLog;
   readonly #onCancelled: (() => void) | undefined;
   /** Set once the bar was closed: no tab is made or attached until the link is made again. */
@@ -263,6 +267,7 @@ export class DebuggerCdp implements CdpClient {
       },
     });
     this.#log = options.log;
+    this.#syloHosts = syloHosts(options.syloOrigins ?? []);
     this.#onCancelled = options.onCancelled;
     this.#idleDetachMs = options.idleDetachMs;
     this.#wakeStepMs = options.wakeStepMs;
@@ -1704,7 +1709,7 @@ export class DebuggerCdp implements CdpClient {
   }
 
   // Network rules cover the gap before the gate: a tab of Sylo's that the debugger is not yet on (a pop-up has just opened) loads a document only from a
-  // public https address, as the gate would allow. Once the gate is on, the gate decides.
+  // public https address that is not the Sylo app's or its key page's, as the gate would allow. Once the gate is on, the gate decides.
   // Answers whether the write took.
   #rules(): Promise<boolean> {
     const written = this.#ruled
@@ -1723,7 +1728,7 @@ export class DebuggerCdp implements CdpClient {
   // The rules are written whole, with the old ones taken away: Chrome applies one call whole or not at all. A failure leaves what was, the safe way to fall short.
   async #writeRules(): Promise<void> {
     const tabIds = [...this.#tabs.keys()].filter((tabId) => !this.#gated.has(tabId));
-    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ALL_RULE_IDS, addRules: networkRules(tabIds) });
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ALL_RULE_IDS, addRules: networkRules(tabIds, this.#syloHosts) });
   }
 
   // Lets go of a tab: Sylo no longer drives, sees or counts it.
@@ -1836,7 +1841,13 @@ export class DebuggerCdp implements CdpClient {
     }
     if (method === "Target.attachedToTarget" && typeof params.sessionId === "string") {
       this.#children.set(params.sessionId, tabId);
-      void this.#guard.childAttached(tabId, params.sessionId, params.targetInfo as { targetId?: unknown; url?: unknown } | undefined);
+      // (held before its document runs, as the guard asks for every frame: the guard lets it run once its gate is on)
+      void this.#guard.childAttached(
+        tabId,
+        params.sessionId,
+        params.targetInfo as { targetId?: unknown; url?: unknown } | undefined,
+        params.waitingForDebugger === true,
+      );
     }
     if (source.sessionId === undefined && (method === "Page.frameNavigated" || method === "Page.frameStoppedLoading")) {
       void this.#refresh(tabId);

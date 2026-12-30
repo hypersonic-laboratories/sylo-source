@@ -23,17 +23,17 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { WebLength } from "@/core/pairing/devices";
 import type { ApprovePairingState } from "@/core/pairing/use-pairing";
-import type { AskingWords, HandsAskingWords, WebAskingWords } from "@/core/pairing/words";
+import { type AskingWords, type HandsAskingWords, type WebAskingWords, webDeviceTalkWords } from "@/core/pairing/words";
 import { layout, radius, typeScale, useTheme, withAlpha } from "@/design";
 import { useWideStep } from "@/features/onboarding/wide";
 import { useLanguageUpdates } from "@/i18n/Provider";
-import { Button, Field, PressableScale, Text, useFirstLine } from "@/ui";
+import { Button, Field, PressableScale, Switch, Text, useFirstLine } from "@/ui";
 import { PairActions, PairShell, type PairShellProps } from "./PairShell";
 import { cardLines, fitsPinned, lengthParts, PAIR } from "./pair-words";
 import { DoneMark } from "./parts";
 
 /** What the sheet shows: the approving side's state while something asks, and its words. */
-export type ApprovalView = Pick<ApprovePairingState, "step" | "length" | "computer" | "problem" | "ended" | "guests" | "access"> & {
+export type ApprovalView = Pick<ApprovePairingState, "step" | "length" | "computer" | "problem" | "ended" | "guests" | "access" | "talk"> & {
   readonly words?: AskingWords | WebAskingWords | HandsAskingWords;
 };
 
@@ -44,6 +44,8 @@ export interface ApprovalSheetProps {
   readonly onAccess?: (access: "full" | "guest") => void;
   /** The name typed for the computer a web login is for; absent where the sheet cannot take one. */
   readonly onName?: (text: string) => void;
+  /** Whether the computer asking gets the person's chats too, drawn where `view.talk` says the line is offered. */
+  readonly onTalk?: (on: boolean) => void;
   readonly onApprove: () => void;
   readonly onDecline: () => void;
   readonly onDone: () => void;
@@ -82,6 +84,7 @@ export function ApprovalSheet({
   onChoose,
   onAccess,
   onName,
+  onTalk,
   onApprove,
   onDecline,
   onDone,
@@ -143,6 +146,7 @@ export function ApprovalSheet({
         <AccessChoice chosen={view.access ?? "full"} disabled={busy} onChoose={onAccess} />
       ) : null}
       {lengths !== undefined && onName !== undefined ? <ComputerName value={view.computer ?? ""} disabled={busy} onChange={onName} /> : null}
+      {view.talk !== undefined && onTalk !== undefined ? <TalkLine on={view.talk} disabled={busy} onChange={onTalk} /> : null}
       {!choosing && "ending" in words && words.ending ? (
         <Text variant="footnote" color="tertiary" style={styles.caption}>
           {words.ending}
@@ -388,6 +392,24 @@ export function ComputerName({ value, disabled, onChange }: { readonly value: st
   );
 }
 
+/** The one line that gives the computer asking the person's chats too, on until they turn it off (the chats spec, rule 55, item 1). */
+export function TalkLine({ on, disabled, onChange }: { readonly on: boolean; readonly disabled: boolean; readonly onChange: (on: boolean) => void }) {
+  useLanguageUpdates();
+  const { colors } = useTheme();
+  const words = webDeviceTalkWords();
+  return (
+    <View style={[styles.card, styles.talk, { backgroundColor: colors.bg.sheetWell }]}>
+      <View style={styles.talkText}>
+        <Text variant="body">{words.label}</Text>
+        <Text variant="footnote" color="secondary">
+          {words.line}
+        </Text>
+      </View>
+      <Switch value={on} disabled={disabled} onValueChange={onChange} accessibilityLabel={words.label} accessibilityHint={words.line} />
+    </View>
+  );
+}
+
 function Length({ label, chosen, disabled, onPress }: { label: string; chosen: boolean; disabled: boolean; onPress: () => void }) {
   const { colors } = useTheme();
   const { name, time } = lengthParts(label);
@@ -454,4 +476,6 @@ const styles = StyleSheet.create({
   lengthName: { flex: 1 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 52 },
   check: { width: 20, alignItems: "center" },
+  talk: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
+  talkText: { flex: 1, minWidth: 0, gap: 2 },
 });

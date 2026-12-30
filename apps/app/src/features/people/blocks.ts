@@ -10,6 +10,7 @@ import { t } from "@lingui/core/macro";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Block, PeopleBackend } from "@/core/people/backend";
 import type { People } from "@/core/people/people";
+import { groupsFollowPeople } from "@/features/people-chats/groups-follow-people";
 import { i18n } from "@/i18n";
 
 /**
@@ -106,6 +107,8 @@ export function createBlocks(
       const answer = await source.unblock(account);
       if (answer.ok) {
         set({ unblocking: undefined, blocks: get().blocks.filter((block) => block.account !== account) });
+        // their messages in the person's groups unfold
+        groupsFollowPeople();
         // the name kept for the list goes with the block: nothing of the person stays behind
         void links?.()
           ?.forgetBlockedName(account)

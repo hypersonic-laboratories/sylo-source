@@ -17,7 +17,15 @@ type Queryable = Pick<pg.Pool, "query">;
  */
 export const WEB_VAULT_ROUTES: Readonly<
   Partial<
-    Record<RouteName, (asked: { readonly device: string; readonly params: Readonly<Record<string, string | number>>; readonly body: unknown }) => boolean>
+    Record<
+      RouteName,
+      (asked: {
+        readonly device: string;
+        readonly account: string;
+        readonly params: Readonly<Record<string, string | number>>;
+        readonly body: unknown;
+      }) => boolean
+    >
   >
 > = {
   // The chain is public data (crypto objects rule 66); a web device must read it to know what it may open.
@@ -27,9 +35,20 @@ export const WEB_VAULT_ROUTES: Readonly<
   get_record: ({ params }) => params.scope === "vault",
   // Its own wraps, never another device's (rule 149).
   get_scope_wraps: ({ device, params }) => params.device === device,
+  // Its own talk wraps, never another device's (rule 244, from change `talk-wraps`): only a web device is given any, and it reads them itself.
+  get_talk_wraps: ({ device, params }) => params.device === device,
+  // Its own account's record, for the account's newest talk card (rules 204 and 237), never another account's: the key page checks that card on its
+  // own chain and makes nothing under an older one (client protocol rule 1176). The rest of the record is the account's own line and card, which any
+  // related account is served; nothing of it is a scope's.
+  get_person: ({ account, params }) => account !== "" && params.account === account,
   // Its own registration, as the platform `web` (rule 24).
   put_device: ({ device, params, body }) => params.device === device && typeof body === "object" && body !== null && Reflect.get(body, "platform") === "web",
 };
+
+/** An id as the table's conditions compare it, base64url, or "" for none, which no path names. */
+function namedOrNone(id: Uint8Array | null | undefined): string {
+  return id === null || id === undefined ? "" : encodeBase64url(id);
+}
 
 function sameId(a: Uint8Array, b: Uint8Array): boolean {
   return Buffer.from(a).equals(b);
@@ -95,7 +114,7 @@ export async function isRetired(db: Queryable, userId: string, device: Uint8Arra
 export async function webDeviceRefusal(
   db: Queryable,
   core: Core,
-  user: { readonly id: string },
+  user: { readonly id: string; readonly account: Uint8Array | null },
   request: {
     readonly device: Uint8Array | null | undefined;
     readonly session: { readonly web: boolean; readonly device: Uint8Array | null } | undefined;
@@ -133,6 +152,6 @@ export async function webDeviceRefusal(
     return undefined;
   }
   const allowed = WEB_VAULT_ROUTES[request.route];
-  const named = device === null || device === undefined ? "" : encodeBase64url(device);
-  return allowed?.({ device: named, params: request.params, body: request.body }) === true ? undefined : refusal("proof_refused", "wrong_device");
+  const asked = { device: namedOrNone(device), account: namedOrNone(user.account), params: request.params, body: request.body };
+  return allowed?.(asked) === true ? undefined : refusal("proof_refused", "wrong_device");
 }

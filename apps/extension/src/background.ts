@@ -62,6 +62,8 @@ declare const __SYLO_SELF_RELOAD__: SelfReloadChoice | undefined;
 
 // Build-written: the web app origins that may ask which computer this is.
 declare const __SYLO_APP_ORIGINS__: readonly string[] | undefined;
+// Build-written: the app and key page origins Sylo's own tabs refuse (app-origins.ts `refusedOrigins`). The guard refuses production's and staging's without them.
+declare const __SYLO_REFUSED_ORIGINS__: readonly string[] | undefined;
 
 // The popup's port is listened on in the worker's first turn, as Chrome wakes a stopped worker only for listeners registered then.
 const build = pairBuild();
@@ -153,6 +155,7 @@ async function main(): Promise<void> {
     log,
     settings: remote.settings,
     loopbackHosts: new Set(dev?.loopbackHosts ?? []),
+    syloOrigins: typeof __SYLO_REFUSED_ORIGINS__ === "undefined" ? [] : __SYLO_REFUSED_ORIGINS__,
     onCancelled: () => runner?.cancelled(),
   });
   const wire = wireViews({

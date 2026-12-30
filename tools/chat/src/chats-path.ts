@@ -64,8 +64,8 @@ export interface ChatsPathInput {
   readonly pause?: (ms: number) => Promise<void>;
 }
 
-/** A step that needs what an earlier one didn't leave. */
-class NotRun extends Error {
+/** A step that needs what an earlier one didn't leave, or that can't be run where the run is. */
+export class NotRun extends Error {
   override readonly name = "NotRun";
 }
 
@@ -75,10 +75,10 @@ export class NotChecked extends Error {
 }
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
-const holds = (one: ScriptedPerson, two: ScriptedPerson): boolean => one.state.contacts[two.account] !== undefined;
+export const holds = (one: ScriptedPerson, two: ScriptedPerson): boolean => one.state.contacts[two.account] !== undefined;
 
 /** What a failed step saw, in words with no content: this harness's own errors say so, and of any other only its kind is told. */
-function seenIn(error: unknown): string {
+export function seenIn(error: unknown): string {
   const own = [PeopleError, NotRun, NotChecked, SocketRefused, LabFailure].some((kind) => error instanceof kind);
   return own && error instanceof Error ? error.message || error.name : `stopped on ${error instanceof Error ? error.name : "something thrown"}`;
 }
@@ -326,38 +326,7 @@ export class ChatsPath {
 
   /** Links the two by an invite of `a`'s, as two people do. Each of them invites once in a run: an account makes 5 invites on its first day (rule 186). */
   async #link(a: ScriptedPerson, b: ScriptedPerson): Promise<void> {
-    for (const [each, other] of [
-      [a, b],
-      [b, a],
-    ] as const) {
-      if (each.state.blocked[other.account] !== undefined) {
-        await each.unblock(other.account);
-      }
-      if (holds(each, other)) {
-        await each.remove(other.account);
-      }
-    }
-    const { id, link } = await a.invite();
-    let isLinked = false;
-    try {
-      let last = (await b.join(link)).at(-1) ?? "";
-      for (let tried = 0; tried < LINK_TRIES && !isLinked; tried += 1) {
-        last = (await a.sync()).at(-1) ?? last;
-        isLinked = holds(a, b) && holds(b, a);
-        if (!isLinked) {
-          await this.#pause(500);
-        }
-      }
-      if (!isLinked) {
-        throw new PeopleError(`the two didn't get linked: ${last}`);
-      }
-      await b.sync();
-    } finally {
-      // An invite that linked nobody, the join refused or thrown, is no use to anyone: it goes.
-      if (!isLinked) {
-        await a.cancelInvite(id);
-      }
-    }
+    await linkByInvite(a, b, this.#pause);
   }
 
   async #first(): Promise<string> {
@@ -900,6 +869,42 @@ export class ChatsPath {
     const old = await this.#server.messages(pass, side.chat);
     const before = old.ok ? "still reads" : `is ${this.#refusal(old, "the pass from before the link went", "no_pass")}`;
     return `after ${seconds(Date.now() - from)} with no link a pass is ${answer.ok ? `to ${answer.value.can}` : answer.code}, and the one from before ${before}`;
+  }
+}
+
+/** Links two people by an invite of `a`'s, as two people do: a block or a link either had before goes first. */
+export async function linkByInvite(a: ScriptedPerson, b: ScriptedPerson, pause: (ms: number) => Promise<void>): Promise<void> {
+  for (const [each, other] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    if (each.state.blocked[other.account] !== undefined) {
+      await each.unblock(other.account);
+    }
+    if (holds(each, other)) {
+      await each.remove(other.account);
+    }
+  }
+  const { id, link } = await a.invite();
+  let isLinked = false;
+  try {
+    let last = (await b.join(link)).at(-1) ?? "";
+    for (let tried = 0; tried < LINK_TRIES && !isLinked; tried += 1) {
+      last = (await a.sync()).at(-1) ?? last;
+      isLinked = holds(a, b) && holds(b, a);
+      if (!isLinked) {
+        await pause(500);
+      }
+    }
+    if (!isLinked) {
+      throw new PeopleError(`the two didn't get linked: ${last}`);
+    }
+    await b.sync();
+  } finally {
+    // An invite that linked nobody, the join refused or thrown, is no use to anyone: it goes.
+    if (!isLinked) {
+      await a.cancelInvite(id);
+    }
   }
 }
 

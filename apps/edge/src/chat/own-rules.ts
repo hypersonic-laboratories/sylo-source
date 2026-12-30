@@ -33,26 +33,22 @@ export const OUT_KEPT_MS = 2_592_000_000;
 /** How long a page of the account's own line, read for a line note, is given again to the groups that ask after the same statement (rule 44). */
 export const NOTE_KEPT_MS = 60_000;
 
-/** What the own object knows when a device asks for a pass (rules 6 and 7). */
+/**
+ * What the own object knows when a device asks for a pass (rule 7). Whoever asks passed rule 6's steps 3 and 4 already: a full device, or from 1.7 a web device the
+ * newest head lists, before its `until` and not retired. So the vectors' input `full`, which from 1.7 stands for either, is always true here and decides nothing.
+ */
 export interface PassFacts {
-  /** The device isn't a web device. */
-  readonly full: boolean;
   /** The person holds a contact row that names the other account. */
   readonly contact: boolean;
   readonly restricted: boolean;
   readonly terms: boolean;
-  /** The person's Sylo lives on their computer (rule 17). */
-  readonly home: boolean;
-  /** The person's list holds the chat, shown or not. */
+  /** The person's list holds the chat, shown or not. Where their Sylo lives counts for nothing: from 1.6 a relay gives a pass that sends as the cloud does (rule 7). */
   readonly listed: boolean;
 }
 
-/** Which pass is due (rule 7), or why there is none (rule 6, steps 4 and 7). */
-export function passKind(facts: PassFacts): PassKind | "full_device_required" | "no_contact" {
-  if (!facts.full) {
-    return "full_device_required";
-  }
-  if (facts.contact && facts.terms && !facts.restricted && !facts.home) {
+/** Which pass is due (rule 7), or why there is none (rule 6, step 7). */
+export function passKind(facts: PassFacts): PassKind | "no_contact" {
+  if (facts.contact && facts.terms && !facts.restricted) {
     return "send";
   }
   return facts.listed ? "read" : "no_contact";
@@ -84,9 +80,9 @@ export interface Pause {
 }
 
 /**
- * The pause at the head `seq`, which says of itself whether it names a home. A chat takes one word for each number, and only a higher one. So the number is the
- * head's own, but where the chain gave way to another (the crypto objects spec, rule 341) and a head that says otherwise has a number that was used before: then
- * it is the next one that wasn't.
+ * The pause at the head `seq`. From 1.6 no own object sets one (rule 17): `paused` is always false, and this lifts one set before. A chat takes a notice for each
+ * number, and only a higher one. So the number is the head's own, but where the chain gave way to another (the crypto objects spec, rule 341) and the head has a
+ * number that was used before: then it is the next one that wasn't.
  */
 export function pauseAt(was: Pause | undefined, paused: boolean, seq: number): Pause {
   if (was === undefined) {

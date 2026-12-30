@@ -14,6 +14,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { CARD_CREATURES, type CardCreature, type ContactKeys, drawnCreature } from "@/core/people/contact-store";
 import type { Label } from "@/core/people/link-records";
 import { cardNameProblem, type MyCard, type MyPhoto, type People, type PeopleView, type SafetyCode } from "@/core/people/people";
+import { groupsFollowPeople } from "@/features/people-chats/groups-follow-people";
 import { INVITE_WORDS } from "./invite-words";
 import { PAGE_WORDS } from "./page-link-words";
 import { cardBirthday } from "./people-model";
@@ -300,6 +301,8 @@ export function createContactPage(people: People, id: string, { say = quiet }: {
         if (answer.ok) {
           put({ confirming: undefined, left: true });
           if (live) say(act === "remove" ? PEOPLE_WORDS.removed(name) : PEOPLE_WORDS.blocked(name));
+          // a block, or a contact gone: invites and folded messages in the person's groups follow
+          groupsFollowPeople();
           return;
         }
         failed(answer.code);

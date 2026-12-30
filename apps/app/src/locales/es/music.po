@@ -49,6 +49,7 @@ msgstr "Una lista de reproducción guarda {songs} canciones."
 
 #. placeholder {0}: chosen.length
 #: src/apps/music/AddSheet.tsx
+msgctxt "a number of songs"
 msgid "Add {0}"
 msgstr "Añadir {0}"
 
@@ -104,7 +105,7 @@ msgstr "Cancelar"
 
 #: src/apps/music/NowPlayingScreen.tsx
 msgid "Clear"
-msgstr "Vaciar"
+msgstr "Borrar"
 
 #: src/apps/music/words.ts
 msgid "Couldn’t read that song."
@@ -160,6 +161,7 @@ msgid "Go to artist"
 msgstr "Ir al artista"
 
 #: src/apps/music/MakeSheet.tsx
+msgctxt "a song's length"
 msgid "How long"
 msgstr "Duración"
 
@@ -189,6 +191,7 @@ msgstr "Letra"
 
 #: src/apps/music/LibraryScreen.tsx
 #: src/apps/music/ListScreen.tsx
+msgctxt "songs"
 msgid "Made by your Sylo"
 msgstr "Hechas por tu Sylo"
 
@@ -238,7 +241,7 @@ msgstr "Aún no hay canciones aquí."
 
 #: src/apps/music/LibraryScreen.tsx
 msgid "Nothing here yet."
-msgstr "Aún no hay nada aquí."
+msgstr "Todavía no hay nada aquí."
 
 #: src/apps/music/NowPlayingScreen.tsx
 msgid "Nothing is playing."
@@ -266,7 +269,7 @@ msgstr "O pídele a tu Sylo que añada una canción que le envíes."
 
 #: src/apps/music/NowPlayingScreen.tsx
 msgid "Pause"
-msgstr "Pausa"
+msgstr "Pausar"
 
 #: src/apps/music/ListScreen.tsx
 #: src/apps/music/Making.tsx
@@ -317,7 +320,7 @@ msgstr "Quitar de Música"
 
 #: src/apps/music/ListScreen.tsx
 msgid "Rename"
-msgstr "Renombrar"
+msgstr "Cambiar nombre"
 
 #: src/apps/music/NowPlayingScreen.tsx
 msgid "Repeat all"
@@ -433,6 +436,7 @@ msgid "Upbeat synth-pop about a road trip, female vocals"
 msgstr "Synth-pop animado sobre un viaje por carretera, voz femenina"
 
 #: src/apps/music/MakeSheet.tsx
+msgctxt "who sings a song"
 msgid "Voice"
 msgstr "Voz"
 

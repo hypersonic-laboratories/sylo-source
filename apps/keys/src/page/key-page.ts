@@ -6,12 +6,16 @@
 // The device is held only at the end of an unlock that no lock overtook. Everything derived is dropped on every other path: a refusal, a
 // throw, or a lock that came while the person was answering the passkey prompt, which the lock wins. A lock reaches an unlock still under way
 // and drops what it has where it stands: the ceremony checks the lock after each of its awaits and opens nothing after one.
+//
+// From change `key-page-chats` (client protocol rule 1176) the unlock's one PRF output also makes the key of the purpose `talk`, which opens the talk
+// secrets the device kept (chats.ts); the page then reads its talk wraps. The talk handles are dropped with the rest at every lock.
 
 import type { SyloCrypto } from "@sylo/crypto";
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import { type Background, makeUnlockKey } from "./background.ts";
 import { sameBytes, toBase64url, wipe } from "./bytes.ts";
 import type { Ceremonies, ClickLike, Words } from "./ceremony.ts";
+import { ChatKeys, type ChatsOutcome } from "./chats.ts";
 import type { LockStatementInput, WebDeviceCore } from "./core.ts";
 import { Device, DeviceRemoved, decodeScopes, decodeSession, RefreshFailed, STORED, type UnlockedVault } from "./device.ts";
 import { runJoin } from "./join.ts";
@@ -19,7 +23,7 @@ import { type Clock, IdleLock, type Timers } from "./lock.ts";
 import { type HeldLock, type PrfSource, WebLockCustody } from "./lock-custody.ts";
 import type { LockedRelay } from "./locked-relay.ts";
 import { type Asserted, assertionOptions, type Bytes, readAssertion } from "./passkey.ts";
-import { type Code, type Result, type SignAsk, type State, signable } from "./protocol.ts";
+import { type ChatsAsk, type Code, type Result, type SignAsk, type State, signable } from "./protocol.ts";
 import type { Relay } from "./relay.ts";
 import { resendPending, signRetire, wipeKeepingRetire } from "./retire.ts";
 import type { Button, Sheet } from "./sheet.ts";
@@ -100,6 +104,8 @@ export class KeyPage {
   readonly #lock: IdleLock;
   readonly #now: () => number;
   #vault: Device | undefined;
+  /** The unlocked device's talk handles (rule 1176): dropped with it at every lock. */
+  #chats: ChatKeys | undefined;
   /** The device an unlocked page's keys were derived for, to compare with the store's. */
   #vaultDevice: Uint8Array | undefined;
   /** The id of this device's own passkey credential, opened at the unlock: what the check before a sign-in must find in an assertion. Dropped at the lock. */
@@ -382,6 +388,8 @@ export class KeyPage {
     // One output, two purposes: both keys from it, then it is wiped.
     const unlockKey = crypto.restKey({ prf: asserted.prf, id: device, purpose: "unlock" });
     const vaultKey = crypto.restKey({ prf: asserted.prf, id: device, purpose: "vault" });
+    // The third purpose, for a module that holds chats: one that doesn't make it leaves the page without chats, never without its unlock.
+    const talkKey = core.talk === undefined ? undefined : crypto.restKey({ prf: asserted.prf, id: device, purpose: "talk" });
     wipe(asserted.prf);
     const keys: { drop(): void }[] = [];
     if (unlockKey.ok) {
@@ -389,6 +397,9 @@ export class KeyPage {
     }
     if (vaultKey.ok) {
       keys.push(vaultKey.restKey);
+    }
+    if (talkKey?.ok === true) {
+      keys.push(talkKey.restKey);
     }
     this.#pending = keys;
     let held = false;
@@ -450,13 +461,28 @@ export class KeyPage {
         }
         throw error;
       }
+      // The chats hold up nothing of the unlock: a module, a store or a backend without them leaves the page unlocked with none.
+      const chats =
+        core.talk === undefined || talkKey?.ok !== true
+          ? undefined
+          : await ChatKeys.open({
+              talk: core.talk,
+              vault: unlocked,
+              rest: talkKey.restKey,
+              store,
+              relay: this.#deps.relay,
+              now: this.#now,
+              ...(this.#deps.clock === undefined ? {} : { clock: this.#deps.clock }),
+            });
       if (!live()) {
+        chats?.drop();
         unlocked.drop();
         held = true;
         return refuse("locked");
       }
       held = true;
       this.#vault = unlocked;
+      this.#chats = chats;
       this.#vaultDevice = new Uint8Array(device);
       this.#credentialId = new Uint8Array(asserted.credentialId);
       this.#pending = [];
@@ -504,6 +530,9 @@ export class KeyPage {
     this.#deps.sheet.clear();
     const had = this.#vault;
     this.#vault = undefined;
+    // The talk secrets and every chat secret they opened go first (rule 917): no chat op is answered after this.
+    this.#chats?.drop();
+    this.#chats = undefined;
     this.#vaultDevice = undefined;
     this.#credentialId = undefined;
     for (const key of this.#pending) {
@@ -891,6 +920,64 @@ export class KeyPage {
     }
     wipe(asserted.prf);
     return sameBytes(asserted.credentialId, credential) ? asserted : "wrong_passkey";
+  }
+
+  // ---- chats -----------------------------------------------------------------------------------------------------------------------
+
+  /**
+   * A chat op of client protocol rule 1176, answered only while the page is unlocked and holds talk secrets: `locked`, or `no_chats` for a page with no
+   * device, with none given or with its chats taken back from this device's id. What comes back is what was opened or made, never a key.
+   */
+  async chats(ask: ChatsAsk): Promise<Outcome> {
+    this.#expire();
+    const chats = this.#chats;
+    if (this.#vault === undefined) {
+      return refuse(await this.#lockedChats());
+    }
+    if (chats === undefined) {
+      return refuse("no_chats");
+    }
+    const generation = this.#generation;
+    const done = await this.#chatOp(chats, ask);
+    if (this.#generation !== generation || this.#vault === undefined) {
+      return refuse("locked");
+    }
+    if (!done.ok) {
+      return refuse(done.code);
+    }
+    const answer = this.#unlockedResult();
+    return answer.ok ? { ok: true, result: { ...answer.result, chats: done.chats } } : answer;
+  }
+
+  #chatOp(chats: ChatKeys, ask: ChatsAsk): ChatsOutcome | Promise<ChatsOutcome> {
+    switch (ask.op) {
+      case "talk_numbers":
+        return chats.numbers();
+      case "talk_open":
+        return chats.open(ask.talk, ask.items);
+      case "talk_make":
+        return chats.make(ask.card, ask.make);
+      case "chats_seal":
+        return chats.seal(ask.slot, ask.plaintext);
+      case "chats_open":
+        return chats.openSlot(ask.slot, ask.envelope);
+      case "chat_proof":
+        return chats.proof(ask.method, ask.target, ask.body);
+    }
+  }
+
+  /** What a locked page says to a chat op: `no_chats` with no device, or once this device's chats were taken back; `locked` otherwise. */
+  async #lockedChats(): Promise<Code> {
+    try {
+      const device = await this.#device();
+      if (device === undefined) {
+        return "no_chats";
+      }
+      const refused = await this.#deps.store.get(STORED.talkRefused);
+      return refused !== undefined && sameBytes(refused, device) ? "no_chats" : "locked";
+    } catch {
+      return "locked";
+    }
   }
 
   #unlockedResult(): Outcome {

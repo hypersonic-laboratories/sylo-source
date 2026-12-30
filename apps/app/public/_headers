@@ -21,11 +21,21 @@
 #  - frame-ancestors names HQ (https://admin.sylo.im), the team's company dashboard, and no other site: HQ opens the person's own Sylo beside it with a
 #    question in the composer (`?ask=`, which is only ever put there, never sent). A browser that reads frame-ancestors ignores X-Frame-Options, which
 #    stays DENY for one that doesn't, so it frames nothing. Staging and production both take HQ's one origin; HQ has no staging of its own.
+#
+# Cross-Origin-Opener-Policy same-origin-allow-popups: a page of another site that opens the app (`window.open`) gets a handle that reads closed and
+# reaches nothing, so it can't navigate the app's tab, postMessage it or count its frames. Windows the app opens itself keep working: a connector's
+# consent window (core/connect/consent-web.ts) still opens, and its return to /connected now always loads apart from its opener (as it already did
+# after a provider with a policy of its own, such as Slack) and still closes itself, since nothing there needs `opener`. Frames ignore the header
+# (only a tab's top page has an opener policy), so the key page's frame and HQ's frame of the app are unchanged; Stripe's page is a same-tab visit,
+# and the extension talks by chrome.runtime, not a window. Every path takes it, the frames' hosts too (they ignore it inside a frame, and a tab opened
+# at one directly is the app's like any other), and production's build serves it unchanged (scripts/web-headers.mjs rewrites only the two lines that
+# name addresses).
 /*
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
   Permissions-Policy: camera=(), microphone=(self), clipboard-read=(self), clipboard-write=(self), publickey-credentials-create=(self "https://keys.sylo.im" "https://keys.staging.sylo.im"), publickey-credentials-get=(self "https://keys.sylo.im" "https://keys.staging.sylo.im"), geolocation=(), payment=(), usb=(), serial=(), hid=()
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://edge.staging.sylo.im; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: https://*.up.railway.app https://app-api.sylo.im https://edge.staging.sylo.im wss://edge.staging.sylo.im; worker-src 'self' blob:; frame-src 'self' blob: https://keys.sylo.im https://keys.staging.sylo.im; manifest-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors https://admin.sylo.im
 

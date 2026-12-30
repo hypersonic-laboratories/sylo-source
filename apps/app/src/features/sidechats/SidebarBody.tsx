@@ -10,6 +10,8 @@
  *   │  ◌ Main chat · ◌ Ideas · …    │   Create an app. A long press lifts a row to reorder it, onto or off the bar. Beside the page the rail holds
  *   │                               │   the apps (nav/sylonav/Rail.web.tsx), and the sidebar starts with the side chats
  *   │ ───────────────────────────── │
+ *   │ PEOPLE                     ›  │   the latest chats with people where this device has chats (features/people-chats/SidebarPeople): a phone, and the
+ *   │  (SL) Sam Lee            Wed  │   desktop window behind its own switch; › is the Chats page. In the window a chat opens in Chat's main column
  *   │ SIDE CHATS                 ▤  │   the archive icon swaps the list for the archived chats, under "Archived" (when there are some); tapped again, back
  *   │  Plan the Lisbon weekend      │   side chats: pinned first, then the newest. Press and hold: the row lifts and its menu opens (rename, pin, archive, delete)
  *   │                               │
@@ -36,6 +38,7 @@ import { appLabel } from "@/features/apps/label";
 import { useAskThreads } from "@/features/chat/approval/source";
 import { useGhostOpen } from "@/features/chat/ghost/lifetime";
 import { ThisMacRow } from "@/features/hands/ThisMac";
+import { usePane } from "@/features/people-chats/desk-pane";
 import { SidebarPeople } from "@/features/people-chats/SidebarPeople";
 import { useListMotion } from "@/features/things/motion";
 import { useRowHeld } from "@/features/things/row-held";
@@ -121,9 +124,12 @@ export function SidebarBody({ open, docked = false, onHide }: SidebarBodyProps) 
   // the archive's list stands in for the side chats, so it was easy to miss below a long list; unarchiving the last one comes back out of it
   const showArchived = archiveOpen && archivedCount > 0;
   const ghost = useGhostOpen();
+  // the desktop window: a chat with a person open in Chat's main column (features/people-chats/desk-pane.ts) stands over your Sylo's chat, so neither the
+  // main chat nor a side chat is the chat on screen; the People row of the one open is lit instead
+  const isPaneUp = usePane((s) => s.shown !== null);
   const rows = useMemo(
-    () => chatListRows({ threads, current, tab, mainUnread, showArchived, ghost }),
-    [threads, current, tab, mainUnread, showArchived, ghost],
+    () => chatListRows({ threads, current, tab: isPaneUp ? null : tab, mainUnread, showArchived, ghost }),
+    [threads, current, tab, isPaneUp, mainUnread, showArchived, ghost],
   );
   // the other list starts from its top: the scroller kept the offset of the one it replaced
   useEffect(() => {
@@ -342,7 +348,8 @@ export function SidebarBody({ open, docked = false, onHide }: SidebarBodyProps) 
                       <View testID="sidebar-own-pending" />
                     ) : (
                       <>
-                        {docked ? null : <SidebarPeople />}
+                        {/* the chats with people, where this device has them (a phone; the desktop window behind its switch): none, and nothing is drawn */}
+                        <SidebarPeople open={open} docked={docked} />
                         <SectionLabel
                           trailing={
                             <>

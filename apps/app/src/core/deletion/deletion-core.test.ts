@@ -297,4 +297,38 @@ describe("a read that crosses an ask or a cancel", () => {
     expect(core.getSnapshot().busy).toBeUndefined();
     core.dispose();
   });
+
+  it("hands on the groups only once the person's check passed, and asks nothing when some couldn't be (chats spec, rule 47)", async () => {
+    const order: string[] = [];
+    const checked: DeletingDevice = {
+      ...device,
+      presenceRequestProof: async () => {
+        order.push("check");
+        return { ok: true, proof: new Uint8Array([1, 2, 3]) };
+      },
+    };
+    const { backend, core } = setUp(new SessionRefusals(), checked);
+    expect(
+      await core.ask(async () => {
+        order.push("hand on");
+        return false;
+      }),
+    ).toEqual({ ok: false, problem: "groups_unreached" });
+    expect(order).toEqual(["check", "hand on"]);
+    // nothing was asked of the backend
+    expect(backend.deletion).toBeUndefined();
+    // a check the person cancelled hands nothing on
+    const cancelled: DeletingDevice = { ...device, presenceRequestProof: async () => ({ ok: false, reason: "cancelled" }) };
+    let handed = false;
+    const other = setUp(new SessionRefusals(), cancelled).core;
+    await other.ask(async () => {
+      handed = true;
+      return true;
+    });
+    expect(handed).toBe(false);
+    // handed on, the deletion is asked for
+    expect(await core.ask(async () => true)).toEqual({ ok: true });
+    core.dispose();
+    other.dispose();
+  });
 });

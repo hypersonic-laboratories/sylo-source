@@ -179,6 +179,8 @@ export interface BackendOptions {
   readonly peopleTestPairs?: readonly (readonly [Uint8Array, Uint8Array])[];
   /** How many `get_person` requests an account makes in an hour: the spec's 600 unless given. */
   readonly personReadsPerHour?: number;
+  /** How many reads of its own record a web device makes in an hour: the spec's 1200 unless given. */
+  readonly personWebReadsPerHour?: number;
   /** How many `put_line` requests an account makes in an hour: the spec's 60 unless given. */
   readonly lineAttemptsPerHour?: number;
   /** Sign-in codes at the edition's own limits, or `raised` to 1,000 a window or more: for a test that signs many in and tests none of those limits. */
@@ -200,9 +202,14 @@ function testPairsOf(options: BackendOptions): readonly (readonly [Uint8Array, U
   return options.peopleTestPairs ?? [];
 }
 
-function personLimitsOf(options: BackendOptions): { readonly personReadsPerHour?: number; readonly lineAttemptsPerHour?: number } {
+function personLimitsOf(options: BackendOptions): {
+  readonly personReadsPerHour?: number;
+  readonly personWebReadsPerHour?: number;
+  readonly lineAttemptsPerHour?: number;
+} {
   return {
     ...(options.personReadsPerHour === undefined ? {} : { personReadsPerHour: options.personReadsPerHour }),
+    ...(options.personWebReadsPerHour === undefined ? {} : { personWebReadsPerHour: options.personWebReadsPerHour }),
     ...(options.lineAttemptsPerHour === undefined ? {} : { lineAttemptsPerHour: options.lineAttemptsPerHour }),
   };
 }

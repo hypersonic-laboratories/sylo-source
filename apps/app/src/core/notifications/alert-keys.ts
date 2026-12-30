@@ -5,7 +5,8 @@
 // own background task, which reads it from the key module's blobs. Whoever gets the item open reads the first words of alerts to come, never a chat.
 //
 // The item is made when the session starts and the app comes forward, and again when what it holds changed: the person's newest card (a lock-out),
-// a contact added, removed or blocked, or a contact's card number or name. It is never made from anything an alert brought. It goes with the session
+// a contact added, removed or blocked, a contact's card number or name, or a group's name, members, their own names or the person's alerts for it
+// (rule 388). It is never made from anything an alert brought. It goes with the session
 // (sign-out, the notifications core's `forget`, and auth/endSession.ts), and once this phone has no part in the chats any more (removed by another
 // device, or a core too old): the keeper wipes it then. Lab and default are the same: alerts are delivery, not a gate. Behind `RELEASE.chats`.
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
@@ -109,20 +110,223 @@ export function alertPeopleOf(
     .map(({ person }) => person);
 }
 
+/** The most groups an item holds (`alert_keys::MAX_GROUPS`, crypto objects rule 388): past it, those active last are kept. */
+export const MAX_ALERT_GROUPS = 50;
+/** The most members a group has, and so an item's group (rule 388). */
+const MAX_GROUP_MEMBERS = 20;
+const GROUP_CHAT = /^g\.[A-Za-z0-9_-]{22}$/;
+
+/** A group as the core's `seal_alert_keys` takes it (rule 388): its name, and its members, each with keys only where they aren't among the people. */
+export interface AlertGroup {
+  readonly chat: string;
+  readonly name: string;
+  readonly members: readonly {
+    readonly account: Uint8Array;
+    readonly known?: { readonly identity: Uint8Array; readonly rotations: number; readonly n: number };
+    readonly name?: string;
+  }[];
+}
+
+/** A group as this phone's own list row and kept log hold it, before anything is left out. Nothing here came from an alert or a push. */
+export interface AlertGroupCandidate {
+  readonly chat: string;
+  /** Where the person stands in it, by their row: only a member's alerts are drawn. */
+  readonly state: string;
+  /** The group's name as this phone last opened it (rule 387); none before it did. */
+  readonly name?: string | undefined;
+  /** When its newest message came, by the row: the groups active last are kept first. */
+  readonly at: number;
+  /** The person's setting for it (the chats spec, rule 50), and whether they hid it. */
+  readonly alerts: "all" | "mentions" | "off";
+  readonly hidden: boolean;
+  /**
+   * Its members at the newest entry this phone checked: each account, the identity and the number of the newest card the log gave of them, where the log
+   * gave one this phone bears out, and the name they gave themselves, where this phone opened it and it fits its hash.
+   */
+  readonly members: readonly {
+    readonly account: Uint8Array;
+    readonly known?: { readonly identity: Uint8Array; readonly rotations: number; readonly n: number } | undefined;
+    readonly name?: string | undefined;
+  }[];
+}
+
+/**
+ * The groups the item holds (rule 388), those active last first, at most `MAX_ALERT_GROUPS`. A group is left out, so its alerts draw "New message", where the
+ * person is no member, turned its alerts off or hid it, or this phone hasn't opened its name. A member who is among `people` is there by their account alone:
+ * their name is the one the person knows them by. So is a contact who isn't among them (no card held, a name the core doesn't take), as a contact is never
+ * drawn by the name they gave themselves, and anyone the person blocked, so nothing of theirs is ever drawn. Anyone else comes with the keys the group's log
+ * gave of them and their own name, which the phone marks as their own word.
+ */
+export function alertGroupsOf(
+  candidates: readonly AlertGroupCandidate[],
+  people: readonly AlertPerson[],
+  contacts: ReadonlySet<string>,
+  blocked: ReadonlySet<string>,
+): readonly AlertGroup[] {
+  const inPeople = new Set(people.map(({ account }) => encodeBase64url(account)));
+  // by their bytes, as `alertPeopleOf` goes: two spellings of the same 32 bytes are one account
+  const canonical = (accounts: ReadonlySet<string>): ReadonlySet<string> =>
+    new Set(
+      [...accounts].flatMap((each) => {
+        const bytes = decodeBase64url(each);
+        return bytes?.length === 32 ? [each, encodeBase64url(bytes)] : [each];
+      }),
+    );
+  const [isContact, isBlocked] = [canonical(contacts), canonical(blocked)];
+  const chats = new Set<string>();
+  const groups: { readonly group: AlertGroup; readonly at: number; readonly order: number }[] = [];
+  for (const [order, candidate] of candidates.entries()) {
+    const { chat, state, name, at, alerts, hidden } = candidate;
+    if (!GROUP_CHAT.test(chat) || chats.has(chat) || state !== "member" || alerts === "off" || hidden || name === undefined || !isAlertName(name)) {
+      continue;
+    }
+    chats.add(chat);
+    // by the account alone: someone among the people, any other contact, and anyone blocked
+    const isBare = (key: string): boolean => inPeople.has(key) || isContact.has(key) || isBlocked.has(key);
+    groups.push({ group: { chat, name, members: alertMembersOf(candidate.members, isBare) }, at, order });
+  }
+  return groups
+    .sort((one, two) => two.at - one.at || one.order - two.order)
+    .slice(0, MAX_ALERT_GROUPS)
+    .map(({ group }) => group);
+}
+
+/** A group's members as the item holds them: each once, at most 20, with keys and their own name only where `isBare` says nothing against it. */
+function alertMembersOf(given: AlertGroupCandidate["members"], isBare: (key: string) => boolean): AlertGroup["members"] {
+  const seen = new Set<string>();
+  const members: AlertGroup["members"][number][] = [];
+  for (const { account, known, name } of given) {
+    const key = encodeBase64url(account);
+    if (account.length !== 32 || seen.has(key) || members.length === MAX_GROUP_MEMBERS) {
+      continue;
+    }
+    seen.add(key);
+    if (isBare(key) || known === undefined || known.identity.length !== 32 || known.n < 1) {
+      members.push({ account });
+      continue;
+    }
+    const own = name !== undefined && isAlertName(name) ? { name } : {};
+    members.push({ account, known: { identity: known.identity, rotations: known.rotations, n: known.n }, ...own });
+  }
+  return members;
+}
+
+/**
+ * Seals with `groups` (those active last first) by `seal`, and where the core says the item is past its 393216 bytes (`too_large`), again with the members of
+ * the group least recently active left out, keeping its name, one group after another (rule 388): alerts from such a group draw "New message".
+ */
+export async function sealTrimming(groups: readonly AlertGroup[], seal: (groups: readonly AlertGroup[]) => Promise<Sealed>): Promise<Sealed> {
+  let given = groups;
+  for (;;) {
+    const tried = await seal(given);
+    const last = given.findLastIndex(({ members }) => members.length > 0);
+    if (tried.ok || tried.code !== "too_large" || last === -1) {
+      return tried;
+    }
+    given = given.map((group, at) => (at === last ? { ...group, members: [] } : group));
+  }
+}
+
+/**
+ * The item of `people` and `groups` (those active last first) by `seal`, with as much of both as the core takes, in few seals:
+ * 1. both, with the members of the groups least recently active left out past the item's size (`sealTrimming`);
+ * 2. where that fails, the people alone, once: if they seal, a group is at fault, found by leaving out the group least recently active, one after another,
+ *    the people held as they are (at most a seal for each group);
+ * 3. if the people alone fail too, a person is at fault: `sealLeavingOut` finds them with the groups, and failing that with none.
+ * One bad group so never costs the people their alerts, and one bad person never costs the groups theirs.
+ */
+export async function sealWithGroups(
+  people: readonly AlertPerson[],
+  groups: readonly AlertGroup[],
+  seal: (people: readonly AlertPerson[], groups: readonly AlertGroup[]) => Promise<Sealed>,
+): Promise<Uint8Array | undefined> {
+  const withGroups = (given: readonly AlertPerson[], some: readonly AlertGroup[]): Promise<Sealed> => sealTrimming(some, (kept) => seal(given, kept));
+  const first = await withGroups(people, groups);
+  if (first.ok) {
+    return first.sealed;
+  }
+  const bare = groups.length === 0 ? first : await seal(people, []);
+  if (!bare.ok) {
+    return (
+      (await sealLeavingOut(people, (given) => withGroups(given, groups))) ??
+      (groups.length === 0 ? undefined : await sealLeavingOut(people, (given) => seal(given, [])))
+    );
+  }
+  for (let kept = groups.length - 1; kept >= 1; kept -= 1) {
+    const tried = await withGroups(people, groups.slice(0, kept));
+    if (tried.ok) {
+      return tried.sealed;
+    }
+  }
+  return bare.sealed;
+}
+
+/** How long a burst of changes to what the item takes of the groups is waited out before the keeper hears of it, and the most a steady stream is. */
+export const ALERT_MARKS_MS = 1000;
+export const ALERT_MARKS_MOST_MS = 5000;
+
+/**
+ * Tells `listener` when `marks` moved, a burst of changes (a join, its set, its names) once, `ALERT_MARKS_MS` after the last that `subscribe` heard, and no
+ * later than `ALERT_MARKS_MOST_MS` after the first, so a steady stream of changes still rewrites the item; gives the stop. The marks are worked out from
+ * memory, so every change of the chats may ask for them.
+ */
+export function onMarksChange(
+  subscribe: (heard: () => void) => () => void,
+  marks: () => string | undefined,
+  listener: () => void,
+  later: (ms: number, run: () => void) => () => void = SYSTEM.later,
+): () => void {
+  let held = marks();
+  let cancel: (() => void) | undefined;
+  let cancelMost: (() => void) | undefined;
+  const look = () => {
+    cancel?.();
+    cancelMost?.();
+    cancel = undefined;
+    cancelMost = undefined;
+    const now = marks();
+    if (now !== held) {
+      held = now;
+      listener();
+    }
+  };
+  const stop = subscribe(() => {
+    cancel?.();
+    cancel = later(ALERT_MARKS_MS, look);
+    cancelMost ??= later(ALERT_MARKS_MOST_MS, look);
+  });
+  return () => {
+    cancel?.();
+    cancelMost?.();
+    stop();
+  };
+}
+
 /** What makes the item, once its inputs are read: the same `marks` while nothing in it would change, and the sealing itself. */
 export interface AlertItem {
   /** Stands for everything the item would hold, and for nothing secret: the own card and each person, as text. */
   readonly marks: string;
-  /** The item sealed to `alertPk`; undefined when the core refuses it. */
-  seal(alertPk: Uint8Array): Uint8Array | undefined;
+  /** The item sealed to `alertPk`; undefined when the core refuses it. The core answers by promise. */
+  seal(alertPk: Uint8Array): Promise<Uint8Array | undefined>;
 }
 
-/** The marks of an item of `people` under the own card `card`. */
-export function alertMarks(card: Uint8Array, people: readonly AlertPerson[]): string {
-  return JSON.stringify([
+/** The marks of an item of `people` and `groups` under the own card `card`. */
+export function alertMarks(card: Uint8Array, people: readonly AlertPerson[], groups: readonly AlertGroup[] = []): string {
+  const marked = [
     encodeBase64url(card),
     people.map(({ account, identity, rotations, n, name }) => [encodeBase64url(account), encodeBase64url(identity), rotations, n, name]),
+  ];
+  const ofGroups = groups.map(({ chat, name, members }) => [
+    chat,
+    name,
+    members.map(({ account, known, name: own }) => [
+      encodeBase64url(account),
+      known === undefined ? null : [encodeBase64url(known.identity), known.rotations, known.n],
+      own ?? null,
+    ]),
   ]);
+  // an item with no group has the marks it had before groups, so a phone's first look after an update writes nothing anew
+  return JSON.stringify(groups.length === 0 ? marked : [...marked, ofGroups]);
 }
 
 type Sealed = { readonly ok: true; readonly sealed: Uint8Array } | { readonly ok: false; readonly code: string };
@@ -132,8 +336,11 @@ type Sealed = { readonly ok: true; readonly sealed: Uint8Array } | { readonly ok
  * kept out): halves are tried until each one refused is found, so one bad name never costs everyone their names. Undefined for any other refusal, and as
  * soon as an item of nobody is refused as well.
  */
-export function sealLeavingOut(people: readonly AlertPerson[], seal: (people: readonly AlertPerson[]) => Sealed): Uint8Array | undefined {
-  const first = seal(people);
+export async function sealLeavingOut(
+  people: readonly AlertPerson[],
+  seal: (people: readonly AlertPerson[]) => Promise<Sealed>,
+): Promise<Uint8Array | undefined> {
+  const first = await seal(people);
   if (first.ok) {
     return first.sealed;
   }
@@ -143,8 +350,8 @@ export function sealLeavingOut(people: readonly AlertPerson[], seal: (people: re
   const good: AlertPerson[] = [];
   // whether an item of nobody seals: asked once, the first time one person alone is refused
   let isEmptyGood: boolean | undefined;
-  const sort = (group: readonly AlertPerson[]): boolean => {
-    const tried = seal(group);
+  const sort = async (group: readonly AlertPerson[]): Promise<boolean> => {
+    const tried = await seal(group);
     if (tried.ok) {
       good.push(...group);
       return true;
@@ -152,21 +359,21 @@ export function sealLeavingOut(people: readonly AlertPerson[], seal: (people: re
     if (tried.code !== "invalid_object") {
       return false;
     }
-    return split(group);
+    return await split(group);
   };
   // a group the core refused, in halves; one person refused while nobody at all is refused too is no person's fault: the core refuses the item itself
-  const split = (group: readonly AlertPerson[]): boolean => {
+  const split = async (group: readonly AlertPerson[]): Promise<boolean> => {
     if (group.length === 1) {
-      isEmptyGood ??= seal([]).ok;
+      isEmptyGood ??= (await seal([])).ok;
       return isEmptyGood;
     }
     const half = Math.ceil(group.length / 2);
-    return sort(group.slice(0, half)) && sort(group.slice(half));
+    return (await sort(group.slice(0, half))) && (await sort(group.slice(half)));
   };
-  if (!split(people)) {
+  if (!(await split(people))) {
     return undefined;
   }
-  const again = seal(good);
+  const again = await seal(good);
   return again.ok ? again.sealed : undefined;
 }
 
@@ -254,7 +461,10 @@ export function keepAlertKeys(host: AlertKeysHost, source: AlertSource, report?:
     if (marks === written) {
       return;
     }
-    const sealed = item.seal(key);
+    const sealed = await item.seal(key);
+    if (stopped) {
+      return;
+    }
     if (sealed === undefined) {
       tell("seal");
       return;

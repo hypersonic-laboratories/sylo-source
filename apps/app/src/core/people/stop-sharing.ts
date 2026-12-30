@@ -66,6 +66,10 @@ export async function stopAllSharing(ctx: LinksContext, options: { readonly resu
     // the backend's part, from its start: every step of it is safe to take again
     await mark(ctx, account, { phase: "backend" });
     const done = await backendPart(ctx);
+    if (done.removed > 0) {
+      // the backend took removals, all or some: the account's own object asks it again (the chats spec, rule 25)
+      ctx.fresh?.();
+    }
     if (!done.ok) {
       return partial(done.code, done.cancelled, done.removed);
     }

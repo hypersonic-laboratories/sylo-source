@@ -39,7 +39,7 @@ const DEFAULTS: readonly { readonly title: string; readonly words: string; reado
   {
     title: "Heads-up",
     words: HEADS_UP_EN,
-    name: () => t`Heads-up`,
+    name: () => t({ message: "Heads-up", context: "a routine's name" }),
     twin: () =>
       t`Look at what's new in my mail, calendar, notes and to-dos since you last told me something; a note or to-do I added since then counts. Tell me only when something needs me, with what you'd suggest. Newsletters, promotions and receipts alone aren't worth a message. Otherwise say nothing.`,
   },

@@ -1,6 +1,7 @@
 // Builds the key page into dist/, which the Worker serves through its assets binding (wrangler.jsonc, src/main.ts):
 //
-// - core.<hash>.wasm, the crypto core's release module, as the package builds it (or `--wasm <file>`);
+// - core.<hash>.wasm, the crypto core's key page module (sylo_crypto_key_page.wasm: the release module with the calls a key page makes for a
+//   browser's chats), as the package builds it (or `--wasm <file>`; handed the Workers' module with the key page's beside it, the key page's);
 // - page.<hash>.js, the page's script (src/page/boot.ts) bundled whole, with the deployment's origins, the module's path and SRI hash and the
 //   page's styles (src/page/page.css) written in, so the script fetches the module checked against it and adopts the styles as a constructed
 //   stylesheet (the content policy allows no inline style, and the signed release stays four files, each named by its hash);
@@ -86,7 +87,7 @@ if (origins === undefined) {
   );
 }
 
-const wasmPath = values.wasm ?? fileURLToPath(import.meta.resolve("@sylo/crypto/sylo_crypto.wasm"));
+const wasmPath = values.wasm ?? fileURLToPath(import.meta.resolve("@sylo/crypto/sylo_crypto_key_page.wasm"));
 let wasm;
 try {
   wasm = readFileSync(wasmPath);
@@ -95,6 +96,37 @@ try {
 }
 if (wasm.length < 8 || wasm.readUInt32BE(0) !== 0x0061736d) {
   refuse(`${wasmPath} isn't a WebAssembly module`);
+}
+
+// The calls a key page makes with a web device's talk handle and its store of chats (the client protocol's rule 1176), by the names the
+// module's dispatcher holds: the key page's module has each, and the Workers' release module (sylo_crypto.wasm) none
+// (crypto/wasm/test/node/release.test.ts pins both).
+const KEY_PAGE_CALLS = [
+  "talk.open_key_set",
+  "talk.make_key_set",
+  "talk.open_invite",
+  "talk.open_message",
+  "talk.seal_message",
+  "talk.open_group_name",
+  "talk.open_member_name",
+  "talk.make_removal",
+  "talk.make_entries",
+  "talk.make_alert",
+  "talk.make_group_alert",
+  "web_device.seal_chats",
+  "web_device.open_chats",
+];
+const hasKeyPageCalls = (bytes) => KEY_PAGE_CALLS.every((name) => bytes.includes(name));
+// A build named the Workers' release module where the key page's sits beside it, as the deploy's build of crypto/wasm/dist/wasm does when
+// it passes sylo_crypto.wasm: that module has no chats, so the page is built with the key page's instead, which the signer builds too.
+const keyPagePath = join(dirname(resolve(wasmPath)), "sylo_crypto_key_page.wasm");
+if (!hasKeyPageCalls(wasm) && resolve(wasmPath) !== keyPagePath && existsSync(keyPagePath)) {
+  const keyPage = readFileSync(keyPagePath);
+  if (!hasKeyPageCalls(keyPage)) {
+    refuse(`${keyPagePath} lacks the key page's calls for a browser's chats: build it again (crypto/README.md)`);
+  }
+  process.stdout.write(`${wasmPath} has none of the key page's calls for a browser's chats; building with ${keyPagePath}\n`);
+  wasm = keyPage;
 }
 
 // The release keys the service worker pins: none means no service worker, as for a deployment until its key is made (SIGNING.md).

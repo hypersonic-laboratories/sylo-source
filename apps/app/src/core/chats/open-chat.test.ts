@@ -61,6 +61,39 @@ describe.skipIf(noPhoneCore)("a chat that is open", async () => {
     return phoneOn(server, { shelf: phone.shelf });
   };
 
+  test("takes frames in the order they came while the core opens a message later, and the chain holds", async () => {
+    const server = serverWith("One");
+    const phone = await opened(server);
+    const [talk] = phone.talks;
+    if (talk === undefined) {
+      throw new Error("no talk secrets");
+    }
+    // the core answers each open only when the test lets it, as a browser's key page answers by `postMessage`
+    const open = talk.openMessage.bind(talk);
+    const waits: (() => void)[] = [];
+    talk.openMessage = (input) =>
+      new Promise((resolve) => {
+        waits.push(() => resolve(open(input)));
+      });
+    server.say(server.world.other, "Two");
+    server.say(server.world.me, "Three");
+    server.say(server.world.other, "Four");
+    await pass();
+    // the first frame's message is being opened: nothing after it is taken over it
+    expect(phone.shown).toEqual(["One"]);
+    for (let turns = 0; turns < 20 && waits.length > 0; turns += 1) {
+      waits.shift()?.();
+      await pass();
+    }
+    expect([phone.stand, phone.shown]).toEqual(["whole", ["One", "Two", "Three", "Four"]]);
+    // and it was kept so: started again with nobody to ask, it shows the same
+    server.answer = () => Response.error();
+    const next = again(phone, server);
+    next.chat.start();
+    await pass();
+    expect(next.shown).toEqual(["One", "Two", "Three", "Four"]);
+  });
+
   test("is read whole: the messages, the log and the key set, with one pass and one socket", async () => {
     const server = serverWith("One", "Two", "Three");
     const phone = phoneOn(server);
@@ -128,6 +161,8 @@ describe.skipIf(noPhoneCore)("a chat that is open", async () => {
     const { view } = phone.chat;
     expect(phone.chat.view).toBe(view);
     server.say(server.world.other, "Two");
+    // the frame is taken once its message opened, which the core answers by promise
+    await pass();
     expect(phone.chat.view).not.toBe(view);
     expect(seen.at(-1)).toEqual(["One", "Two"]);
   });
@@ -232,6 +267,7 @@ describe.skipIf(noPhoneCore)("a chat that is open", async () => {
     expect(phone.asked().filter((each) => each === "pass" || each === "live")).toEqual(["pass", "live"]);
     expect([first?.isOpen, server.live.length, ends.every(Boolean)]).toEqual([false, 1, true]);
     server.say(server.world.other, "Two");
+    await pass();
     expect(phone.shown).toEqual(["One", "Two"]);
   });
 
@@ -400,6 +436,7 @@ describe.skipIf(noPhoneCore)("a chat that is open", async () => {
     expect(phone.chat.view).toMatchObject({ isRead: true, isOffline: false, newest: 0 });
     server.say(server.world.other, "One");
     server.goes();
+    await pass();
     // what is kept was read before
     const next = again(phone, server);
     server.answer = () => Response.error();
@@ -427,7 +464,7 @@ describe.skipIf(noPhoneCore)("a chat that is open", async () => {
     const phone = phoneOn(server);
     const [talk] = phone.talks;
     if (talk !== undefined) {
-      talk.openKeySet = () => ({ ok: false, code: "key_mismatch" });
+      talk.openKeySet = async () => ({ ok: false, code: "key_mismatch" });
     }
     phone.chat.start();
     await pass();
@@ -650,7 +687,7 @@ describe.skipIf(noPhoneCore)("a chat that is open", async () => {
   test("reads the chat anew when a part of it isn't in the store any more", async () => {
     const server = serverWith("One", "Two");
     const phone = again(await opened(server), server);
-    phone.kept.place(server.world.pair.chat).keepMessages(0, []);
+    await phone.kept.place(server.world.pair.chat).keepMessages(0, []);
     phone.chat.start();
     await pass(MINUTE);
     expect([phone.shown, phone.stand]).toEqual([["One", "Two"], "whole"]);

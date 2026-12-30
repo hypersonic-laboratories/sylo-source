@@ -8,6 +8,7 @@ import {
   CHATS_GROUP_KIND,
   CHATS_KINDS_QUERY,
   CHATS_PROOF_HEADER,
+  type ChatFreshAsk,
   type ChatListRow,
   type ChatPassGiven,
   type ChatSetAsk,
@@ -89,6 +90,8 @@ export interface OwnChatCalls {
   pass(other: Uint8Array): Promise<ChatAnswer<ChatPassGiven>>;
   list(after?: string): Promise<ChatAnswer<ChatListRead>>;
   set(change: ChatSetAsk): Promise<ChatAnswer<ChatListRow>>;
+  /** A full device's nudge (rule 25): `set` with `fresh`, which names nobody and has the own object ask the backend again. */
+  fresh(): Promise<ChatAnswer<unknown>>;
   live(): Promise<ChatAnswer<SocketAsk>>;
 }
 
@@ -249,6 +252,7 @@ export function ownChatCalls(
       const answer = await ask(chatRowSetRead, "POST", "set", JSON.stringify(change));
       return answer.ok ? { ok: true, value: answer.value.row } : answer;
     },
+    fresh: () => ask(chatDoneRead, "POST", "set", JSON.stringify({ fresh: true } satisfies ChatFreshAsk)),
     live: () => socket("live"),
   };
 }

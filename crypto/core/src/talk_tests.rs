@@ -311,7 +311,7 @@ fn a_rotation_turns_and_links_the_name_and_a_record_from_before_it_still_opens()
     let replaced = Root::from_ark(crate::keys::Ark::from_secret(Secret::copy_from(&old).unwrap()));
     assert_eq!(talk::open(&replaced, &chain, &served(&after)).err(), Some(Code::WrongRecipient));
     // The new identity's signature on a card of the old count is no card of now.
-    let backdated = talk::make_card(root, &opened, READY + 2, random).unwrap();
+    let backdated = talk::make_card(root, &opened, None, READY + 2, random).unwrap();
     assert_eq!(talk::verify_own_card(&chain, &backdated).err(), Some(Code::StaleCard));
 
     rotate(&mut account, READY + 3, random);
@@ -462,7 +462,7 @@ fn a_contacts_card_is_checked_under_the_identity_its_line_ends_at() {
     // The pin moved on to the new identity: the old one is no longer told apart, and the card is refused all the same.
     let moved = verify_person(&id, &page, Some(&pin), None, Handoffs::Followed).unwrap().pinned;
     assert_eq!(talk::verify_card(&id, &page, &Reader { pin: Some(&moved), ..AT_FIRST_SIGHT }, &old.card).err(), Some(Code::BadSignature));
-    let backdated = talk::make_card(contact.phone.device.root(), &first.keys, READY + 2, random).unwrap();
+    let backdated = talk::make_card(contact.phone.device.root(), &first.keys, None, READY + 2, random).unwrap();
     assert_eq!(talk::verify_card(&id, &page, &pinned, &backdated).err(), Some(Code::StaleCard), "signed now, of a count that has passed");
 }
 

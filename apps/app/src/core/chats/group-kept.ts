@@ -35,6 +35,11 @@ export interface GroupHead {
   readonly epochs: readonly KnownEpoch[];
   /** The epochs this device said it lacks (rule 45), each once. */
   readonly said: readonly number[];
+  /**
+   * The person may be out (rule 44): the newest epoch this device knew when a set it held left them out, or when the object answered `not_due` to a word it said
+   * while its sets didn't show that. It says no epoch lacking until it knows a newer set that doesn't leave them out, and then says each again.
+   */
+  readonly outAt?: number | undefined;
   readonly notes: readonly CheckedNote[];
   readonly marks: readonly GoneMark[];
   readonly closed: boolean;
@@ -65,6 +70,10 @@ export interface CheckedInvite {
   readonly contacts: readonly string[];
   readonly others: number;
   readonly at: number;
+  /** When this device checked it: a check this old is made again at the next read of the list, as the group may have moved since (rule 41). */
+  readonly checked?: number;
+  /** The number of the log's newest entry it was checked at: a newer one checks it again (rule 41). */
+  readonly log?: number;
 }
 
 /** A message of a group as this device holds it, with its sender. */
@@ -121,13 +130,13 @@ export type NewGroupStep = GroupStep extends infer Each ? (Each extends GroupSte
 /** Where one group lies. A write that isn't taken gives false, and leaves what was there. */
 export interface GroupPlace {
   head(): GroupHead | undefined;
-  keepHead(head: GroupHead): boolean;
+  keepHead(head: GroupHead): Promise<boolean>;
   messages(page: number): readonly GroupMessage[] | undefined;
-  keepMessages(page: number, messages: readonly GroupMessage[]): boolean;
+  keepMessages(page: number, messages: readonly GroupMessage[]): Promise<boolean>;
   steps(): readonly GroupStep[];
-  keepSteps(steps: readonly GroupStep[]): boolean;
+  keepSteps(steps: readonly GroupStep[]): Promise<boolean>;
   entries(): readonly Uint8Array[];
-  addEntries(held: number, added: readonly Uint8Array[]): boolean;
+  addEntries(held: number, added: readonly Uint8Array[]): Promise<boolean>;
 }
 
 export const NEW_GROUP: GroupHead = {

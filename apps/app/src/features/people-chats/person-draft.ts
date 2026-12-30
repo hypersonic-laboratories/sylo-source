@@ -35,3 +35,13 @@ export function tooMany(words: string): number {
 
 /** Whether there is something to send that the chat takes. */
 export const isSendable = (words: string): boolean => words.trim() !== "" && tooMany(words) === 0;
+
+/**
+ * Puts back in the box the words of a message the store turned back after it took them (`OneChat.send`'s `onLost`): before what was typed since, on a line
+ * of their own, and the message they answered where nothing else is answered now. The draft outlives the screen, so they are there when the chat is next
+ * opened too.
+ */
+export function giveBack<T>(draft: { readonly words: Draft; answers: T | undefined }, words: string, answers: T | undefined): void {
+  draft.words.set((now) => (now.trim() === "" ? words : `${words}\n${now}`));
+  if (draft.answers === undefined) draft.answers = answers;
+}

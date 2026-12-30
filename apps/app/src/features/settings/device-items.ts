@@ -499,7 +499,8 @@ function deviceItem(row: DeviceRowView, state: DevicesState, now: number): Devic
       ...(added === undefined ? [] : [{ label: t`Added`, value: when(added, now) }]),
       ...(approver === undefined || approver === "" ? [] : [{ label: t`Approved on`, value: approver }]),
     ],
-    actions: [],
+    // a browser given chats: taking them back is its own command, before Remove, and asks first (device-list.ts `takeChatsOf`)
+    actions: row.takeChats === undefined ? [] : [{ label: row.takeChats.label, press: row.takeChats.press, isBusy: row.takeChats.isBusy }],
     ...(row.rename === undefined ? {} : { rename: named(row.rename, name) }),
     ...(row.remove === undefined
       ? {}

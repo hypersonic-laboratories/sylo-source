@@ -1,6 +1,9 @@
+import { PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE } from "@sylo/protocol/deployments";
+import { DEV_APP_ORIGIN, DEV_KEY_PAGE } from "@sylo/protocol/deployments-dev";
 import { describe, expect, it } from "vitest";
-import { isPrivateName } from "../src/policy.ts";
-import { ALL_RULE_IDS, networkRules } from "../src/rules.ts";
+import { refusedOrigins } from "../src/app-origins.ts";
+import { isPrivateName, isSyloHost, syloHosts } from "../src/policy.ts";
+import { ALL_RULE_IDS, networkRules, SYLO_RULE } from "../src/rules.ts";
 
 // Chrome matches a rule's pattern with RE2; these patterns use nothing RE2 and JavaScript do not share. The highest priority that matches decides.
 function loads(rules: ReturnType<typeof networkRules>, url: string): boolean {
@@ -14,7 +17,7 @@ describe("the network rules before the gate is on a tab", () => {
 
   it("cover the tabs' main-frame documents, with no site named", () => {
     expect(rules[0]).toMatchObject({ action: { type: "block" }, condition: { tabIds: [4, 5], resourceTypes: ["main_frame", "sub_frame"] } });
-    expect(rules).toHaveLength(3);
+    expect(rules).toHaveLength(4);
     for (const rule of rules) {
       expect(ALL_RULE_IDS).toContain(rule.id);
       expect(rule.condition.tabIds).toEqual([4, 5]);
@@ -68,5 +71,53 @@ describe("the network rules before the gate is on a tab", () => {
     expect(networkRules([])).toEqual([]);
     expect(ALL_RULE_IDS).toContain(1);
     expect(ALL_RULE_IDS).toContain(501);
+  });
+});
+
+// The browser-box spec, change `no-sylo-origins`: a tab of Sylo's the debugger is not on yet (a pop-up's first load) or has let go of loads neither the
+// Sylo app nor its key page, in any frame.
+describe("the network rules for the Sylo app and its key page", () => {
+  const hosts = syloHosts(refusedOrigins({ env: "staging" }));
+  const rules = networkRules([4, 5], hosts);
+  const six = [PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE, DEV_APP_ORIGIN, DEV_KEY_PAGE];
+
+  it("block each, however it is written, in the tabs they cover alone and above every allow", () => {
+    const sylo = rules.find((rule) => rule.id === SYLO_RULE);
+    expect(sylo).toMatchObject({ action: { type: "block" }, condition: { tabIds: [4, 5], resourceTypes: ["main_frame", "sub_frame"] } });
+    expect(Math.max(...rules.map((rule) => rule.priority))).toBe(sylo?.priority);
+    for (const origin of [...six, "https://app.jack.sylo.im", "https://keys.jack.sylo.im"]) {
+      const host = new URL(origin).host;
+      for (const url of [`${origin}/`, `${origin}`, `${origin}/chats?x=1#y`, `https://${host.toUpperCase()}/`, `https://${host}./`, `https://${host}:8443/`]) {
+        expect(loads(rules, url), url).toBe(false);
+      }
+      expect(loads(rules, `https://someone@${host}/`)).toBe(false);
+    }
+  });
+
+  it("block production's and staging's when the build names none of its own", () => {
+    const bare = networkRules([4]);
+    for (const origin of [PRODUCTION_APP_ORIGIN, PRODUCTION_KEY_PAGE, STAGING_APP_ORIGIN, STAGING_KEY_PAGE]) {
+      expect(loads(bare, `${origin}/`), origin).toBe(false);
+    }
+  });
+
+  it("let a look-alike through as any site, and not the host itself", () => {
+    expect(loads(rules, `${PRODUCTION_APP_ORIGIN}/`)).toBe(false);
+    for (const url of [
+      "https://app.sylo.im.example.com/",
+      "https://sylo.im/",
+      "https://www.sylo.im/",
+      "https://x.app.sylo.im/",
+      "https://appxsylo.im/",
+      "https://keys.sylo.imx/",
+    ]) {
+      expect(loads(rules, url), url).toBe(true);
+    }
+  });
+
+  it("agree with the guard's own test of a host", () => {
+    for (const host of [...hosts, "app.sylo.im.example.com", "sylo.im", "edge.sylo.im", "shop.example.com"]) {
+      expect(loads(rules, `https://${host}/`), host).toBe(!isSyloHost(host, hosts) && !isPrivateName(host));
+    }
   });
 });

@@ -1,11 +1,11 @@
 // The web custody against the real core: `ls` is sealed under the `locked` PRF output and opens only under it; the `unlock` output (unlocking the device) opens nothing;
 // a cancelled or unverified assertion releases nothing; the PRF output is wiped after use.
 import { SyloCrypto } from "@sylo/crypto";
-import { loadModule } from "@sylo/crypto/node";
+import { loadKeyPageModule } from "@sylo/crypto/node";
 import { describe, expect, it } from "vitest";
 import { type HeldLock, type PrfSource, type SealedStore, WebLockCustody } from "./lock-custody.ts";
 
-const crypto = SyloCrypto.instantiate(await loadModule(), { environment: "staging" });
+const crypto = SyloCrypto.instantiate(await loadKeyPageModule(), { environment: "staging" });
 const made = crypto.lockMake();
 if (!made.ok) {
   throw new Error("no lock");

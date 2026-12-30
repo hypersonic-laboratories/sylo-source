@@ -113,9 +113,30 @@ fn kept_in_day(name: &str, fields: &[(&'static str, u64)]) -> bool {
     }
 }
 
+// What this thread's events wrote, for a test that looks at what reached the log.
+#[cfg(test)]
+thread_local! {
+    static WRITTEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The lines this thread's events wrote since it began (tests only).
+#[cfg(test)]
+pub(crate) fn written() -> Vec<String> {
+    WRITTEN.with(|written| written.borrow().clone())
+}
+
+#[cfg(test)]
+fn wrote(text: &str) {
+    WRITTEN.with(|written| written.borrow_mut().push(text.to_owned()));
+}
+
+#[cfg(not(test))]
+const fn wrote(_: &str) {}
+
 /// Writes one event: `name` and each field's name, fixed in the program, and its number.
 pub fn event(name: &'static str, fields: &[(&'static str, u64)]) {
     let text = line(name, fields);
+    wrote(&text);
     // A pipe nobody reads any more fails the write, which `eprintln!` would make a panic: the log is never why something stops.
     let _ = writeln!(std::io::stderr(), "{text}");
     if name.starts_with("update.")
@@ -140,6 +161,7 @@ pub fn event(name: &'static str, fields: &[(&'static str, u64)]) {
 /// still holds nothing a person wrote.
 pub fn event_words(name: &'static str, words: &[(&'static str, &'static str)], fields: &[(&'static str, u64)]) {
     let text = line_words(name, words, fields);
+    wrote(&text);
     let _ = writeln!(std::io::stderr(), "{text}");
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     if let Some(days) = KEPT_ALL.get()
@@ -152,6 +174,7 @@ pub fn event_words(name: &'static str, words: &[(&'static str, &'static str)], f
 /// Writes one event with a fixed `reason` word and the first 8 characters of a session id: nothing else of the session reaches the line.
 pub fn event_session(name: &'static str, reason: &'static str, session: &str) {
     let text = line_session(name, reason, session);
+    wrote(&text);
     let _ = writeln!(std::io::stderr(), "{text}");
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     if let Some(days) = KEPT_ALL.get() {
@@ -162,6 +185,7 @@ pub fn event_session(name: &'static str, reason: &'static str, session: &str) {
 /// A send's or check's event: the key's first 8 hex digits (a digest, never the words) and the answer's kind, a word fixed in the program.
 pub fn event_key(name: &'static str, key: &str, answer: &'static str) {
     let text = line_key(name, key, answer);
+    wrote(&text);
     let _ = writeln!(std::io::stderr(), "{text}");
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     if let Some(days) = KEPT_ALL.get() {

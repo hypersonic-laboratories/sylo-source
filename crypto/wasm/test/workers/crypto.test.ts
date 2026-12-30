@@ -1,4 +1,5 @@
-// The module in workerd, as the edge Worker, your Sylo's object and the key-release Worker run it: compiled by the bundler, imported.
+// The module in workerd, as the edge Worker, your Sylo's object and the key-release Worker run it: compiled by the bundler, imported. The key
+// page's module runs here too, for what only a key page does: the same engine, V8, that a browser's key page runs it in.
 
 import backendApi from "../../../../docs/specs/backend-api/v1.vectors.json?raw";
 import cryptoObjectsPart2 from "../../../../docs/specs/crypto-objects/v1.part2.vectors.json?raw";
@@ -16,6 +17,7 @@ import keyRelease from "../../../../docs/specs/key-release/v1.vectors.json?raw";
 import people from "../../../../docs/specs/people/v1.vectors.json?raw";
 import coverage from "../../../vectors/coverage.json" with { type: "json" };
 import release from "../../dist/wasm/sylo_crypto.wasm";
+import keyPageBuild from "../../dist/wasm/sylo_crypto_key_page.wasm";
 import testBuild from "../../dist/wasm/sylo_crypto_vectors.wasm";
 import type { CompiledModule } from "../../ts/index.ts";
 import { defineApiTests } from "../shared/api.ts";
@@ -48,16 +50,18 @@ import { defineViewTests } from "../shared/view.ts";
 import { defineWebDeviceTests } from "../shared/web-device.ts";
 import { defineWebJoinTests } from "../shared/web-join.ts";
 import { defineWebRestTests } from "../shared/web-rest.ts";
+import { defineWebTalkTests } from "../shared/web-talk.ts";
 import { defineWebUnlockTests } from "../shared/web-unlock.ts";
 
 const loadRelease = (): Promise<CompiledModule> => Promise.resolve(release);
+const loadKeyPage = (): Promise<CompiledModule> => Promise.resolve(keyPageBuild);
 const vectors = (): Promise<CompiledModule> => Promise.resolve(testBuild);
 const claims: Claims = coverage;
 // The crypto objects vector file is written in parts, joined in this order.
 const cryptoObjects = [cryptoObjectsPart1, cryptoObjectsPart2, cryptoObjectsPart3];
 
 defineApiTests("workerd", { release: loadRelease, vectors, cryptoObjects, backendApi });
-defineBoundaryTests("workerd", { release: loadRelease, vectors, cryptoObjects });
+defineBoundaryTests("workerd", { release: loadRelease, keyPage: loadKeyPage, vectors, cryptoObjects });
 defineFlowTests("workerd", loadRelease);
 defineMemoryTests("workerd", loadRelease);
 definePlatformTests("workerd", loadRelease);
@@ -66,6 +70,7 @@ defineTraceTests("workerd", loadRelease);
 defineWebRestTests("workerd", loadRelease);
 defineWebJoinTests("workerd", loadRelease);
 defineWebDeviceTests("workerd", loadRelease);
+defineWebTalkTests("workerd", loadKeyPage, vectors);
 defineWebUnlockTests("workerd", loadRelease, cryptoObjects);
 defineVaultTests("workerd", loadRelease);
 defineViewTests("workerd", loadRelease);

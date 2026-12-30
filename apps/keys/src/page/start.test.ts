@@ -2,7 +2,7 @@
 // checked against the build's hash, and that the top-level page is only ever the ceremony window, given its nonce.
 
 import { randomBytes } from "node:crypto";
-import { loadModule } from "@sylo/crypto/node";
+import { loadKeyPageModule } from "@sylo/crypto/node";
 import { PRODUCTION_HQ_ORIGIN, STAGING_APP_ORIGIN, STAGING_EDGE_ORIGIN, STAGING_KEY_PAGE, STAGING_PASSKEY_DOMAIN } from "@sylo/protocol/deployments";
 import { describe, expect, it, vi } from "vitest";
 import { Authenticator } from "./authenticator.fixture.ts";
@@ -65,7 +65,7 @@ function setUp(more: More = {}) {
       document: { addEventListener: (type, listener) => documentTarget.addEventListener(type, listener as unknown as EventListener) },
     },
     fetch: more.fetch ?? fetched,
-    compile: async () => loadModule(),
+    compile: async () => loadKeyPageModule(),
     indexed: new FakeIdb().asFactory(),
     credentials: authenticator,
     random: (length) => new Uint8Array(randomBytes(length)),

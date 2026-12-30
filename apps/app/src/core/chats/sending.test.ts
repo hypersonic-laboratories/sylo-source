@@ -60,6 +60,32 @@ describe.skipIf(noPhoneCore)("sending in a chat", async () => {
   const routes = (server: ChatServer): readonly string[] => server.tried.map(({ what }) => what);
   const messages = (server: ChatServer) => server.tried.filter(({ what }) => what === "messages").map(({ body }) => body);
 
+  test("never sends a message the person took back while the core was sealing it, which answers later", async () => {
+    const server = serverWith("Hi", "Hello");
+    const phone = await opened(server);
+    const [talk] = phone.talks;
+    if (talk === undefined) {
+      throw new Error("no talk secrets");
+    }
+    // the core answers the seal only when the test lets it, as a browser's key page answers by `postMessage`
+    const seal = talk.sealMessage.bind(talk);
+    let give: (() => void) | undefined;
+    talk.sealMessage = (input) =>
+      new Promise((resolve) => {
+        give = () => resolve(seal(input));
+      });
+    expect(phone.chat.send("Never mind")).toBe(true);
+    await pass();
+    expect(give).toBeDefined();
+    const id = phone.chat.view.waiting[0]?.id ?? new Uint8Array();
+    phone.chat.remove(id);
+    expect(waiting(phone)).toEqual([]);
+    give?.();
+    await pass(MINUTE);
+    expect([messages(server), waiting(phone), phone.shown]).toEqual([[], [], ["Hi", "Hello"]]);
+    expect(phone.kept.waiting(server.world.pair.chat)).toEqual([]);
+  });
+
   test("opens a chat nobody wrote in: both people's entries, then a key set with the first message, which is sent once the chain holds it", async () => {
     const server = ChatServer.empty(core);
     const phone = await opened(server);
@@ -104,6 +130,40 @@ describe.skipIf(noPhoneCore)("sending in a chat", async () => {
     ]);
     phone.kept.close();
     expect(phone.chat.send("Lost")).toBe(false);
+  });
+
+  test("says a message is lost where the disk turns its write back after the send took it, and nothing of it is sent", async () => {
+    const server = serverWith("Hi");
+    const phone = await opened(server);
+    await pass(1000);
+    const sent = messages(server).length;
+    phone.shelf.room = phone.shelf.writes;
+    let lost = 0;
+    expect(phone.chat.send("Back in the box", undefined, () => (lost += 1))).toBe(true);
+    await pass(1000);
+    expect(lost).toBe(1);
+    expect(waiting(phone)).toEqual([]);
+    phone.shelf.room = Number.POSITIVE_INFINITY;
+    await pass(60_000);
+    expect(lost).toBe(1);
+    expect(messages(server)).toHaveLength(sent);
+  });
+
+  test("says nothing is lost where a later write holds the message whose own write was turned back", async () => {
+    const server = serverWith("Hi");
+    const phone = await opened(server);
+    await pass(1000);
+    // the disk turns back the next write alone: the one the second send makes holds both messages
+    const before = messages(server).length;
+    phone.shelf.refused = phone.shelf.writes + 1;
+    let lost = 0;
+    expect(phone.chat.send("One", undefined, () => (lost += 1))).toBe(true);
+    expect(phone.chat.send("Two", undefined, () => (lost += 1))).toBe(true);
+    await pass(60_000);
+    expect(lost).toBe(0);
+    // both go, each once
+    expect(messages(server)).toHaveLength(before + 2);
+    expect(waiting(phone)).toEqual([]);
   });
 
   test("keeps a message that can't go now: waiting, tried again at growing gaps with the very same request, and sent once there is an answer", async () => {

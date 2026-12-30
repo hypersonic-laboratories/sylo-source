@@ -93,7 +93,8 @@ describe("the dev environment's table", () => {
   });
 
   // The apps' and packages' own code imports the deployment table alone, so no dev address reaches a bundle through an import. The extension's
-  // origins are the one exception: its build script reads them and writes them into the manifest of a build that answers the dev web app.
+  // origins are the one exception: its build script reads them and writes them into the manifest of a build that answers the dev web app, and into
+  // every build's worker as origins its tabs never load (the browser-box spec, change `no-sylo-origins`).
   it("is imported in apps and packages by the extension's origins alone", () => {
     const search = spawnSync(
       "git",

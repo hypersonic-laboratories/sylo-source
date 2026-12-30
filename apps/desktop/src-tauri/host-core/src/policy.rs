@@ -1469,6 +1469,53 @@ mod tests {
         assert_eq!(decide(&policy, &Call { op: "files_list", args: &list, origin: "turn" }, &facts), Ok(Decision::Allow(Grant::Policy)));
     }
 
+    // The store of the person's chats with people (the chats spec, rule 54.2; rule 23) is outside every folder for every files op, on a Mac and on a PC,
+    // with or without Full Disk Access, and even when the person chose the folder that holds it, or the store itself: named here, path by path, rather
+    // than taken on trust from the `Library` or `AppData` around it. A program that looks reads nothing there either (rule 104).
+    #[test]
+    fn the_store_of_the_chats_with_people_is_outside_every_folder_for_every_files_op() {
+        use crate::own_config::{APP_IDS, CHATS_STORE, chats_stores};
+        const FILES_OPS: [&str; 6] = ["files_read", "files_list", "files_find", "files_write", "files_folder", "files_trash"];
+        let args = |op: &str, path: &str| match op {
+            "files_list" => json!({"folder": path, "limit": 50}),
+            "files_find" => json!({"query": "hello", "folder": path}),
+            "files_write" => json!({"path": path, "text": "x"}),
+            _ => json!({"path": path}),
+        };
+        let stores = chats_stores(HOME);
+        assert_eq!(stores.len(), APP_IDS.len());
+        for store in &stores {
+            let around = store.strip_suffix(&format!("/{CHATS_STORE}")).expect("in the app's data folder");
+            let policies = [
+                Policy::nothing_chosen(),
+                Policy { folders: vec![folder(HOME, Verdict::Allow)], ..Policy::default() },
+                Policy { folders: vec![FolderSetting::added(around)], ..Policy::default() },
+                Policy { folders: vec![FolderSetting::added(store)], ..Policy::default() },
+            ];
+            for path in [store.clone(), format!("{store}/sylo-chats"), format!("{store}/sylo-chats/v.index")] {
+                for policy in &policies {
+                    for full_disk in [true, false] {
+                        for op in FILES_OPS {
+                            assert_eq!(files_call(policy, op, &args(op, &path), full_disk, &[&path]), Err(Code::OutsideFolders), "{op} {path} {full_disk}");
+                        }
+                        assert!(!program_reads(policy, HOME, full_disk).iter().rev().find(|rule| rule.covers(&path)).is_none_or(|rule| rule.allow), "{path}");
+                    }
+                    assert!(!sees_path(policy, &path, HOME), "{path}");
+                }
+            }
+        }
+        // A PC keeps it in the local part of AppData, which its rules protect whole.
+        for id in APP_IDS {
+            let store = format!("{PC_HOME}/AppData/Local/{id}/{CHATS_STORE}");
+            let chosen = Policy { folders: vec![FolderSetting::added(&store)], ..Policy::default() };
+            for path in [store.clone(), format!("{store}/sylo-chats/v.owner")] {
+                for policy in [&Policy::nothing_chosen(), &chosen] {
+                    assert_eq!(pc_read(policy, &path, "turn"), Err(Code::OutsideFolders), "{path}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn on_a_pc_work_outside_content_started_reaches_only_the_sylo_folder() {
         let policy = Policy { folders: vec![FolderSetting::sylo_folder("/C:/Users/ana/Sylo")], ..Policy::default() };

@@ -135,6 +135,10 @@ export const OSS_DENIED: readonly DeniedRule[] = [
   { prefix: "tools/src/deploy/review-config.test.ts", reason: "the test of the staff review page's Worker configuration (apps/review), which stays here" },
   { prefix: "tools/src/dev-env/", reason: "the deploy of a maintainer's own dev environment and lane stacks on the company's accounts" },
   { prefix: "tools/dev-qa/", reason: "the rigs that drive the company's dev environment with its test accounts and a maintainer's devices" },
+  {
+    prefix: "apps/app/src/core/chats/chats-boundary-dev-runs.test.ts",
+    reason: "the test that pins the chats' dev runs (tools/dev-qa/), which stay here, file by file; the boundary itself goes",
+  },
   { prefix: "tools/src/rig-lock.test.ts", reason: "the test of the dev environment's rig lock (tools/dev-qa/), which stays here" },
   { prefix: "tools/src/rig-processes.test.ts", reason: "the test of the dev environment's rig processes (tools/dev-qa/), which stays here" },
   { prefix: "tools/src/lane/", reason: "the maintainers' lane worktrees and their shared folders" },

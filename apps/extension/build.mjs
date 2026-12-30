@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { appOrigins, connectableMatches } from "./src/app-origins.ts";
+import { appOrigins, connectableMatches, refusedOrigins } from "./src/app-origins.ts";
 import { buildHosts } from "./src/build-hosts.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -72,6 +72,8 @@ try {
   process.exit(2);
 }
 const origins = appOrigins(choice, values.store === true);
+// The app and key page origins Sylo's own tabs refuse (the browser-box spec, change `no-sylo-origins`), written into the worker.
+const syloOrigins = refusedOrigins(choice, values.store === true);
 // The name Chrome shows on the extension's debugging bar ("<name> started debugging this browser"). Chrome closes a bar whose text equals another's
 // on the same tab, and reports that to the extension as the person's Cancel (the bar's only button), so no two debugging extensions in one Chrome may
 // share a name. The name is the environment's, store build or not: production's "Sylo", staging's "Sylo Staging" (its store item's build and its
@@ -141,6 +143,15 @@ const macros = {
 // The bundles are written for the oldest Chrome the manifest takes. A method they call that an older Chrome lacks raises the manifest's minimum (`URL.parse`
 // is Chrome 126's, and the bundles call it): build.test.ts holds the two together.
 const minimumChrome = JSON.parse(readFileSync(join(here, "manifest.json"), "utf8")).minimum_chrome_version;
+// The globals the extension reads its build from: its choice, the self-reload's (`reloadChoice`, the text of its value), its app origins, and the app and key page
+// origins its tabs refuse.
+const defines = (reloadChoice) =>
+  Object.fromEntries([
+    ["__SYLO_BUILD__", JSON.stringify(choice)],
+    ["__SYLO_SELF_RELOAD__", reloadChoice],
+    ["__SYLO_APP_ORIGINS__", JSON.stringify(origins)],
+    ["__SYLO_REFUSED_ORIGINS__", JSON.stringify(syloOrigins)],
+  ]);
 const options = (extra) => ({
   entryPoints,
   absWorkingDir: here,
@@ -169,14 +180,20 @@ if (selfReload) {
       outdir: out,
       write: false,
       metafile: true,
-      // biome-ignore lint/style/useNamingConvention: the global the extension reads its build choice from
-      define: { __SYLO_BUILD__: JSON.stringify(choice), __SYLO_SELF_RELOAD__: "undefined", __SYLO_APP_ORIGINS__: JSON.stringify(origins) },
+      define: defines("undefined"),
     }),
   );
   const inputs = Object.keys(probe.metafile.inputs)
     .filter((input) => !input.startsWith("<"))
     .sort();
-  const parts = [JSON.stringify(choice), JSON.stringify(origins), extensionName, readFileSync(join(here, "manifest.json")), wasmBytes ?? ""];
+  const parts = [
+    JSON.stringify(choice),
+    JSON.stringify(origins),
+    JSON.stringify(syloOrigins),
+    extensionName,
+    readFileSync(join(here, "manifest.json")),
+    wasmBytes ?? "",
+  ];
   for (const input of inputs) {
     const path = resolve(here, input);
     // A package from the store is named by where it sits in node_modules (its version is in the path), wherever the checkout keeps that folder. Anything of
@@ -196,8 +213,7 @@ mkdirSync(out, { recursive: true });
 await build(
   options({
     outdir: out,
-    // biome-ignore lint/style/useNamingConvention: the global the extension reads its build choice from
-    define: { __SYLO_BUILD__: JSON.stringify(choice), __SYLO_SELF_RELOAD__: selfReloadChoice, __SYLO_APP_ORIGINS__: JSON.stringify(origins) },
+    define: defines(selfReloadChoice),
   }),
 );
 for (const file of ["popup.html", "popup.css"]) {

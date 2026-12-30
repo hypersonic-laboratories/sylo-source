@@ -19,7 +19,7 @@ import { b64u, made } from "./test-world.ts";
 const MINUTE = 60_000;
 
 const store = vi.hoisted(() => ({ open: (): unknown => undefined }));
-vi.mock("./chat-shelf.ts", async (actual) => ({ ...(await actual<typeof import("./chat-shelf.ts")>()), openKeptChats: () => store.open() }));
+vi.mock("./chat-shelf.ts", async (actual) => ({ ...(await actual<typeof import("./chat-shelf.ts")>()), openKeptChats: async () => store.open() }));
 
 /** The person's phone, whose app starts, ends and starts again over one store. */
 class Handset {
@@ -78,16 +78,16 @@ class Handset {
         this.talks.find(
           (each) => b64u(card) === b64u(this.server.world.me.card.bytes) && each.keys.rotations === me.card.rotations && each.keys.n === me.card.n,
         )?.keys,
-      sealChats: (_name, _slot, plaintext) => plaintext,
-      openChats: (_name, _slot, envelope) => envelope,
-      openTalk: ({ id }) => {
+      sealChats: async (_name, _slot, plaintext) => plaintext,
+      openChats: async (_name, _slot, envelope) => envelope,
+      openTalk: async ({ id }) => {
         const talk = this.talks.find((_, at) => id === `talk-${at}`);
         const drop = (): void => {
           this.secretsDropped += 1;
         };
         return talk === undefined ? undefined : { ...talk, drop };
       },
-      requestProof: () => new Uint8Array(3),
+      requestProof: async () => new Uint8Array(3),
     };
   }
 
@@ -231,8 +231,10 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
       const { server } = handset;
       // no list is on the screen, so its row stays as it was read
       server.say(server.world.other, "Or Saturday?");
+      await pass();
       expect(chats.view.shown[0]).toMatchObject({ last: { words: "Or Saturday?" }, at: server.world.at(2).at });
       server.takeBack(server.world.other, 2);
+      await pass();
       expect(chats.view.shown[0]?.last).toEqual({ as: "removed", mine: false });
     });
 
@@ -330,8 +332,8 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
       const handset = handsetWith("Hi");
       const chats = await started(handset);
       const waiting = (words: string) => ({ id: made(words, 16), words, at: 1, with: "QmVu" });
-      handset.kept?.keepWaiting(handset.server.world.pair.chat, [waiting("One"), waiting("Two")]);
-      handset.kept?.keepWaiting("d.another", [waiting("Three")]);
+      await handset.kept?.keepWaiting(handset.server.world.pair.chat, [waiting("One"), waiting("Two")]);
+      await handset.kept?.keepWaiting("d.another", [waiting("Three")]);
       chats.end();
       expect((await started(handset)).view.unsent).toBe(3);
     });
@@ -395,6 +397,7 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
       handset.server.asked.splice(0);
       // it doesn't let go of the first one when a new one comes
       handset.server.say(handset.server.world.other, "231");
+      await pass();
       expect(span()).toBe("171 231 61 more");
       expect(handset.server.asked).toEqual([]);
       const read = handset.server.hold("messages");
@@ -462,6 +465,7 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
       server.closes();
       expect(chat.view.writing).toEqual({ may: false, why: "closed" });
       server.goes();
+      await pass();
       expect(chat.view.writing).toEqual({ may: false, why: "not_connected" });
     });
 
@@ -523,6 +527,23 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
   });
 
   describe("when something ends", () => {
+    test("chats ended while their store is read, which the device's keys answer later, let it go and begin nothing over it", async () => {
+      const handset = handsetWith("Hi");
+      // the store opens only when the test lets it, as a browser's key page answers by `postMessage`
+      const opening = store.open;
+      let give: (() => void) | undefined;
+      store.open = () =>
+        new Promise((resolve) => {
+          give = () => resolve(opening());
+        });
+      const chats = await started(handset);
+      expect([give !== undefined, chats.view.stand]).toEqual([true, "starting"]);
+      chats.end();
+      give?.();
+      await pass(MINUTE);
+      expect([handset.kept?.isOpen, chats.view.stand, live(handset, "list"), handset.server.asked]).toEqual([false, "starting", 0, []]);
+    });
+
     test("a store that doesn't open is tried again by itself, and says meanwhile that it can't tell what waits", async () => {
       const handset = handsetWith("Hi");
       handset.opens = "shut";
@@ -591,6 +612,7 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
       expect([live(handset, "chat"), live(handset, "list"), handset.secretsDropped]).toEqual([1, 1, 1]);
       expect(short(chat.view.rows)).toEqual(["Hi", "Hello"]);
       handset.server.say(handset.server.world.other, "Still there?");
+      await pass();
       expect(short(chat.view.rows)).toEqual(["Hi", "Hello", "Still there?"]);
       expect(chats.view.shown[0]?.last).toMatchObject({ words: "Still there?" });
     });
@@ -779,6 +801,33 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
     });
   });
 
+  describe("a nudge once the backend took a block, an unblock or a removal (rule 25)", () => {
+    test("goes to the person's own object once, names nobody, and is sent once more only when no answer came", async () => {
+      const handset = handsetWith("Hi");
+      const chats = await started(handset);
+      const sets = (): number => handset.server.asked.filter((what) => what === "set").length;
+      chats.fresh();
+      await pass();
+      expect([handset.server.nudges, sets()]).toEqual([1, 1]);
+      handset.server.answer = (what) => (what === "set" ? Response.error() : undefined);
+      chats.fresh();
+      await pass();
+      expect(sets()).toBe(3);
+      for (const code of ["unavailable", "unauthenticated", "full_device_required"] as const) {
+        handset.server.answer = (what) => (what === "set" ? refusal(code) : undefined);
+        chats.fresh();
+        await pass();
+      }
+      expect(sets()).toBe(6);
+      // with nothing that signs for the account there is nothing to send
+      handset.server.answer = undefined;
+      handset.signs = undefined;
+      chats.fresh();
+      await pass();
+      expect([handset.server.nudges, sets()]).toEqual([1, 6]);
+    });
+  });
+
   describe("before a contact is forgotten at a Sylo on the person's computer", () => {
     test("their own object is told to keep the chat in the list, and only an answer lets the removal go on", async () => {
       const handset = handsetWith("Hi");
@@ -866,7 +915,7 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
       const item = await itemOf(chats);
       const pk = new Uint8Array(65).fill(4);
       const { me, other } = handset.server.world;
-      expect(sealed(item.seal(pk))).toEqual({
+      expect(sealed(await item.seal(pk))).toEqual({
         to: b64u(pk),
         card: b64u(me.card.bytes),
         people: [[b64u(other.account), other.card.rotations, other.card.n, "Sam Lee"]],
@@ -887,7 +936,7 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
       await pass(MINUTE);
       const after = await itemOf(chats);
       expect(after.marks).not.toBe(before);
-      expect(sealed(after.seal(new Uint8Array(65)))?.card).toBe(b64u(handset.server.world.me.card.bytes));
+      expect(sealed(await after.seal(new Uint8Array(65)))?.card).toBe(b64u(handset.server.world.me.card.bytes));
       expect(handset.talks[1]?.made).toContain("alert keys");
     });
 
@@ -913,17 +962,75 @@ describe.skipIf(noPhoneCore)("the chats on this phone", async () => {
 
   describe("off", () => {
     test.for([
-      { enabled: false, place: "phone" },
-      { enabled: true, place: "web" },
-      { enabled: true, place: "desktop" },
-    ] as const)("or away from a phone there are none, and nothing is asked: %o", async (where) => {
+      { enabled: false, desktop: false, place: "phone" },
+      { enabled: false, desktop: true, place: "phone" },
+      { enabled: true, desktop: false, place: "web" },
+      { enabled: true, desktop: true, place: "web" },
+      { enabled: true, desktop: false, place: "desktop" },
+      { enabled: false, desktop: true, place: "desktop" },
+    ] as const)("or in a browser, or in the desktop app's window without its own switch, there are none, and nothing is asked: %o", async (where) => {
       const handset = handsetWith("Hi");
       const source = vi.fn(() => handset.source);
       const chats = chatsHere({ ...handset.rest, ...where, source });
       await pass(MINUTE);
       expect([chats, source.mock.calls, handset.server.asked, handset.asked]).toEqual([undefined, [], [], 0]);
-      expect(chatsHere({ ...handset.rest, enabled: true, place: "phone", source: () => undefined })).toBeUndefined();
-      expect(chatsHere({ ...handset.rest, enabled: true, place: "phone", source })).toBeDefined();
+      expect(chatsHere({ ...handset.rest, enabled: true, desktop: false, place: "phone", source: () => undefined })).toBeUndefined();
+      expect(chatsHere({ ...handset.rest, enabled: true, desktop: false, place: "phone", source })).toBeDefined();
+    });
+  });
+
+  describe("in the desktop app's window", () => {
+    test("are made, behind both switches, from what its device gives, as a phone's are, and read and kept as a phone's", async () => {
+      const handset = handsetWith("Hi");
+      const source = vi.fn(() => handset.source);
+      const chats = chatsHere({ ...handset.rest, enabled: true, desktop: true, place: "desktop", source });
+      if (chats === undefined) {
+        throw new Error("no chats in the window");
+      }
+      expect(source).toHaveBeenCalledTimes(1);
+      ends.push(chats.start());
+      await pass();
+      expect(chats.view).toMatchObject({ stand: "open", isRead: true, unread: 1 });
+      const chat = await shown(chats, handset);
+      expect(chats.view.shown[0]?.last).toEqual({ as: "words", mine: false, words: "Hi" });
+      chat.close();
+    });
+
+    // rule 54: the window's alerts read a chat with no socket, so the chat's object counts it open on no device and the person's phone still rings
+    test("reads the newest message for an alert with no socket, while the window is hidden too, and a screen that opens the chat opens its socket", async () => {
+      const handset = handsetWith("Friday?", "Yes", "Great");
+      const chats = chatsHere({ ...handset.rest, enabled: true, desktop: true, place: "desktop", source: () => handset.source });
+      if (chats === undefined) {
+        throw new Error("no chats in the window");
+      }
+      ends.push(chats.start());
+      await pass();
+      chats.watch();
+      await pass();
+      handset.presence.goes("away");
+      await pass();
+      expect(live(handset, "list")).toBe(1);
+      const peeked = chats.peek(samOf(handset));
+      await pass();
+      expect(await peeked).toEqual({ seq: 3, words: "Great" });
+      expect(live(handset, "chat")).toBe(0);
+      expect(handset.server.asked.filter((what) => what === "live")).toEqual([]);
+      handset.presence.goes("back");
+      await pass();
+      const chat = await shown(chats, handset);
+      expect(live(handset, "chat")).toBe(1);
+      expect(short(chat.view.rows)).toEqual(["Friday?", "Yes", "Great"]);
+      // with a screen on it, a quiet read takes what the screen holds, and its socket stays
+      expect(await chats.peek(samOf(handset))).toEqual({ seq: 3, words: "Great" });
+      expect(live(handset, "chat")).toBe(1);
+      chat.close();
+    });
+
+    test("reads nothing for an alert where the newest message is the person's own", async () => {
+      const handset = handsetWith("Friday?", "Yes");
+      const chats = await started(handset);
+      expect(await chats.peek(samOf(handset))).toBeUndefined();
+      expect(live(handset, "chat")).toBe(0);
     });
   });
 });

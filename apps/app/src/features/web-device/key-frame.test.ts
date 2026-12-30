@@ -42,6 +42,66 @@ describe("the key page's client", () => {
     expect(page.received.every((request) => request.v === 1)).toBe(true);
   });
 
+  // client protocol rule 1176: the chat ops, whose answers carry what the key page opened or made, as plain values (core/chats/web-chats.ts reads them)
+  it("asks a chat op with exactly its members, and keeps nothing of its answer but plain values", async () => {
+    const { page, client } = setup("unlocked", { talk_open: "hold" });
+    const asked = client.chats("talk_open", { talk: { rotations: 0, n: 1 }, items: [{ kind: "key_set", chat: "d.x", epoch: 1, set: "AA", card: "AA" }] });
+    const [request] = page.received;
+    expect(Object.keys(request ?? {}).sort()).toEqual(["id", "items", "op", "talk", "v"]);
+    expect(request?.op).toBe("talk_open");
+    page.raw({
+      v: 1,
+      id: request?.id,
+      ok: true,
+      result: {
+        state: "unlocked",
+        device: "AAAA",
+        chats: { opened: [{ ok: true, kind: "key_set", handle: new Uint8Array(32), call: () => 1, kept: new Map([["t", 1]]) }], count: Number.NaN },
+        secret: "not the app's",
+      },
+    });
+    expect(await asked).toEqual({ ok: true, chats: { opened: [{ ok: true, kind: "key_set" }] } });
+    expect(client.state).toBe("unlocked");
+  });
+
+  it("keeps a batch's answers in their places, an item that isn't plain as null, and a `__proto__` member as a member alone", async () => {
+    const { page, client } = setup("unlocked", { talk_open: "hold" });
+    const asked = client.chats("talk_open", { talk: { rotations: 0, n: 1 }, items: [] });
+    const id = page.received[0]?.id;
+    const hostile = JSON.parse('{"ok": true, "kind": "key_set", "__proto__": {"isAdmin": true}}') as object;
+    page.raw({
+      v: 1,
+      id,
+      ok: true,
+      result: { state: "unlocked", chats: { opened: [{ ok: true, kind: "key_set" }, new Uint8Array(4), hostile, () => 1, { ok: false, code: "shut" }] } },
+    });
+    const answer = await asked;
+    const opened = answer.ok ? (Reflect.get(answer.chats as object, "opened") as unknown[]) : [];
+    expect(opened).toHaveLength(5);
+    expect([opened[1], opened[3], opened[4]]).toEqual([null, null, { ok: false, code: "shut" }]);
+    const copied = opened[2] as Record<string, unknown>;
+    expect(Object.getPrototypeOf(copied)).toBe(Object.prototype);
+    expect(Object.hasOwn(copied, "__proto__")).toBe(true);
+    expect(Reflect.get(copied, "isAdmin")).toBeUndefined();
+    expect(Object.keys(copied).sort()).toEqual(["__proto__", "kind", "ok"]);
+  });
+
+  it("says a chat op's refusal by its code, an answer with no chats as damaged, and one that never comes as unreachable", async () => {
+    const { page, client } = setup("unlocked", {
+      talk_numbers: { code: "no_chats" },
+      chats_seal: { code: "locked" },
+      chat_proof: "hold",
+      chats_open: { state: "unlocked" },
+    });
+    expect(await client.chats("talk_numbers", {})).toEqual({ ok: false, code: "no_chats" });
+    expect(await client.chats("chats_seal", { slot: "list", plaintext: "AA" })).toEqual({ ok: false, code: "locked" });
+    expect(await client.chats("chats_open", { slot: "list", envelope: "AA" })).toEqual({ ok: false, code: "damaged" });
+    const proof = client.chats("chat_proof", { method: "GET", target: "/chats/x/list", body: "" });
+    vi.advanceTimersByTime(10_000);
+    expect(await proof).toEqual({ ok: false, code: "unreachable" });
+    expect(page.received.map((each) => each.op)).toEqual(["talk_numbers", "chats_seal", "chats_open", "chat_proof"]);
+  });
+
   it("sends a join only with a label of 1 to 64 code points and no control character", async () => {
     const { page, client } = setup();
     for (const bad of ["", "x".repeat(65), "a\nb", "a b"]) {

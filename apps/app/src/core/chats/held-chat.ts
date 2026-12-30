@@ -1,6 +1,10 @@
 // One chat as this device holds it (the chats spec, rules 21 to 23): the log it checked, one chain of running hashes, and on it the messages it read, each
 // checked before its words are shown. What was checked never goes back, whatever a server says later. It asks nobody anything: it is given what a chat's
 // object answered, and says how the chat stands and what stands in each place. Everything it holds lies on the device's sealed store (./kept-chats.ts).
+//
+// Opening a message and keeping what changed answer by promise, so each take is one turn, and the turns go one after another, never over each other. Within a
+// turn the messages are opened first, before anything held changes, and what changed is kept last: whoever reads it meanwhile finds it as it was before the
+// turn, or as it is after it.
 import type { ChatLog, ChatMessage, ChatRunPlace, KnownLine } from "@sylo/crypto";
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import type { ChatNow, ChatRow } from "@sylo/protocol/chat";
@@ -68,20 +72,20 @@ export interface ChatHead {
   readonly gone: boolean;
 }
 
-/** Where a chat lies in the store. A write that isn't taken gives false, and leaves what was there. */
+/** Where a chat lies in the store. A read answers at once; a write says by its promise whether it was taken, and one that wasn't leaves what was there. */
 export interface ChatPlace {
   head(): ChatHead | undefined;
-  keepHead(head: ChatHead): boolean;
+  keepHead(head: ChatHead): Promise<boolean>;
   /** The messages kept together under a number, each at its `seq`. */
   messages(page: number): readonly HeldMessage[] | undefined;
-  keepMessages(page: number, messages: readonly HeldMessage[]): boolean;
+  keepMessages(page: number, messages: readonly HeldMessage[]): Promise<boolean>;
   /** The removals of messages of that page that aren't held. */
   early(page: number): readonly EarlyRemoval[];
-  keepEarly(page: number, removals: readonly EarlyRemoval[]): boolean;
+  keepEarly(page: number, removals: readonly EarlyRemoval[]): Promise<boolean>;
   /** Every entry of the log this device took, whole. */
   entries(): readonly Uint8Array[];
   /** Keeps `added` after the first `held` entries. */
-  addEntries(held: number, added: readonly Uint8Array[]): boolean;
+  addEntries(held: number, added: readonly Uint8Array[]): Promise<boolean>;
 }
 
 /**
@@ -89,14 +93,19 @@ export interface ChatPlace {
  * the signed message as it opened, which a report carries with the person's okay (the chats spec, rule 35).
  */
 export interface ChatOpener {
-  open(message: {
-    readonly epoch: number;
-    readonly from: Uint8Array;
-    readonly id: Uint8Array;
-    readonly envelope: Uint8Array;
-    readonly card: Uint8Array;
-  }): { readonly ok: true; readonly message: ChatMessage; readonly signed?: Uint8Array } | { readonly ok: false; readonly code: string };
+  open(message: OpenAsk): Promise<OpenAnswer>;
 }
+
+/** What a message is opened with. */
+export interface OpenAsk {
+  readonly epoch: number;
+  readonly from: Uint8Array;
+  readonly id: Uint8Array;
+  readonly envelope: Uint8Array;
+  readonly card: Uint8Array;
+}
+
+export type OpenAnswer = { readonly ok: true; readonly message: ChatMessage; readonly signed?: Uint8Array } | { readonly ok: false; readonly code: string };
 
 /** What came of rows or removals given: `hole`, what stands before them is still to read; `broken`, they don't fit what this device holds. */
 export type Taken = "taken" | "hole" | "broken";
@@ -223,8 +232,13 @@ export class HeldChat {
   readonly #moved = new Set<string>();
   /** Whether a message is missing before the one at each `seq`, as far as it was looked at. */
   readonly #gaps = new Map<number, boolean>();
+  /** The turns, one after another: each take waits for the one before it to end. It never fails. */
+  #turns: Promise<unknown> = Promise.resolve();
 
-  /** The chat as the store has it, held against `lines`, the ones this device knows now. */
+  /**
+   * The chat as the store has it, held against `lines`, the ones this device knows now. What that changes is kept in the first turn: `open` gives the chat
+   * once it is.
+   */
   constructor(core: ChatsCore, pair: ChatPair, place: ChatPlace, lines: ChatLines) {
     this.#core = core;
     this.pair = pair;
@@ -238,7 +252,22 @@ export class HeldChat {
     this.#entries = readEntries(core, pair, this.#raw);
     this.#lines = lines;
     this.#settle();
-    this.takeLines(lines);
+    this.#takeLines(lines);
+    void this.#turn(() => this.#keep());
+  }
+
+  /** The chat as the store has it, once what holding it against `lines` changed is kept. */
+  static async open(core: ChatsCore, pair: ChatPair, place: ChatPlace, lines: ChatLines): Promise<HeldChat> {
+    const held = new HeldChat(core, pair, place, lines);
+    await held.#turn(() => Promise.resolve());
+    return held;
+  }
+
+  /** Runs `take` once every turn before it ended. */
+  #turn<T>(take: () => Promise<T>): Promise<T> {
+    const next = this.#turns.then(take);
+    this.#turns = next.catch(() => undefined);
+    return next;
   }
 
   get newest(): ChatRunPlace {
@@ -331,7 +360,15 @@ export class HeldChat {
   }
 
   /** The lines this device knows moved, or are looked at anew: the log kept is held against them, and each card asked about again (rule 21). */
-  takeLines(lines: ChatLines): LogStand {
+  takeLines(lines: ChatLines): Promise<LogStand> {
+    return this.#turn(async () => {
+      this.#takeLines(lines);
+      await this.#keep();
+      return this.stand;
+    });
+  }
+
+  #takeLines(lines: ChatLines): void {
     this.#lines = lines;
     const { log, stand } = this.#head;
     if (log !== null && stand !== "broken") {
@@ -339,12 +376,14 @@ export class HeldChat {
       this.#head = { ...this.#head, log: checked.log, stand: checked.stand };
     }
     this.#judge("all");
-    this.#keep();
-    return this.stand;
   }
 
   /** Takes the log's entries after the newest one held, as `/log` or the socket gave them, `n` the first one's number, and opens what waited for them. */
-  takeEntries(n: number, entries: readonly string[], opener: ChatOpener): LogStand {
+  takeEntries(n: number, entries: readonly string[], opener: ChatOpener): Promise<LogStand> {
+    return this.#turn(() => this.#takeEntries(n, entries, opener));
+  }
+
+  async #takeEntries(n: number, entries: readonly string[], opener: ChatOpener): Promise<LogStand> {
     const held = this.#raw.length;
     const { log } = this.#head;
     if (this.stand === "broken") {
@@ -353,7 +392,7 @@ export class HeldChat {
     const given = entries.map((entry) => bytesOf(entry));
     const known = given.slice(0, Math.max(0, held + 1 - n));
     if (!known.every((entry, at) => sameBytes(entry, this.#raw[n - 1 + at] ?? nothing()))) {
-      return this.#broken();
+      return await this.#broken();
     }
     const added = given.slice(known.length);
     if (n > held + 1 || added.length === 0) {
@@ -368,7 +407,7 @@ export class HeldChat {
     const isLeft = checked.stand !== "broken" && taken.length < added.length;
     this.#head = { ...head, log: checked.log, ...(isLeft ? { stand: "whole", left: checked.stand } : { stand: checked.stand }) };
     this.#judge("all");
-    this.openAgain(opener);
+    await this.#openAgain(opener);
     return this.stand;
   }
 
@@ -376,33 +415,42 @@ export class HeldChat {
    * Takes where the chat stands, as its object says it, and gives what this device lacks of it. A mark of a deleted account only takes away. A lower number
    * of removals than this device's own, or another removal at it, is an object that was set back or a word that is older: all are asked for again (rule 24).
    */
-  takeNow(now: Told): Lacking | "broken" {
-    const [seq, n] = [now.newest.seq, now.log.n];
-    const run = this.runAt(seq);
-    const entry = n === 0 ? nothing() : this.#entries[n - 1]?.id;
-    const isElse = (mine: Uint8Array | undefined, theirs: string): boolean => mine !== undefined && !sameBytes(mine, bytesOf(theirs));
-    if (this.stand === "broken" || (seq <= this.newest.seq && isElse(run, now.newest.run)) || isElse(entry, now.log.id)) {
-      this.#broken();
-      return "broken";
-    }
-    const { n: got, id } = this.#head.removals;
-    const isBack = now.removals.n < got || (now.removals.n === got && isElse(id, now.removals.id ?? ""));
-    this.#head = { ...this.#head, gone: this.gone || now.gone, removals: isBack ? { n: 0 } : this.#head.removals };
-    this.#keep();
-    return { messages: seq > this.newest.seq, log: n > this.#raw.length, removals: now.removals.n > this.removals };
+  takeNow(now: Told): Promise<Lacking | "broken"> {
+    return this.#turn(async () => {
+      const [seq, n] = [now.newest.seq, now.log.n];
+      const run = this.runAt(seq);
+      const entry = n === 0 ? nothing() : this.#entries[n - 1]?.id;
+      const isElse = (mine: Uint8Array | undefined, theirs: string): boolean => mine !== undefined && !sameBytes(mine, bytesOf(theirs));
+      if (this.stand === "broken" || (seq <= this.newest.seq && isElse(run, now.newest.run)) || isElse(entry, now.log.id)) {
+        await this.#broken();
+        return "broken";
+      }
+      const { n: got, id } = this.#head.removals;
+      const isBack = now.removals.n < got || (now.removals.n === got && isElse(id, now.removals.id ?? ""));
+      this.#head = { ...this.#head, gone: this.gone || now.gone, removals: isBack ? { n: 0 } : this.#head.removals };
+      const lacking = { messages: seq > this.newest.seq, log: n > this.#raw.length, removals: now.removals.n > this.removals };
+      await this.#keep();
+      return lacking;
+    });
   }
 
   /** The other person's account was deleted. */
-  takeGone(): void {
-    this.#head = { ...this.#head, gone: true };
-    this.#keep();
+  takeGone(): Promise<void> {
+    return this.#turn(async () => {
+      this.#head = { ...this.#head, gone: true };
+      await this.#keep();
+    });
   }
 
   /**
    * Takes messages from the newest one held on, in the order of `seq`. The first ones a device ever gets of a chat are its newest page: they have the removals
    * up to `removals`, where the chat stood when the page was read, and the ones after it are asked for from there on.
    */
-  takeNewer(given: readonly ChatRow[], opener: ChatOpener, removals: Told["removals"] = { n: 0 }): Taken {
+  takeNewer(given: readonly ChatRow[], opener: ChatOpener, removals: Told["removals"] = { n: 0 }): Promise<Taken> {
+    return this.#turn(() => this.#takeNewer(given, opener, removals));
+  }
+
+  async #takeNewer(given: readonly ChatRow[], opener: ChatOpener, removals: Told["removals"]): Promise<Taken> {
     if (this.stand === "broken") {
       return "broken";
     }
@@ -421,19 +469,21 @@ export class HeldChat {
       return "hole";
     }
     if (!(rows.every((row) => this.#isSame(row)) && this.#leadsOn(this.newest.run, added))) {
-      this.#broken();
+      await this.#broken();
       return "broken";
     }
+    // opened before anything else held changes: they hold to the chain, and nothing else takes a turn meanwhile
+    const bodies = await this.#openAll(added, opener);
     this.#removeOf(rows);
-    for (const row of added) {
+    for (const [at, row] of added.entries()) {
       this.#head = { ...this.#head, newest: { seq: row.seq, run: row.run } };
-      this.#add(row, opener);
+      this.#add(row, bodies[at] as MessageBody);
     }
     if (begins) {
       this.#head = { ...this.#head, removals: { n: removals.n, ...(removals.id === undefined ? {} : { id: bytesOf(removals.id, 16) }) } };
     }
     this.#judge("newer");
-    this.#keep();
+    await this.#keep();
     return "taken";
   }
 
@@ -447,50 +497,56 @@ export class HeldChat {
   }
 
   /** Takes the page of messages that ends just before the first one held. */
-  takeOlder(given: readonly ChatRow[], opener: ChatOpener): Taken {
-    if (this.stand === "broken") {
-      return "broken";
-    }
-    const rows = this.#read(given).filter(({ seq }) => seq < this.low);
-    const [first, last] = [rows[0], rows.at(-1)];
-    if (first === undefined || last?.seq !== this.low - 1) {
-      return this.low === 1 ? "taken" : "hole";
-    }
-    const before = first.seq === 1 ? { rows, run: nothing() } : { rows: rows.slice(1), run: first.run };
-    if (!(sameBytes(last.run, this.#head.before) && this.#leadsOn(before.run, before.rows))) {
-      this.#broken();
-      return "broken";
-    }
-    for (const row of before.rows.toReversed()) {
-      this.#head = { ...this.#head, low: row.seq };
-      this.#add(row, opener);
-    }
-    this.#head = { ...this.#head, before: before.run };
-    this.#judge("older");
-    this.#keep();
-    return "taken";
+  takeOlder(given: readonly ChatRow[], opener: ChatOpener): Promise<Taken> {
+    return this.#turn(async () => {
+      if (this.stand === "broken") {
+        return "broken";
+      }
+      const rows = this.#read(given).filter(({ seq }) => seq < this.low);
+      const [first, last] = [rows[0], rows.at(-1)];
+      if (first === undefined || last?.seq !== this.low - 1) {
+        return this.low === 1 ? "taken" : "hole";
+      }
+      const before = first.seq === 1 ? { rows, run: nothing() } : { rows: rows.slice(1), run: first.run };
+      if (!(sameBytes(last.run, this.#head.before) && this.#leadsOn(before.run, before.rows))) {
+        await this.#broken();
+        return "broken";
+      }
+      const older = before.rows.toReversed();
+      const bodies = await this.#openAll(older, opener);
+      for (const [at, row] of older.entries()) {
+        this.#head = { ...this.#head, low: row.seq };
+        this.#add(row, bodies[at] as MessageBody);
+      }
+      this.#head = { ...this.#head, before: before.run };
+      this.#judge("older");
+      await this.#keep();
+      return "taken";
+    });
   }
 
   /**
    * Takes removals in the order of their numbers: from the socket, or what was answered when `asked`, which alone may leave a number out. Each is taken
    * whatever its number is: without its sender's signature it takes nothing away, and is kept until a card that signed it is here, or its message (rule 24).
    */
-  takeRemovals(given: readonly NumberedRemoval[], asked?: RemovalsAsk): Taken {
-    if (this.stand === "broken") {
-      return "broken";
-    }
-    const read = given.map(({ n, seq, id, removal }) => ({ n, seq, id: bytesOf(id, 16), data: bytesOf(removal) }));
-    for (const { seq, data } of read) {
-      if (seq >= this.low && seq <= this.newest.seq) {
-        this.#remove(seq, data);
-      } else {
-        this.#earlyOf(pageOf(seq)).set(seq, data);
-        this.#earlyChanged.add(pageOf(seq));
+  takeRemovals(given: readonly NumberedRemoval[], asked?: RemovalsAsk): Promise<Taken> {
+    return this.#turn(async () => {
+      if (this.stand === "broken") {
+        return "broken";
       }
-    }
-    const taken = asked === undefined ? this.#countLive(read) : this.#countAsked(read, asked);
-    this.#keep();
-    return taken;
+      const read = given.map(({ n, seq, id, removal }) => ({ n, seq, id: bytesOf(id, 16), data: bytesOf(removal) }));
+      for (const { seq, data } of read) {
+        if (seq >= this.low && seq <= this.newest.seq) {
+          this.#remove(seq, data);
+        } else {
+          this.#earlyOf(pageOf(seq)).set(seq, data);
+          this.#earlyChanged.add(pageOf(seq));
+        }
+      }
+      const taken = asked === undefined ? this.#countLive(read) : this.#countAsked(read, asked);
+      await this.#keep();
+      return taken;
+    });
   }
 
   /** The socket's: one that skips a number doesn't count, and has the ones between asked for. */
@@ -520,28 +576,39 @@ export class HeldChat {
   }
 
   /** The highest epoch a key set this device checked has. It never goes back. */
-  takeEpoch(epoch: number): void {
-    if (epoch > this.epoch) {
-      this.#head = { ...this.#head, epoch };
-      this.#keep();
-    }
+  takeEpoch(epoch: number): Promise<void> {
+    return this.#turn(async () => {
+      if (epoch > this.epoch) {
+        this.#head = { ...this.#head, epoch };
+        await this.#keep();
+      }
+    });
   }
 
   /** Opens what couldn't be before, once a key set or the log is here. */
-  openAgain(opener: ChatOpener): void {
+  openAgain(opener: ChatOpener): Promise<void> {
+    return this.#turn(() => this.#openAgain(opener));
+  }
+
+  async #openAgain(opener: ChatOpener): Promise<void> {
+    // a removal that passes now takes its message back before it would be opened
     for (const seq of this.#head.closed) {
       const { removal } = this.at(seq);
       if (removal !== undefined) {
         this.#remove(seq, removal);
       }
-      const message = this.at(seq);
-      if (message.body.kind === "closed") {
-        this.#put({ ...message, body: this.#open(message, message.body.envelope, opener) });
-      }
+    }
+    const closed = this.#head.closed.map((seq) => this.at(seq)).filter((message) => message.body.kind === "closed");
+    const bodies = await this.#openAll(
+      closed.map((message) => ({ ...message, envelope: (message.body as Extract<MessageBody, { kind: "closed" }>).envelope })),
+      opener,
+    );
+    for (const [at, message] of closed.entries()) {
+      this.#put({ ...message, body: bodies[at] as MessageBody });
     }
     this.#head = { ...this.#head, closed: this.#head.closed.filter((seq) => isWaiting(this.at(seq))) };
     this.#judge("older");
-    this.#keep();
+    await this.#keep();
   }
 
   /** What stands in the place of the message at `seq`. `spans` are the ones of the list's row (rule 25). */
@@ -637,9 +704,8 @@ export class HeldChat {
     return true;
   }
 
-  #add({ envelope, removal, ...row }: MessageRow, opener: ChatOpener): void {
-    const gone: MessageBody = { kind: "gone" };
-    this.#put({ ...row, body: envelope === undefined ? gone : this.#open(row, envelope, opener) });
+  #add({ envelope: _, removal, ...row }: MessageRow, body: MessageBody): void {
+    this.#put({ ...row, body });
     const early = this.#earlyOf(pageOf(row.seq)).get(row.seq);
     // the row may have been read before the removal came, or have one that nobody here can check
     for (const each of [removal, early]) {
@@ -653,8 +719,24 @@ export class HeldChat {
     this.#note(row.seq);
   }
 
-  /** Rule 21's third step, once the log is there up to the entry the row names. */
-  #open(row: Omit<MessageRow, "envelope" | "removal">, envelope: Uint8Array, opener: ChatOpener): MessageBody {
+  /**
+   * What each of `rows` is: opened by `opener` where it can be, all of them at once, before anything held changes. Nothing else takes a turn meanwhile, so the
+   * log and the cards they are held to are the ones they are put in place with.
+   */
+  #openAll(rows: readonly (Omit<MessageRow, "envelope" | "removal"> & { readonly envelope?: Uint8Array })[], opener: ChatOpener): Promise<MessageBody[]> {
+    return Promise.all(
+      rows.map(async ({ envelope, ...row }) => {
+        if (envelope === undefined) {
+          return { kind: "gone" } as const;
+        }
+        const ask = this.#toOpen(row, envelope);
+        return "kind" in ask ? ask : this.#opened(row, envelope, await opener.open(ask));
+      }),
+    );
+  }
+
+  /** Rule 21's third step, once the log is there up to the entry the row names: what the opener is asked, or what the message is without it. */
+  #toOpen(row: Omit<MessageRow, "envelope" | "removal">, envelope: Uint8Array): OpenAsk | MessageBody {
     if (row.log > this.#entries.length) {
       return { kind: "closed", envelope, shut: false };
     }
@@ -663,7 +745,11 @@ export class HeldChat {
       return { kind: "failed", over: false };
     }
     const from = row.mine ? this.pair.me : this.pair.other;
-    const opened = opener.open({ epoch: row.epoch, from, id: row.id, envelope, card: card.card });
+    return { epoch: row.epoch, from, id: row.id, envelope, card: card.card };
+  }
+
+  /** What the opener's answer makes of a message, held to the log. */
+  #opened(row: Omit<MessageRow, "envelope" | "removal">, envelope: Uint8Array, opened: OpenAnswer): MessageBody {
     if (!opened.ok) {
       return refusedBody(opened.code, envelope);
     }
@@ -761,10 +847,10 @@ export class HeldChat {
   }
 
   /** It holds something that doesn't fit: this device takes nothing more of the chat, for good (rule 23). */
-  #broken(): LogStand {
+  async #broken(): Promise<LogStand> {
     if (this.stand !== "broken") {
       this.#head = { ...this.#head, stand: "broken" };
-      this.#keep();
+      await this.#keep();
     }
     return "broken";
   }
@@ -797,36 +883,36 @@ export class HeldChat {
    * Writes what changed: the entries, the messages and the removals first, then the head that names them. A stop in between leaves the chat as it was, or with messages that
    * opened and that the head still names as waiting (`#settle`).
    */
-  #keep(): void {
+  async #keep(): Promise<void> {
     this.#gaps.clear();
     const at = this.#addedAt;
-    if (at !== undefined && !this.#place.addEntries(at, this.#raw.slice(at))) {
+    if (at !== undefined && !(await this.#place.addEntries(at, this.#raw.slice(at)))) {
       return;
     }
     this.#addedAt = undefined;
-    if (!this.#keepAhead()) {
+    if (!(await this.#keepAhead())) {
       return;
     }
-    for (const page of this.#changed) {
-      if (!this.#place.keepMessages(page, [...this.#page(page).values()])) {
+    for (const page of [...this.#changed]) {
+      if (!(await this.#place.keepMessages(page, [...this.#page(page).values()]))) {
         return;
       }
       this.#changed.delete(page);
     }
-    if (this.#keepEarly() && this.#keepHead(this.#head) && this.#cameIn.size > 0) {
+    if ((await this.#keepEarly()) && (await this.#keepHead(this.#head)) && this.#cameIn.size > 0) {
       for (const seq of this.#cameIn) {
         this.#earlyOf(pageOf(seq)).delete(seq);
         this.#earlyChanged.add(pageOf(seq));
       }
       this.#cameIn.clear();
-      this.#keepEarly();
+      await this.#keepEarly();
     }
   }
 
-  #keepEarly(): boolean {
-    for (const page of this.#earlyChanged) {
+  async #keepEarly(): Promise<boolean> {
+    for (const page of [...this.#earlyChanged]) {
       const removals = Array.from(this.#earlyOf(page), ([seq, removal]) => ({ seq, removal }));
-      if (!this.#place.keepEarly(page, removals)) {
+      if (!(await this.#place.keepEarly(page, removals))) {
         return false;
       }
       this.#earlyChanged.delete(page);
@@ -835,17 +921,17 @@ export class HeldChat {
   }
 
   /** Before messages that new entries opened: a head that says those entries. A message written before them would count by an entry nobody holds. */
-  #keepAhead(): boolean {
+  async #keepAhead(): Promise<boolean> {
     const { low, before, newest, cards, closed, log, removals } = this.#kept;
     if (this.#changed.size === 0 || log?.n === this.log?.n) {
       return true;
     }
     const marks = this.#head.cards.map((card) => cards.find((each) => isCard(each, card)) ?? newMark(card));
-    return this.#keepHead({ ...this.#head, low, before, newest, cards: marks, closed, removals });
+    return await this.#keepHead({ ...this.#head, low, before, newest, cards: marks, closed, removals });
   }
 
-  #keepHead(head: ChatHead): boolean {
-    const isKept = this.#place.keepHead(head);
+  async #keepHead(head: ChatHead): Promise<boolean> {
+    const isKept = await this.#place.keepHead(head);
     this.#kept = isKept ? head : this.#kept;
     return isKept;
   }

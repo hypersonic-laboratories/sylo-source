@@ -342,6 +342,8 @@
   "notify.card": "Your Sylo needs you",
   "notify.task": "Your Sylo finished a task",
   "notify.open": "Open",
+  "notify.chat_title": "Sylo",
+  "notify.chat": "New message",
   "picker.export": "Choose the export file from your password manager. It is read on this computer and never uploaded.",
   "picker.folder": "Choose a folder your Sylo may use.",
   "settings.reset": "Computer use settings on this Mac couldn't be read, so they were reset.",

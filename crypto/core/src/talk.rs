@@ -4,7 +4,9 @@
 //! card against the account's line ([`crate::line`]) before they seal anything to it.
 //!
 //! The box is there because a web device holds the secrets of `vault` and may read any record of it: only a full device holds a secret of
-//! `talk-box`, so a browser and the servers together open no chat. Both secrets live in [`crate::secret::Secret`]s and are wiped when dropped.
+//! `talk-box`, so a browser and the servers together open no chat. From change `web-talk` a browser the person gave their chats is handed the
+//! talk secret alone, by a talk wrap (rule 389, [`crate::web_talk`]), and never the alert secret. Both secrets live in
+//! [`crate::secret::Secret`]s and are wiped when dropped.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -123,12 +125,32 @@ pub struct Public {
     pub apk: [u8; kem::PUBLIC_LEN],
 }
 
+impl Public {
+    /// The two keys the talk secret alone gives.
+    pub const fn talk(&self) -> TalkPublic {
+        TalkPublic { pk: self.pk, spk: self.spk }
+    }
+}
+
+/// The two public keys the talk secret alone gives (rule 372): what a web device, which never holds the alert secret, compares a card by
+/// (rule 390).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TalkPublic {
+    /// The talk recipient's.
+    pub pk: [u8; kem::PUBLIC_LEN],
+    /// The talk signing key's.
+    pub spk: [u8; ed25519::KEY_LEN],
+}
+
 /// The talk secret and the alert secret of one account and number (rule 372), wiped when dropped. `Debug` shows the number alone.
+///
+/// A web device's keys (from change `web-talk`, rule 390) hold the talk secret alone: a talk wrap never carries the alert secret (rule 389). They
+/// give `pk` and `spk` and no `apk`, and every call that needs the alert secret refuses them as its caller's misuse.
 pub struct Keys {
     account: [u8; HASH_LEN],
     number: Number,
     talk: Secret<SECRET_LEN>,
-    alert: Secret<SECRET_LEN>,
+    alert: Option<Secret<SECRET_LEN>>,
 }
 
 impl fmt::Debug for Keys {
@@ -144,7 +166,36 @@ impl Keys {
     /// [`Code::InvalidObject`] for an `n` of 0.
     pub(crate) fn new(account: [u8; HASH_LEN], number: Number, talk: Secret<SECRET_LEN>, alert: Secret<SECRET_LEN>) -> Result<Self> {
         invalid(number.n != 0)?;
-        Ok(Self { account, number, talk, alert })
+        Ok(Self { account, number, talk, alert: Some(alert) })
+    }
+
+    /// A web device's keys of `account` and `number`: the talk secret a talk wrap gave, and no alert secret (rules 389 and 390).
+    ///
+    /// # Errors
+    /// [`Code::InvalidObject`] for an `n` of 0.
+    pub(crate) fn talk_only(account: [u8; HASH_LEN], number: Number, talk: Secret<SECRET_LEN>) -> Result<Self> {
+        invalid(number.n != 0)?;
+        Ok(Self { account, number, talk, alert: None })
+    }
+
+    /// Whether these are a web device's keys, with no alert secret (rule 390).
+    pub const fn is_talk_only(&self) -> bool {
+        self.alert.is_none()
+    }
+
+    /// The alert secret, which a web device's keys don't hold: [`Code::Internal`] for those, as the caller's misuse (rule 390).
+    fn alert(&self) -> Result<&Secret<SECRET_LEN>> {
+        self.alert.as_ref().ok_or(Code::Internal)
+    }
+
+    /// The talk secret, for a talk wrap ([`crate::web_talk`]) and a web device's seal at rest, and nothing else.
+    pub(crate) fn talk_secret(&self) -> &Secret<SECRET_LEN> {
+        &self.talk
+    }
+
+    /// The account the secrets belong to.
+    pub(crate) const fn account(&self) -> &[u8; HASH_LEN] {
+        &self.account
     }
 
     /// Two new secrets from `random`.
@@ -156,7 +207,7 @@ impl Keys {
     }
 
     fn copy(&self) -> Result<Self> {
-        Self::new(self.account, self.number, Secret::copy_from(self.talk.expose())?, Secret::copy_from(self.alert.expose())?)
+        Self::new(self.account, self.number, Secret::copy_from(self.talk.expose())?, Secret::copy_from(self.alert()?.expose())?)
     }
 
     /// The number the secrets belong to.
@@ -172,20 +223,46 @@ impl Keys {
     /// The three public keys (operation `derive_talk_keys`).
     ///
     /// # Errors
-    /// [`Code::Internal`] only if a derivation fails.
+    /// [`Code::Internal`] for a web device's keys, which hold no alert secret and so give no `apk` (use [`Keys::talk_public`]), or if a
+    /// derivation fails.
     pub fn public(&self) -> Result<Public> {
-        Ok(Public { pk: *self.recipient()?.public(), spk: self.signing()?.public()?, apk: *self.alert_key()?.recipient()?.public() })
+        let TalkPublic { pk, spk } = self.talk_public()?;
+        Ok(Public { pk, spk, apk: *self.alert_key()?.recipient()?.public() })
+    }
+
+    /// The two public keys the talk secret alone gives (operation `derive_talk_keys` without `alert`, from change `web-talk`).
+    ///
+    /// # Errors
+    /// [`Code::Internal`] only if a derivation fails.
+    pub fn talk_public(&self) -> Result<TalkPublic> {
+        Ok(TalkPublic { pk: *self.recipient()?.public(), spk: self.signing()?.public()? })
+    }
+
+    /// Whether `card` vouches for these keys (rules 374 and 390): its account and number, and its `pk` and `spk`; its `apk` too where these keys
+    /// hold the alert secret. A web device's keys can't derive `apk`, and are compared without it.
+    ///
+    /// # Errors
+    /// [`Code::Internal`] only if a derivation fails.
+    pub fn fits(&self, card: &Card) -> Result<bool> {
+        if card.holder() != self.holder() || card.public.talk() != self.talk_public()? {
+            return Ok(false);
+        }
+        Ok(self.is_talk_only() || card.public.apk == *self.alert_key()?.recipient()?.public())
     }
 
     /// What opens this person's alerts, apart from the talk secret (rule 382).
+    ///
+    /// # Errors
+    /// [`Code::Internal`] for a web device's keys, which never hold it (rule 390).
     pub(crate) fn alert_key(&self) -> Result<AlertKey> {
-        Ok(AlertKey::new(self.account, self.number, Secret::copy_from(self.alert.expose())?))
+        Ok(AlertKey::new(self.account, self.number, Secret::copy_from(self.alert()?.expose())?))
     }
 
-    /// The talk secret and the alert secret, as the vectors give them back. Tests only: no binding hands either to its caller.
+    /// The talk secret and the alert secret, as the vectors give them back, the second empty for a web device's keys. Tests only: no binding
+    /// hands either to its caller.
     #[cfg(any(test, feature = "test-inputs"))]
     pub fn expose(&self) -> (&[u8], &[u8]) {
-        (self.talk.expose(), self.alert.expose())
+        (self.talk.expose(), self.alert.as_ref().map_or(&[][..], Secret::expose))
     }
 
     pub(crate) fn recipient(&self) -> Result<Recipient> {
@@ -206,7 +283,7 @@ impl Keys {
             .with("v", Value::Int(1))?
             .with("type", Value::text(PAYLOAD_TYPE))?
             .with("talk", Value::bytes(self.talk.expose()))?
-            .with("alert", Value::bytes(self.alert.expose()))?;
+            .with("alert", Value::bytes(self.alert()?.expose()))?;
         Ok((box_context(&self.account, item, self.number)?, Zeroizing::new(cbor::encode(&Value::Map(payload))?)))
     }
 }
@@ -306,7 +383,7 @@ pub struct Made {
 /// New keys for the chats of the account whose ARK `root` holds, under the number `n` of the chain's count of rotations (rules 372 to 375):
 /// two secrets from `random`, the vault record that keeps them and the card that publishes their keys, all at the device's clock `now`. They
 /// are made in one act because a device signs a card only for secrets it made itself, in that same act (rule 374), so a record another party
-/// planted never gets a card.
+/// planted never gets a card. The card's `head` is the `seq` of `chain`'s last head (rule 391): the device's verified chain.
 ///
 /// # Errors
 /// [`Code::KeyMismatch`] for an ARK that isn't the chain's current identity's, or a current `talk-box` entry whose key it doesn't give;
@@ -319,7 +396,7 @@ pub fn make(root: &Root, chain: &Chain, n: u32, now: u64, random: &mut dyn Rando
     let keys = Keys::draw(*chain.account(), Number { rotations: chain.rotations(), n }, random)?;
     let item = vault_items::new_id(random)?;
     let envelope = seal_record(root, chain, &item, &keys, now, random)?;
-    let card = make_card(root, &keys, now, random)?;
+    let card = make_card(root, &keys, Some(chain.seq()?), now, random)?;
     Ok(Made { item, envelope, card, keys })
 }
 
@@ -344,7 +421,7 @@ impl Waiting {
     /// the rotation made.
     pub(crate) fn make(root: &Root, after: &Chain, at: u64, random: &mut dyn Random) -> Result<Self> {
         let keys = Keys::draw(*after.account(), Number { rotations: after.rotations(), n: 1 }, random)?;
-        let card = make_card(root, &keys, at, random)?;
+        let card = make_card(root, &keys, Some(after.seq()?), at, random)?;
         verify_own_card(after, &card)?;
         Ok(Self { item: vault_items::new_id(random)?, card, keys })
     }
@@ -362,7 +439,7 @@ impl Waiting {
     /// What the device's kept record says of them. The account and the number are the card's.
     pub(crate) fn to_map(&self) -> Result<Map> {
         let map = Map::new().with("item", Value::text(&self.item))?.with("card", Value::bytes(&self.card))?;
-        map.with("talk", Value::bytes(self.keys.talk.expose()))?.with("alert", Value::bytes(self.keys.alert.expose()))
+        map.with("talk", Value::bytes(self.keys.talk.expose()))?.with("alert", Value::bytes(self.keys.alert()?.expose()))
     }
 
     /// Reads [`Waiting::to_map`]'s form back: [`Code::InvalidObject`] for any other, and for secrets that aren't the card's.
@@ -419,13 +496,15 @@ pub fn open(root: &Root, chain: &Chain, served: &ServedRecord<'_>) -> Result<Key
 }
 
 /// The talk card of `keys` (rule 375, operation `make_talk_card`), signed by the identity key of the ARK `root` holds. A device signs one only
-/// for secrets it made itself, in that same act (rule 374), which is [`make`]: so this is the crate's own, for that and for the vectors.
+/// for secrets it made itself, in that same act (rule 374), which is [`make`]: so this is the crate's own, for that and for the vectors. `head`
+/// is the non-critical `ext.head` of rule 391, the `seq` of the newest head its maker verified: every card a device makes carries it, and only
+/// the vectors' cards of change `talk` leave it out.
 ///
 /// # Errors
-/// [`Code::InvalidObject`] for a time past 2^53 - 1.
-pub(crate) fn make_card(root: &Root, keys: &Keys, at: u64, random: &mut dyn Random) -> Result<Vec<u8>> {
+/// [`Code::InvalidObject`] for a time past 2^53 - 1; [`Code::Internal`] for a web device's keys, which hold no alert secret.
+pub(crate) fn make_card(root: &Root, keys: &Keys, head: Option<u32>, at: u64, random: &mut dyn Random) -> Result<Vec<u8>> {
     let public = keys.public()?;
-    let members = keys
+    let mut members = keys
         .number
         .write(Map::new())?
         .with("account", Value::bytes(&keys.account))?
@@ -433,7 +512,20 @@ pub(crate) fn make_card(root: &Root, keys: &Keys, at: u64, random: &mut dyn Rand
         .with("spk", Value::bytes(&public.spk))?
         .with("apk", Value::bytes(&public.apk))?
         .with("at", time_value(at)?)?;
+    if let Some(head) = head {
+        members = members.with("ext", Value::Map(Map::new().with(HEAD, Value::Int(i64::from(head)))?))?;
+    }
     sign_object_of(ObjectType::TalkCard, &members, SigningKey::Ed25519(&root.identity()?), random)
+}
+
+/// The non-critical `ext` member of a talk card that names the newest head its maker verified (rule 391).
+const HEAD: &str = "head";
+
+/// A card's `head` (rule 391): its `ext.head` where that is an integer from 0 to 2^32 - 1, and 0 for a card without it. A verifier reads nothing of
+/// it (rule 376), so one of another form refuses nothing: it counts as 0 too, which at worst turns the card once more.
+fn head_of(body: &Map) -> u32 {
+    let head = body.get("ext").and_then(Value::as_map).and_then(|ext| ext.get(HEAD)).and_then(Value::as_int);
+    head.and_then(|head| u32::try_from(head).ok()).unwrap_or(0)
 }
 
 /// What a talk card that passed rule 376 says.
@@ -445,6 +537,8 @@ pub struct Card {
     pub number: Number,
     /// Its three public keys.
     pub public: Public,
+    /// The `seq` of the newest head its maker had verified (rule 391), 0 for a card without `ext.head`.
+    pub head: u32,
 }
 
 impl Card {
@@ -466,7 +560,7 @@ impl Unchecked {
         let decoded = object::decode(ObjectType::TalkCard, card)?;
         let body = &decoded.map;
         let public = Public { pk: array_of(body, "pk")?, spk: array_of(body, "spk")?, apk: array_of(body, "apk")? };
-        let card = Card { account: array_of(body, "account")?, number: Number::of(body)?, public };
+        let card = Card { account: array_of(body, "account")?, number: Number::of(body)?, public, head: head_of(body) };
         Ok(Self { card, message: hash::signed_input(&decoded.body)?, signature: *decoded.signature()? })
     }
 
@@ -547,4 +641,25 @@ pub fn verify_card(contact: &[u8; HASH_LEN], served: &Served<'_>, reader: &Reade
         return Err(Code::StaleCard);
     }
     if checked.number == kept.number && card != held { Err(Code::CardConflict) } else { Ok(checked) }
+}
+
+/// Whether the account's talk card is owed a turn (rule 391): `chain`, the account's own verified chain, holds a web entry that a head with a
+/// `seq` at or after `newest`'s `head` listed and that its last head doesn't. That is a web device listed when the card was made, or after, that
+/// has left since, removed, past its `until` or retired, whether or not it held talk secrets, which the chain doesn't say. A full device whose build
+/// knows change `web-talk` then makes the next talk keys and card (`make`), so a head that dropped a browser and was signed by an older build is
+/// turned by the next device of that change. A card with no `head` counts as 0.
+///
+/// A web entry's keys are listed while it is and never change in place (rule 251), so the entry left at the first head that stopped listing its
+/// keys, and the head before that one listed it last.
+///
+/// # Errors
+/// [`verify_own_card`]'s for `newest`.
+pub fn turn_owed(chain: &Chain, newest: &[u8]) -> Result<bool> {
+    let head = verify_own_card(chain, newest)?.head;
+    let owed = chain
+        .ever_known_keys()
+        .iter()
+        .filter(|key| key.is_web())
+        .any(|key| chain.key_history(&key.kid).and_then(|history| history.unlisted).is_some_and(|unlisted| unlisted.seq.saturating_sub(1) >= head));
+    Ok(owed)
 }

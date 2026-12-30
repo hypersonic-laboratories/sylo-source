@@ -61,17 +61,17 @@
     },
     {
       "id": "pass-home",
-      "description": "The person's Sylo lives on their computer, and the list holds the chat: the pass reads",
+      "description": "The person's Sylo lives on their computer, and the list holds the chat: the pass sends, as in the cloud (from 1.6)",
       "operation": "pass_kind",
       "inputs": { "full": true, "contact": true, "restricted": false, "terms": true, "home": true, "listed": true },
-      "expected": { "can": "read" }
+      "expected": { "can": "send" }
     },
     {
       "id": "pass-home-unlisted",
-      "description": "The person's Sylo lives on their computer, and the list doesn't hold the chat: none is due",
+      "description": "The person's Sylo lives on their computer, and the list doesn't hold the chat yet: the pass sends, as in the cloud (from 1.6)",
       "operation": "pass_kind",
       "inputs": { "full": true, "contact": true, "restricted": false, "terms": true, "home": true, "listed": false },
-      "error": "no_contact"
+      "expected": { "can": "send" }
     },
     {
       "id": "pass-nothing-stands",
@@ -82,17 +82,17 @@
     },
     {
       "id": "pass-web-device",
-      "description": "A web device gets none, whatever else stands",
+      "description": "A web device the newest head lists, before its until and not retired, gets the pass a full device would: it sends (from 1.7, rule 6's step 4)",
       "operation": "pass_kind",
-      "inputs": { "full": false, "contact": true, "restricted": false, "terms": true, "home": false, "listed": true },
-      "error": "full_device_required"
+      "inputs": { "full": true, "contact": true, "restricted": false, "terms": true, "home": false, "listed": true },
+      "expected": { "can": "send" }
     },
     {
       "id": "pass-web-device-first",
-      "description": "The device is looked at before the contact: rule 6's step 4 before its step 7",
+      "description": "Such a web device is refused only where a full device is: no contact and a chat the list doesn't hold, so none is due (from 1.7, rule 6's step 7)",
       "operation": "pass_kind",
-      "inputs": { "full": false, "contact": false, "restricted": false, "terms": true, "home": false, "listed": false },
-      "error": "full_device_required"
+      "inputs": { "full": true, "contact": false, "restricted": false, "terms": true, "home": false, "listed": false },
+      "error": "no_contact"
     },
     {
       "id": "page-words",

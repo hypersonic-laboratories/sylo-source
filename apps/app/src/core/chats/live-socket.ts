@@ -10,6 +10,27 @@ import { Gaps, Later } from "./gaps.ts";
 /** Opens a socket with the headers given, which a browser can't. */
 export type OpenSocket = (ask: SocketAsk) => SocketLike;
 
+/** What a socket and a read go by: whether the app is in front. */
+export type Presence = Pick<AppPresence, "isAway" | "isHidden" | "subscribe">;
+
+/**
+ * The app as long as it runs, in front or not: what the desktop app's window keeps its list's socket open and reads a chat quietly by, while its window is
+ * hidden or behind others (the chats spec, rule 54).
+ */
+export const RUNNING: Presence = { isAway: () => false, isHidden: () => false, subscribe: () => () => undefined };
+
+/**
+ * `presence`, but away while `quiet` says so: a socket kept by it stays shut then, for a chat read with no socket, which the chat's object counts open on no
+ * device, so the person's phone still rings (the chats spec, rules 31 and 54).
+ */
+export function unlessQuiet(presence: Presence, quiet: () => boolean): Presence {
+  return {
+    isAway: () => quiet() || presence.isAway(),
+    isHidden: () => quiet() || presence.isHidden(),
+    subscribe: (listener) => presence.subscribe(listener),
+  };
+}
+
 /** A chat counts as open on a device whose last `ping` is less than 60 s old, and a phone asks at least every 30 s. */
 export const PING_MS = 25_000;
 /** How long a socket may take to open: a phone waits for the answer to its upgrade with no limit of its own. */

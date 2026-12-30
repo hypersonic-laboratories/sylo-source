@@ -7,7 +7,7 @@ import type { TalkNumber } from "../people/talk-keys.ts";
 import { sha256 } from "../platform/sha256.ts";
 import { nothing } from "./bytes.ts";
 import type { ChatLines, ChatPair } from "./chat-log.ts";
-import type { ChatOpener } from "./held-chat.ts";
+import type { ChatOpener, OpenAnswer } from "./held-chat.ts";
 
 const TALK = "crypto-objects-talk";
 const PEERS = "crypto-objects-peers";
@@ -54,6 +54,8 @@ interface Statement {
 export interface MadeCard extends TalkNumber {
   readonly talk: Uint8Array;
   readonly bytes: Uint8Array;
+  /** The card's alert secret, which opens the alerts sealed to it. */
+  readonly alert?: Uint8Array;
 }
 
 /** What anybody sees of a person whose keys a phone holds for real, which nothing here can sign for: their line, and the talk card they published. */
@@ -122,7 +124,7 @@ export class Person {
   #makeCard(n: number): MadeCard {
     const talk = made(this.#label("talk"));
     const said = { account: this.account, rotations: this.rotations, n, talk, alert: made(this.#label("alert")), ark: this.#ark, at: NOON };
-    return { rotations: this.rotations, n, talk, bytes: bytesIn(make(this.#core, TALK, "make_talk_card", said).card) };
+    return { rotations: this.rotations, n, talk, alert: said.alert, bytes: bytesIn(make(this.#core, TALK, "make_talk_card", said).card) };
   }
 
   /** The next card under the same identity. */
@@ -158,10 +160,18 @@ export class Person {
 
   /** The line started over: another statement 0, and the next card. */
   startOver(): void {
+    this.lineOver();
+    this.nextCard();
+  }
+
+  /**
+   * Another statement 0 and the card as it was: where the backend held no line, the moment between the new statement and the next card, which goes right
+   * after it (crypto objects spec, rule 357; the chats spec, rule 18).
+   */
+  lineOver(): void {
     this.#made += 1;
     this.line = [];
     this.#state("first");
-    this.nextCard();
   }
 
   static published(core: SyloCrypto, { account, line, rotations, card }: Published): Person {
@@ -223,13 +233,13 @@ export interface Secret {
 /** Opens messages with the epochs' secrets given, by the core's own check. */
 export function openerOf(core: SyloCrypto, chat: string, secrets: readonly Secret[]): ChatOpener {
   return {
-    open: ({ epoch, from, id, envelope, card }) => {
+    open: async ({ epoch, from, id, envelope, card }) => {
       const secret = secrets.find((each) => each.epoch === epoch)?.secret;
       if (secret === undefined) {
         return { ok: false, code: "no_set" };
       }
       const opened = core.runVector(TALK, "open_chat_message", { chat, epoch, from, id, envelope, secret, card });
-      return opened.ok ? { ok: true, message: opened.outputs as unknown as Extract<ReturnType<ChatOpener["open"]>, { ok: true }>["message"] } : opened;
+      return opened.ok ? { ok: true, message: opened.outputs as unknown as Extract<OpenAnswer, { ok: true }>["message"] } : opened;
     },
   };
 }

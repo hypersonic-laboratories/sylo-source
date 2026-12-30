@@ -240,7 +240,8 @@ the year 9999, of an account `imports.lock` says published them. The store's sha
 
 A build that ships the module, such as a Dockerfile's, runs the gates first, in the same place, then one of:
 
-- `tools/ci/rust.sh wasm shipped`: the release module alone, into `wasm/dist/wasm/`, for staging. It refuses unless the gates passed on these
+- `tools/ci/rust.sh wasm shipped`: the two release modules alone (`sylo_crypto.wasm`, the Workers', with the `workers` feature, and
+  `sylo_crypto_key_page.wasm`, the key page's, without it), into `wasm/dist/wasm/`, for staging. It refuses unless the gates passed on these
   inputs, checks that the build turns on no test-only input, and fails if the module holds a path under the repository, `CARGO_HOME`,
   `RUSTUP_HOME` or `HOME`: its builds pass `--remap-path-prefix` for the first three, as panic locations name source files.
 - `tools/ci/rust.sh wasm release`: the release guard on the store as it is (no network: it trusts `imports.lock` as committed), then

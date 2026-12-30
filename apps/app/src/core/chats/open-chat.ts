@@ -2,6 +2,9 @@
 // device lacks of it read in order: the log first, then the key sets and the secrets that open them, so that each page of messages can be read as it comes, and
 // what was taken back. What it is given is taken by ./held-chat.ts, which checks it. Everything here can come late, twice or in another order: a frame that
 // leaves a hole asks for what is missing, and a stop costs a read.
+//
+// The core opens a message and the store keeps one by promise, so every change of what is held goes as one turn, after the turns before it (`#change`): a
+// frame heard while a page is being taken is taken after it, in the order it came, and the chain of running hashes is only ever walked by one.
 import type { KnownLine } from "@sylo/crypto";
 import { CHAT_PAGE, CHAT_PING, CHAT_PONG, type ChatListRow } from "@sylo/protocol/chat";
 import { type ChatFrameRead, type ChatNowRead, type ChatStateRead, readChatFrame } from "@sylo/protocol/chat-read";
@@ -18,7 +21,7 @@ import { BadAnswer, ChatLost, HeldChat, type Lacking } from "./held-chat.ts";
 import type { KeptChats, ReadPlace } from "./kept-chats.ts";
 import { KeyRing } from "./key-ring.ts";
 import { type KnownLines, ownLinesIn } from "./known-lines.ts";
-import { LiveSocket, type OpenSocket } from "./live-socket.ts";
+import { LiveSocket, type OpenSocket, type Presence, unlessQuiet } from "./live-socket.ts";
 import type { Shown } from "./messages.ts";
 import type { ChatPasses } from "./passes.ts";
 import { reportedOf } from "./reported.ts";
@@ -28,7 +31,8 @@ import type { TalkSecrets } from "./talk-secrets.ts";
 /**
  * How a chat stands for the person, the first that applies: `shut`, this phone's store of chats doesn't open now; `broken`, something in it doesn't match;
  * `update`, it holds something only a newer app reads; `gone`, the other person's account is deleted; `closed`; `link_again`, this person can only go on with
- * the other once the two link again; `read_only`, this person may only read, since the two aren't contacts now or this person blocked the other; `paused`, the
+ * the other once the two link again; `read_only`, this person may only read, since the two aren't contacts now or this person blocked the other; `elsewhere`, a
+ * browser's chat that no phone or computer of the person's began, so it may only read there (rule 55.4); `paused`, the
  * person's own Sylo lives on their computer; `card_needed`, the person's own new card isn't in yet; `waiting`, the other person can't get messages now;
  * `checking`, something of it is still being read or checked; `offline`, nobody answers; or `whole`.
  */
@@ -40,6 +44,7 @@ export type ChatStand =
   | "closed"
   | "link_again"
   | "read_only"
+  | "elsewhere"
   | "paused"
   | "card_needed"
   | "waiting"
@@ -88,6 +93,12 @@ export interface OpenChatInput {
   readonly open: OpenSocket;
   /** `keep`, where there is one, asks the device for a little time while something of the person's is on its way and the app goes to the background. */
   readonly presence: Pick<AppPresence, "isAway" | "isHidden" | "subscribe"> & Partial<Pick<AppPresence, "keep" | "recheck">>;
+  /**
+   * Reads with no socket until `wake`, for the desktop app's alerts (the chats spec, rule 54): its object counts it open on no device then, so the person's
+   * phone still rings, and it reads by `running` in place of `presence`, which goes on while the app runs behind its window.
+   */
+  readonly quiet?: boolean;
+  readonly running?: Presence;
   /** The account's newest talk card as its own chain bears it out, read anew with `fresh`; undefined while it can't be told. */
   readonly ownCard: (fresh?: boolean) => Promise<OwnCard | undefined>;
   /** The talk card this device holds of the other person; undefined while it can't be read. */
@@ -103,6 +114,11 @@ export interface OpenChatInput {
   readonly onClosed: () => void;
   /** The account's newest card while every chat of the list may not have an own entry with it yet (rule 18): it goes in here by itself (./sending.ts). */
   readonly cardOwed?: () => TalkNumber | undefined;
+  /**
+   * False on a device that starts no chat (a browser; the chats spec, rule 55.4): it sends only in a chat whose log this device read already has an own
+   * entry of the person's, which a phone or a computer of theirs put in. Until then nothing is kept to send.
+   */
+  readonly startsChats?: false;
 }
 
 type Want = "log" | "sets" | "secrets" | "messages" | "removals";
@@ -154,6 +170,10 @@ export class OpenChat {
   #isRunning: boolean = false;
   #isAgain: boolean = false;
   #isStarted: boolean = false;
+  /** The changes of what is held, one after another; it never fails. */
+  #changes: Promise<unknown> = Promise.resolve();
+  /** How many changes are on their way: what is sent waits for them, as it waits for what is being read. */
+  #changing = 0;
   readonly #gaps = new Gaps();
   readonly #next = new Later();
   readonly #renewal = new Later();
@@ -166,17 +186,32 @@ export class OpenChat {
   #isOlder: boolean = false;
   #unsubscribe: (() => void) | undefined;
   readonly #sender: ChatSender;
+  /** No socket is opened, and reading goes by `running`, until a screen wakes it. */
+  #quiet: boolean;
+  /** What reading goes by. */
+  readonly #reads: Presence;
 
   constructor(input: OpenChatInput) {
     this.#input = input;
     this.pair = input.pair;
+    this.#quiet = input.quiet === true;
+    const running = input.running ?? input.presence;
+    this.#reads = {
+      isAway: () => (this.#quiet ? running : input.presence).isAway(),
+      isHidden: () => (this.#quiet ? running : input.presence).isHidden(),
+      subscribe: (listener) => input.presence.subscribe(listener),
+    };
     this.#ring = new KeyRing(input.core, input.pair);
     this.#sender = new ChatSender({
       ...{ core: input.core, pair: input.pair, kept: input.kept, calls: input.calls, ring: this.#ring, secrets: input.secrets, lines: input.lines },
       ask: (run) => this.#ask(run),
       ownCard: input.ownCard,
       theirCard: input.theirCard,
-      now: () => ({ held: this.#held, stand: this.#standNow(), isSettled: this.#isRead && this.#wants.size === 0 && !this.#isRunning }),
+      now: () => ({
+        held: this.#held,
+        stand: this.#standNow(),
+        isSettled: this.#isRead && this.#wants.size === 0 && !this.#isRunning && this.#changing === 0,
+      }),
       want: (what) => this.#want(what),
       presence: input.presence,
       onChange: () => this.#told(),
@@ -192,7 +227,7 @@ export class OpenChat {
         return { ok: true, value: input.calls.live(held.value.pass) };
       },
       open: input.open,
-      presence: input.presence,
+      presence: unlessQuiet(input.presence, () => this.#quiet),
       ping: CHAT_PING,
       pong: CHAT_PONG,
       read: readChatFrame,
@@ -223,6 +258,16 @@ export class OpenChat {
     this.#sender.start();
   }
 
+  /** A screen shows it now: its socket opens, and it reads while the app is in front, as any chat on the screen does. */
+  wake(): void {
+    if (!this.#quiet) {
+      return;
+    }
+    this.#quiet = false;
+    this.#live.renew();
+    this.#poke();
+  }
+
   stop(): void {
     this.#isStarted = false;
     this.#sender.stop();
@@ -249,13 +294,17 @@ export class OpenChat {
     this.#isOlder = true;
     this.#tell();
     const page = await this.#ask((pass) => this.#input.calls.messages(pass, { before: low }));
-    this.#isOlder = false;
-    if (this.#isStarted && page.ok) {
+    const isTaking = this.#isStarted && page.ok;
+    if (isTaking) {
       const { messages, now } = page.value;
-      this.#use((held) => {
-        held.takeOlder(messages, this.#ring);
-        this.#lacks(held, now);
+      // still reading older ones until the page is taken: another read of the same page meanwhile would ask before the same first message
+      await this.#change(async (held) => {
+        await held.takeOlder(messages, this.#ring);
+        await this.#lacks(held, now);
       });
+    }
+    this.#isOlder = false;
+    if (isTaking) {
       this.#poke();
     }
     this.#tell();
@@ -288,8 +337,17 @@ export class OpenChat {
   }
 
   /** Keeps the person's words to send, in answer to the message `reply` where one is given (./sending.ts); false where nothing was kept. */
-  send(words: string, reply?: Uint8Array): boolean {
-    return this.#sender.send(words, reply);
+  send(words: string, reply?: Uint8Array, onLost?: () => void): boolean {
+    if (!this.#beganHere()) {
+      // the chat would begin with this message, and a browser makes no chat's first entries: it is started on the person's phone or computer
+      return false;
+    }
+    return this.#sender.send(words, reply, onLost);
+  }
+
+  /** Whether this device may write in the chat as its log stands: anywhere but in a browser, and there once the log holds an own entry of the person's. */
+  #beganHere(): boolean {
+    return this.#input.startsChats !== false || this.#held?.entries.some(({ mine, step }) => mine && step === "own") === true;
   }
 
   /** Sends one of the person's own that failed or waits, again now. */
@@ -380,6 +438,10 @@ export class OpenChat {
     if (isReadOnly || this.#trouble === "no_contact" || NOT_KEPT_UP.includes(this.#pinIs)) {
       return "read_only";
     }
+    if (this.#isRead && !this.#beganHere()) {
+      // a browser's chat that its log shows no phone or computer of the person's began: it is begun there (the chats spec, rule 55.4)
+      return "elsewhere";
+    }
     if (this.#state !== null && this.#state !== "unknown") {
       return this.#state;
     }
@@ -413,7 +475,7 @@ export class OpenChat {
     this.#poke();
   }
 
-  /** Runs with the chat as held. One whose store lost a part is read again from its object; one whose store is shut is loaded again when it opens. */
+  /** Reads the chat as held. One whose store lost a part is read again from its object; one whose store is shut is loaded again when it opens. */
   #use<T>(run: (held: HeldChat) => T): T | undefined {
     if (this.#held === undefined) {
       return;
@@ -426,9 +488,35 @@ export class OpenChat {
     }
   }
 
+  /**
+   * Changes the chat as held, once every change before it ended: what is opened and kept on the way answers by promise, and no two changes ever go over each
+   * other. A change that throws does as `#use` does with the chat it ran on, unless another took its place meanwhile.
+   */
+  #change(run: (held: HeldChat) => Promise<void>): Promise<void> {
+    this.#changing += 1;
+    const next = this.#changes.then(async () => {
+      const held = this.#held;
+      if (held === undefined) {
+        return;
+      }
+      try {
+        await run(held);
+      } catch (error) {
+        if (this.#held === held) {
+          this.#failed(error);
+        }
+      }
+    });
+    const ended = next.finally(() => {
+      this.#changing -= 1;
+    });
+    this.#changes = ended.catch(() => undefined);
+    return ended;
+  }
+
   #failed(error: unknown): void {
     if (error instanceof ChatLost) {
-      this.#input.kept.forget(this.pair.chat);
+      void this.#input.kept.forget(this.pair.chat);
       this.#held = undefined;
     } else if (error instanceof ChatsShut) {
       this.#held = undefined;
@@ -466,14 +554,22 @@ export class OpenChat {
   }
 
   #hear(frame: ChatFrameRead): void {
-    this.#take(frame);
-    if (this.#wants.size > 0 || this.#isRecordDue) {
-      this.#poke();
+    const taken = this.#take(frame);
+    const after = (): void => {
+      if (this.#wants.size > 0 || this.#isRecordDue) {
+        this.#poke();
+      }
+      this.#tell();
+    };
+    if (taken === undefined) {
+      after();
+    } else {
+      void taken.then(after);
     }
-    this.#tell();
   }
 
-  #take(frame: ChatFrameRead): void {
+  /** Takes a frame: what it says of the chat at once, and what it changes of what is held after the changes before it. */
+  #take(frame: ChatFrameRead): Promise<void> | undefined {
     switch (frame.type) {
       case "now":
         this.#statesHeard += 1;
@@ -482,49 +578,48 @@ export class OpenChat {
         this.#isSetDue = true;
         this.#toldSeq = frame.newest.seq;
         this.#wantIf("messages", this.#held === undefined);
-        this.#use((held) => this.#lacks(held, frame));
-        break;
+        return this.#change((held) => this.#lacks(held, frame));
       case "state":
         this.#statesHeard += 1;
         this.#state = frame.state;
-        break;
+        return;
       case "closed":
         this.#isClosed = true;
-        break;
+        return;
       case "gone":
-        this.#use((held) => held.takeGone());
-        break;
+        return this.#change((held) => held.takeGone());
       case "unopened":
         this.#ring.said(frame.epoch);
-        break;
+        return;
       case "set":
         this.#ring.take([frame]);
-        this.#use((held) => this.#settle(held));
-        this.#wantSecrets();
-        break;
+        return this.#change(async (held) => {
+          await this.#settle(held);
+          this.#wantSecrets();
+        });
       default:
-        this.#takeStored(frame);
+        return this.#takeStored(frame);
     }
   }
 
-  #takeStored(frame: Extract<ChatFrameRead, { type: "message" | "entries" | "removal" }>): void {
+  #takeStored(frame: Extract<ChatFrameRead, { type: "message" | "entries" | "removal" }>): Promise<void> | undefined {
     if (this.#held === undefined) {
       this.#wants.add("messages");
       return;
     }
-    this.#use((held) => {
+    return this.#change(async (held) => {
       if (frame.type === "entries") {
         const isNext = frame.n <= held.raw.length + 1;
-        held.takeEntries(frame.n, frame.entries, this.#ring);
+        await held.takeEntries(frame.n, frame.entries, this.#ring);
         this.#isRecordDue = true;
         this.#wantIf("log", !isNext || held.stand !== "whole");
-        this.#settle(held);
+        await this.#settle(held);
         this.#wantSecrets();
       } else if (frame.type === "removal") {
-        this.#wantIf("removals", held.takeRemovals([frame]) === "hole");
+        this.#wantIf("removals", (await held.takeRemovals([frame])) === "hole");
       } else {
         // the first messages this device gets of a chat are a page, which says where its removals stood
-        const isHole = held.newest.seq === 0 && frame.seq > 1 ? true : held.takeNewer([frame], this.#ring) === "hole";
+        const isHole = held.newest.seq === 0 && frame.seq > 1 ? true : (await held.takeNewer([frame], this.#ring)) === "hole";
         this.#toldSeq = Math.max(this.#toldSeq, frame.seq);
         this.#wantIf("messages", isHole);
         this.#wantIf("sets", this.#lackingSets(held).length > 0);
@@ -549,8 +644,8 @@ export class OpenChat {
   }
 
   /** Takes where the chat stands, and wants what this device lacks by that. */
-  #lacks(held: HeldChat, now: ChatNowRead): void {
-    const lacking = held.takeNow(now);
+  async #lacks(held: HeldChat, now: ChatNowRead): Promise<void> {
+    const lacking = await held.takeNow(now);
     if (lacking === "broken") {
       return;
     }
@@ -563,7 +658,7 @@ export class OpenChat {
   // Reading what is lacking, one round at a time.
 
   #isAway(): boolean {
-    return this.#input.presence.isAway() || this.#input.presence.isHidden();
+    return this.#reads.isAway() || this.#reads.isHidden();
   }
 
   #poke(): void {
@@ -659,15 +754,17 @@ export class OpenChat {
       if (known === undefined) {
         return NOTHING_CAME;
       }
-      this.#held = new HeldChat(core, this.pair, place, known);
+      this.#held = await HeldChat.open(core, this.pair, place, known);
       this.#isShut = false;
     } catch (error) {
       this.#failed(error);
       return NOTHING_CAME;
     }
     this.#tell();
-    this.#use((held) => held.openAgain(this.#ring));
-    this.#use((held) => this.#wantIf("sets", this.#lackingSets(held).length > 0));
+    await this.#change(async (held) => {
+      await held.openAgain(this.#ring);
+      this.#wantIf("sets", this.#lackingSets(held).length > 0);
+    });
     return DONE;
   }
 
@@ -707,12 +804,12 @@ export class OpenChat {
       return page;
     }
     const { entries, newest } = page.value;
-    this.#use((held) => {
-      held.takeEntries(from + 1, entries, this.#ring);
+    await this.#change(async (held) => {
+      await held.takeEntries(from + 1, entries, this.#ring);
       this.#isRecordDue ||= held.stand !== "whole";
       // one that wasn't taken is asked for again once the lines known moved
       this.#wantIf("log", held.raw.length > from && held.raw.length < newest.n);
-      this.#settle(held);
+      await this.#settle(held);
       this.#wantIf("sets", this.#lackingSets(held).length > 0);
     });
     this.#wantSecrets();
@@ -732,9 +829,9 @@ export class OpenChat {
       this.#state = now.state;
       this.#isClosed = now.closed;
     }
-    this.#use((held) => {
-      held.takeNewer(messages, this.#ring, now.removals);
-      this.#lacks(held, now);
+    await this.#change(async (held) => {
+      await held.takeNewer(messages, this.#ring, now.removals);
+      await this.#lacks(held, now);
       if (held.newest.seq >= Math.max(this.#toldSeq, now.newest.seq)) {
         this.#wants.delete("messages");
       }
@@ -749,7 +846,9 @@ export class OpenChat {
       return page;
     }
     const { removals } = page.value;
-    this.#use((held) => this.#wantIf("removals", held.takeRemovals(removals, asked) === "hole" || removals.length >= CHAT_PAGE));
+    await this.#change(async (held) => {
+      this.#wantIf("removals", (await held.takeRemovals(removals, asked)) === "hole" || removals.length >= CHAT_PAGE);
+    });
     return DONE;
   }
 
@@ -763,7 +862,7 @@ export class OpenChat {
     this.#isSetDue &&= !isNewest;
     const had = this.#ring.size;
     this.#ring.take(sets.value.sets);
-    this.#use((held) => this.#settle(held));
+    await this.#change((held) => this.#settle(held));
     // an epoch that has no set in the answer has none at all, and is asked for again with the next word of the chat's
     this.#wantIf("sets", (isNewest || this.#ring.size > had) && this.#held !== undefined && this.#lackingSets(this.#held).length > 0);
     this.#wantSecrets();
@@ -774,15 +873,15 @@ export class OpenChat {
     if (this.#ring.isWaiting && !(await this.#input.secrets.read())) {
       return NOTHING_CAME;
     }
-    this.#use((held) => this.#settle(held));
+    await this.#change((held) => this.#settle(held));
     return await this.#sayUnopened();
   }
 
   /** Opens the sets that can be opened by now, and what waited for them. */
-  #settle(held: HeldChat): void {
-    held.takeEpoch(this.#ring.settle(held.cards, this.#input.secrets.open));
+  async #settle(held: HeldChat): Promise<void> {
+    await held.takeEpoch(await this.#ring.settle(held.cards, this.#input.secrets.open));
     if (held.waitingEpochs.length > 0) {
-      held.openAgain(this.#ring);
+      await held.openAgain(this.#ring);
     }
   }
 
@@ -856,10 +955,10 @@ export class OpenChat {
     if (known === undefined) {
       return;
     }
-    this.#use((held) => {
+    await this.#change(async (held) => {
       if (!isSameLines(held.lines, known)) {
         this.#isElse &&= known.pins.length === held.lines.pins.length;
-        held.takeLines(known);
+        await held.takeLines(known);
         // what the log had to leave out is given again
         this.#wants.add("log");
         this.#isAgain = true;

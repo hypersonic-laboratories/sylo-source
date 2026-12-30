@@ -2775,7 +2775,11 @@ msgid "Changed files"
 msgstr "변경된 파일"
 
 #: src/apps/code/PanelDock.web.tsx
+msgid "Changes"
+msgstr "변경"
+
 #: src/features/hands/words.ts
+msgctxt "an app may change files without asking"
 msgid "Changes"
 msgstr "변경함"
 
@@ -2811,6 +2815,10 @@ msgstr "채팅"
 #: src/features/hub/words.ts
 msgid "Chats"
 msgstr "채팅"
+
+#: src/core/pairing/words.ts
+msgid "Chats with people"
+msgstr "사람들과의 채팅"
 
 #: src/apps/code/readiness.ts
 msgid "Check again"
@@ -3102,11 +3110,15 @@ msgid "Clover"
 msgstr "클로버"
 
 #: src/apps/registry.ts
-#: src/core/auth/sign-in-screen.tsx
 #: src/features/hub/words.ts
 #: src/nav/tab-table.ts
 msgid "Code"
 msgstr "코드"
+
+#: src/core/auth/sign-in-screen.tsx
+msgctxt "a one-time code you were sent"
+msgid "Code"
+msgstr "인증 번호"
 
 #: src/core/pairing/words.ts
 msgid "Code {spelled}"
@@ -3586,6 +3598,7 @@ msgid "Create section"
 msgstr "섹션 만들기"
 
 #: src/apps/code/thread/stepGroup.ts
+msgctxt "a step a coding session took"
 msgid "Created"
 msgstr "생성"
 
@@ -4422,6 +4435,7 @@ msgid "Having trouble"
 msgstr "문제가 있어요"
 
 #: src/features/routines/default-words.ts
+msgctxt "a routine's name"
 msgid "Heads-up"
 msgstr "새 소식 알림"
 
@@ -5124,6 +5138,10 @@ msgstr "다시 시작하기 전까지 실행 시간을 건너뛰어요. 서명�
 #: src/core/pairing/words.ts
 msgid "It stays on your account for {days} days and locks after 15 minutes without use. You can renew it from your phone or remove it any time in Devices."
 msgstr "{days}일 동안 내 계정에 남아 있고, 15분 동안 사용하지 않으면 잠겨요. 휴대폰에서 갱신하거나 언제든 기기에서 제거할 수 있어요."
+
+#: src/core/devices/words.ts
+msgid "It stays on your account, and it can still open the messages sent before this, even ones it hasn't loaded yet. It can't read what's sent once each chat moves to new keys. To cut it off completely, remove it."
+msgstr "이 브라우저는 계정에 그대로 남고, 아직 불러오지 않은 것까지 포함해 지금까지 보낸 메시지는 계속 열 수 있어요. 각 채팅이 새 키로 바뀐 뒤에 보낸 메시지는 읽을 수 없어요. 완전히 끊으려면 제거하세요."
 
 #: src/core/pairing/words.ts
 msgid "It stays until you end it. Any of your devices can end it. You can rename it in Settings, Devices."
@@ -6177,8 +6195,16 @@ msgid "Never trashes"
 msgstr "휴지통으로 옮기지 않아요"
 
 #: src/apps/code/ChangesPane.web.tsx
+msgid "New"
+msgstr "신규"
+
 #: src/apps/code/CodeApp.tsx
+msgctxt "start a new coding session"
+msgid "New"
+msgstr "새로 추가"
+
 #: src/apps/pod/UpdateSheet.tsx
+msgctxt "what an update adds"
 msgid "New"
 msgstr "새로 추가"
 
@@ -6662,6 +6688,7 @@ msgid "now"
 msgstr "지금"
 
 #: src/features/installed/InstalledItemScreen.tsx
+msgctxt "how it stands now"
 msgid "Now"
 msgstr "현재"
 
@@ -7348,6 +7375,7 @@ msgid "phone"
 msgstr "휴대폰"
 
 #: src/apps/code/BrowserPanel.web.tsx
+msgctxt "a screen size"
 msgid "Phone"
 msgstr "휴대폰"
 
@@ -7421,6 +7449,7 @@ msgid "Pinned"
 msgstr "고정됨"
 
 #: src/features/installed/InstalledItemScreen.tsx
+msgctxt "where it shows in the app"
 msgid "Place"
 msgstr "위치"
 
@@ -7827,6 +7856,7 @@ msgid "Remove your bucket first. Files kept there can't move with your Sylo yet.
 msgstr "먼저 버킷을 삭제하세요. 거기에 보관된 파일은 아직 내 사일로와 함께 이동할 수 없어요."
 
 #: src/apps/code/ChangesPane.web.tsx
+msgctxt "a line taken out of a file"
 msgid "Removed"
 msgstr "삭제됨"
 
@@ -7915,6 +7945,7 @@ msgid "Replying to: {title}"
 msgstr "답장 대상: {title}"
 
 #: src/features/hub/words.ts
+msgctxt "a written report"
 msgid "Report"
 msgstr "보고서"
 
@@ -9444,6 +9475,10 @@ msgstr "그러면 사일로가 연결을 요청하고 여기서 승인하면 돼
 msgid "Sylo was moved after it opened. Quit it and open it again to update."
 msgstr "사일로가 열린 뒤에 옮겨졌어요. 종료하고 다시 열어서 업데이트하세요."
 
+#: src/core/devices/words.ts
+msgid "Sylo will finish this shortly. To cut it off now, remove this browser."
+msgstr "곧 사일로가 마무리할 거예요. 지금 바로 끊으려면 이 브라우저를 제거하세요."
+
 #: src/core/rotation/words.ts
 msgid "Sylo will make new recovery words and show them once this is done. Your old words stop working."
 msgstr "사일로가 새 복구 단어를 만들어서 작업이 끝나면 보여 줘요. 기존 단어는 더 이상 쓸 수 없어요."
@@ -9474,6 +9509,18 @@ msgstr "태블릿"
 msgid "Tabs"
 msgstr "탭"
 
+#: src/core/devices/words.ts
+msgid "Take back chats"
+msgstr "채팅 되찾기"
+
+#: src/core/devices/words.ts
+msgid "Take back chats from this browser?"
+msgstr "이 브라우저에서 채팅을 되찾을까요?"
+
+#: src/core/devices/words.ts
+msgid "Take chats back"
+msgstr "채팅 되찾기"
+
 #: src/features/background/BrowserPreview.tsx
 #: src/features/background/footer.ts
 msgid "Take control"
@@ -9486,6 +9533,10 @@ msgstr "다시 직접 조작"
 #: src/features/installed/model.ts
 msgid "Take your messages at any time, while work is running"
 msgstr "작업 중에도 언제든 메시지 받기"
+
+#: src/core/devices/words.ts
+msgid "Taking chats back didn't finish. Try again, or remove this browser to cut it off."
+msgstr "채팅을 되찾지 못했어요. 다시 시도하거나, 이 브라우저를 제거해서 끊으세요."
 
 #: src/features/hub/words.ts
 msgid "Tap one to try it."
@@ -10247,6 +10298,10 @@ msgstr "이 브라우저는 사일로 로그인에 필요한 기능을 실행할
 #: src/core/companion/login-words.ts
 msgid "This browser dropped its login, as it does when its disk is full or its site data is cleared. Log in again."
 msgstr "이 브라우저의 로그인이 사라졌어요. 디스크가 가득 찼거나 사이트 데이터를 지우면 생기는 일이에요. 다시 로그인하세요."
+
+#: src/core/pairing/words.ts
+msgid "This browser gets your chats too. Once it's unlocked it can read and send in them, and a browser extension allowed on that page can read them while it's unlocked."
+msgstr "이 브라우저도 내 채팅을 받아요. 잠금을 풀면 채팅을 읽고 보낼 수 있고, 그 페이지에서 허용된 브라우저 확장 프로그램도 잠금이 풀려 있는 동안 채팅을 읽을 수 있어요."
 
 #: src/core/companion/storage-notice.ts
 #: src/session/StorageNotice.tsx
@@ -11317,6 +11372,7 @@ msgid "used"
 msgstr "사용"
 
 #: src/apps/code/thread/stepGroup.ts
+msgctxt "a step a coding session took"
 msgid "Used"
 msgstr "사용"
 

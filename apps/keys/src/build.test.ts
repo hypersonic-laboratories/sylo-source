@@ -1,7 +1,7 @@
 // The build script (build.mjs): what it refuses, and that the page it writes pins its script, and the script its module, by hash.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +18,7 @@ const STAGING_PINNED = existsSync(fileURLToPath(new URL("../keys/staging.json", 
 const WASM = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
 writeFileSync(wasm, WASM);
 
-function run(args: readonly string[]): { readonly status: number | null; readonly stderr: string } {
+function run(args: readonly string[]): { readonly status: number | null; readonly stdout: string; readonly stderr: string } {
   // biome-ignore lint/style/noProcessEnv: the build is run as a person runs it, with the environment around it.
   return spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: process.env });
 }
@@ -65,6 +65,46 @@ describe("the key page's build", () => {
     expect(run(["--env", "staging", "--api", "https://api.staging.example", "--wasm", notWasm, "--out", "/nonexistent-out"]).stderr).toContain(
       "isn't a WebAssembly module",
     );
+  });
+
+  it("builds with the key page's module when it is named the Workers' release module that sits beside it, and refuses one beside it with no chats", () => {
+    // The names of the calls a key page makes for a browser's chats, which the key page's module holds and the Workers' module doesn't.
+    const calls = [
+      "talk.open_key_set",
+      "talk.make_key_set",
+      "talk.open_invite",
+      "talk.open_message",
+      "talk.seal_message",
+      "talk.open_group_name",
+      "talk.open_member_name",
+      "talk.make_removal",
+      "talk.make_entries",
+      "talk.make_alert",
+      "talk.make_group_alert",
+      "web_device.seal_chats",
+      "web_device.open_chats",
+    ];
+    const modules = join(scratch, "modules");
+    mkdirSync(modules);
+    const workers = join(modules, "sylo_crypto.wasm");
+    const keyPage = Buffer.concat([WASM, Buffer.from(calls.join(","))]);
+    writeFileSync(workers, WASM);
+    writeFileSync(join(modules, "sylo_crypto_key_page.wasm"), keyPage);
+    const args = ["--env", "staging", "--api", "https://api.staging.example", "--wasm", workers];
+    const out = join(scratch, "beside");
+    const result = run([...args, "--out", out]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(`building with ${join(modules, "sylo_crypto_key_page.wasm")}`);
+    expect(readdirSync(out)).toContain(`core.${sha256(keyPage).slice(0, 16)}.wasm`);
+    // The key page's module named itself is taken as it is.
+    const direct = run([...args.slice(0, -1), join(modules, "sylo_crypto_key_page.wasm"), "--out", join(scratch, "direct")]);
+    expect([direct.status, direct.stdout]).toEqual([0, ""]);
+    expect(readdirSync(join(scratch, "direct"))).toContain(`core.${sha256(keyPage).slice(0, 16)}.wasm`);
+    // One beside it that has lost a call is refused, never built with either.
+    writeFileSync(join(modules, "sylo_crypto_key_page.wasm"), Buffer.concat([WASM, Buffer.from(calls.slice(1).join(","))]));
+    const refused = run([...args, "--out", join(scratch, "refused")]);
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain("lacks the key page's calls");
   });
 
   it("writes a page that names its script by hash, and a script that names the module by hash with the deployment's origins", () => {

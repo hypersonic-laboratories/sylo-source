@@ -18,6 +18,11 @@
 //! - `keys/<op>`: the keys' calls that answer at once and ask no one (`keys::Keys`), with a JSON body and a JSON answer.
 //! - `home/facts`: whether this computer and build can hold a Sylo (`home::facts`), read once at the first ask: its system's version, whether its
 //!   keys are made in secure hardware and whether the build is a release channel's. Nothing of the person's.
+//! - `shelf/open/<shelf>`, `shelf/get/<shelf>/<key>`, `shelf/set/<shelf>/<key>`, `shelf/remove/<shelf>/<key>`, `shelf/clear/<shelf>`: the store of
+//!   the person's chats with people (`chats::shelf`, the chats spec, rule 54.1), bytes the page has already sealed under the device's chats scope.
+//!   A shelf and a key are names of `chats::shelf`'s safe set, read from the path and refused there otherwise, so no request names a file. A
+//!   read answers `0` for nothing kept or `1` and the value in base64url; a set takes the value as its body. Nothing else of this app's reaches
+//!   the store (`chats`'s own test).
 //!
 //! Who may ask: the window `main` alone, a `POST` alone, from the app's own origin alone (`tauri://localhost`, or `https://tauri.localhost` on
 //! Windows), checked before anything runs, so a frame of another origin (the phone check's reCAPTCHA) reaches nothing even though WebKit lets it
@@ -32,6 +37,7 @@ use sylo_crypto_native::{Instance, Outcome};
 use sylo_crypto_wasm::tape::{self, Tape};
 use tauri::http::{Method, Request, Response, StatusCode, header};
 
+use crate::chats::shelf::{self, Shelf};
 use crate::hands::b64u;
 use crate::keys::{self, Keys};
 
@@ -49,7 +55,7 @@ const WINDOW: &str = "main";
 const ORIGINS: [&str; 2] = ["tauri://localhost", "https://tauri.localhost"];
 
 /// The synchronous requests the window may make: each one's path under the scheme, which a test checks against `route`'s.
-pub const ROUTES: [&str; 18] = [
+pub const ROUTES: [&str; 23] = [
     "crypto/make",
     "crypto/call",
     "crypto/import",
@@ -68,6 +74,11 @@ pub const ROUTES: [&str; 18] = [
     "keys/hold_begin",
     "keys/hold_end",
     "home/facts",
+    "shelf/open",
+    "shelf/get",
+    "shelf/set",
+    "shelf/remove",
+    "shelf/clear",
 ];
 
 /// What the system's chooser gave for an export file (`device`'s `crypto_import_pick`).
@@ -91,6 +102,7 @@ pub struct Native {
     home: Option<HomeFacts>,
     home_answer: std::sync::OnceLock<Value>,
     picks: Mutex<Picks>,
+    chats: Option<Shelf>,
 }
 
 /// The export files the person picked, by token: the system's chooser made each pick, and a token stands for its path. Oldest first.
@@ -116,6 +128,18 @@ pub enum Route {
     End(u64),
     Keys(&'static str),
     HomeFacts,
+    /// A request to the store of the chats: what it does, on which shelf, and the key where it names one.
+    Shelf(ShelfAct, String, Option<String>),
+}
+
+/// What a request to the store of the chats does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShelfAct {
+    Open,
+    Get,
+    Set,
+    Remove,
+    Clear,
 }
 
 /// Why a request got nothing: an HTTP status the page reads, with no body that says more.
@@ -175,7 +199,29 @@ pub fn route(uri: &str) -> Result<Route, Refused> {
     if path == "home/facts" {
         return Ok(Route::HomeFacts);
     }
+    if let Some(rest) = path.strip_prefix("shelf/") {
+        return shelf_route(rest);
+    }
     ROUTES.iter().copied().filter(|known| known.starts_with("keys/")).find(|known| *known == path).map(Route::Keys).ok_or(Refused::NotFound)
+}
+
+/// A route to the store of the chats, from what follows `shelf/`: an act, a shelf of the safe set and, for a value's act, a key of it.
+fn shelf_route(rest: &str) -> Result<Route, Refused> {
+    let mut parts = rest.split('/');
+    let (Some(act), Some(name)) = (parts.next(), parts.next()) else { return Err(Refused::NotFound) };
+    let (key, more) = (parts.next(), parts.next());
+    if more.is_some() || !shelf::is_shelf(name) || key.is_some_and(|key| !shelf::is_key(key)) {
+        return Err(Refused::NotFound);
+    }
+    let act = match (act, key.is_some()) {
+        ("open", false) => ShelfAct::Open,
+        ("clear", false) => ShelfAct::Clear,
+        ("get", true) => ShelfAct::Get,
+        ("set", true) => ShelfAct::Set,
+        ("remove", true) => ShelfAct::Remove,
+        _ => return Err(Refused::NotFound),
+    };
+    Ok(Route::Shelf(act, name.to_owned(), key.map(str::to_owned)))
 }
 
 /// An answer, readable by the app's own page alone: `origin` is echoed only once it was checked to be the app's.
@@ -208,7 +254,15 @@ impl Native {
             home: None,
             home_answer: std::sync::OnceLock::new(),
             picks: Mutex::new(Picks::default()),
+            chats: None,
         }
+    }
+
+    /// With `store` as the store of the chats the `shelf/` routes reach; without, they answer that this computer has none (503).
+    #[must_use]
+    pub fn with_chats(mut self, store: Shelf) -> Self {
+        self.chats = Some(store);
+        self
     }
 
     /// With `facts` as what `home/facts` answers; without, it answers that this computer holds no Sylo.
@@ -353,7 +407,42 @@ impl Native {
                     None => refused(Refused::Bad, origin),
                 }
             }
+            Route::Shelf(act, name, key) => {
+                let Some(store) = self.chats.as_ref() else {
+                    return refused(Refused::Unavailable, origin);
+                };
+                match shelf_answer(store, act, &name, key.as_deref().unwrap_or_default(), &body) {
+                    Ok(answer) => text(StatusCode::OK, answer, origin),
+                    Err(refusal) => refused(refusal, origin),
+                }
+            }
         }
+    }
+}
+
+/// What the store of the chats answers a request: `1`, or for a read `0` (nothing kept) or `1` and the value in base64url. A name the route let
+/// through is checked again by the store itself.
+fn shelf_answer(store: &Shelf, act: ShelfAct, name: &str, key: &str, body: &[u8]) -> Result<String, Refused> {
+    let done = match act {
+        ShelfAct::Open => store.open(name),
+        ShelfAct::Get => {
+            return store
+                .get(name, key)
+                .map(|found| found.map_or_else(|| String::from("0"), |value| format!("1{}", b64u::encode(&value))))
+                .map_err(shelf_refusal);
+        }
+        ShelfAct::Set => store.set(name, key, body),
+        ShelfAct::Remove => store.remove(name, key),
+        ShelfAct::Clear => store.clear(name),
+    };
+    done.map(|()| String::from("1")).map_err(shelf_refusal)
+}
+
+const fn shelf_refusal(failed: shelf::Failed) -> Refused {
+    match failed {
+        shelf::Failed::Name => Refused::Bad,
+        shelf::Failed::TooLarge => Refused::TooLarge,
+        shelf::Failed::Disk => Refused::Unavailable,
     }
 }
 

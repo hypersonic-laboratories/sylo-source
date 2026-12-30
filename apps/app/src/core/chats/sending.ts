@@ -5,6 +5,9 @@
 // Nothing is shown as sent on the chat's word. A message counts as sent once the chain of running hashes this device checked itself holds it, opened and
 // signed by the person's own card (./held-chat.ts), and only then does it leave what waits here. An answer that names a place, true or not, only has the chain
 // read. The words go nowhere but into the core, which seals them to the chat: they are never logged, and leave the phone only sealed.
+//
+// The core signs and seals by promise, and the store keeps by promise. What the person does here is taken at once, as the store reads back a write at once;
+// whatever the run worked out before a seal is looked at again after it, as the person may have taken the message back meanwhile.
 import type { ChatLogPlace, ChatRunPlace } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { AppPresence } from "../app-presence.ts";
@@ -231,9 +234,9 @@ export class ChatSender {
 
   /**
    * Keeps `words` to send; false where nothing was kept. They are sealed in the store before anything goes, and outlive the app. `reply` is the id of the
-   * message they answer.
+   * message they answer. `onLost` is called once where the shelf then refuses the write, and no later one holds them: they are gone from the store again.
    */
-  send(words: string, reply?: Uint8Array): boolean {
+  send(words: string, reply?: Uint8Array, onLost?: () => void): boolean {
     if (words.trim() === "" || [...words].length > MOST_WORDS) {
       return false;
     }
@@ -246,20 +249,38 @@ export class ChatSender {
       at: Date.now(),
       with: keyOf(pair.other),
     };
+    let written: Promise<boolean>;
     try {
-      if (!kept.keepWaiting(pair.chat, [...kept.waiting(pair.chat), message])) {
-        return false;
-      }
+      written = kept.keepWaiting(pair.chat, [...kept.waiting(pair.chat), message]);
     } catch {
       return false;
     }
+    if (!this.#isWaiting(message.id)) {
+      // the store took nothing: it is closed
+      return false;
+    }
+    // one the shelf then refuses is gone from the store again, and the screen follows: its words go back to the box, unless a later write kept them
+    void written.then((isKept) => {
+      if (isKept) {
+        return;
+      }
+      this.#changed();
+      if (!this.#isWaiting(message.id)) {
+        onLost?.();
+      }
+    });
     this.#changed();
     return true;
   }
 
+  /** Whether the store holds a message of the person's own with `id` that waits to go. */
+  #isWaiting(id: Uint8Array): boolean {
+    return this.#read((kept) => kept.waiting(this.#input.pair.chat).some((each) => sameBytes(each.id, id)), false);
+  }
+
   /** Sends one that failed, or waits, again now: the same request, as it was sealed. */
   retry(id: Uint8Array): void {
-    this.#replace(id, (message) => {
+    void this.#replace(id, (message) => {
       const { failed: _, ...again } = message;
       return again;
     });
@@ -277,27 +298,47 @@ export class ChatSender {
     try {
       const waiting = kept.waiting(pair.chat);
       const message = waiting.find((each) => sameBytes(each.id, id));
-      if (
-        message !== undefined &&
-        !kept.keepWaiting(
-          pair.chat,
-          waiting.filter((each) => each !== message),
-        )
-      ) {
-        return;
-      }
-      if ((message === undefined && !isMine) || (message !== undefined && message.sealed === undefined)) {
+      if (message === undefined) {
+        if (isMine) {
+          this.#takeBack(id);
+        }
         this.#changed();
         return;
       }
+      const written = kept.keepWaiting(
+        pair.chat,
+        waiting.filter((each) => each !== message),
+      );
+      if (this.#isWaiting(id)) {
+        // the store took nothing: it is closed
+        return;
+      }
+      this.#changed();
+      // one asked for may be in the chat as it was sealed: it is taken back for everyone once the store let go of it here. One the shelf refused to let go of
+      // is back in the store, and the screen follows
+      void written.then((isKept) => {
+        if (isKept && message.sealed !== undefined) {
+          this.#takeBack(id);
+        }
+        this.#changed();
+      });
+    } catch {
+      // the store doesn't open just now: nothing was taken
+      this.#changed();
+    }
+  }
+
+  /** Keeps a removal of the person's own message `id` to go, once. */
+  #takeBack(id: Uint8Array): void {
+    const { kept, pair } = this.#input;
+    try {
       const removing = kept.removing(pair.chat);
       if (!removing.some((each) => sameBytes(each.id, id))) {
-        kept.keepRemoving(pair.chat, [...removing, { id, with: keyOf(pair.other) }]);
+        void kept.keepRemoving(pair.chat, [...removing, { id, with: keyOf(pair.other) }]);
       }
     } catch {
       // the store doesn't open just now: nothing was taken
     }
-    this.#changed();
   }
 
   /** The person's messages the chain doesn't hold yet, the oldest first; and the ids of those being taken back. */
@@ -370,14 +411,15 @@ export class ChatSender {
     return this.#read((kept) => kept.waiting(this.#input.pair.chat), []).filter(({ failed, taken }) => failed === undefined && taken === undefined);
   }
 
-  #replace(id: Uint8Array, change: (message: WaitingMessage) => WaitingMessage | undefined): boolean {
+  /** Changes one message that waits, read and written at once, so nothing taken meanwhile is lost; the promise says whether the shelf kept it. */
+  #replace(id: Uint8Array, change: (message: WaitingMessage) => WaitingMessage | undefined): Promise<boolean> {
     const { kept, pair } = this.#input;
     try {
       const waiting = kept.waiting(pair.chat);
       const next = waiting.flatMap((each) => (sameBytes(each.id, id) ? (change(each) ?? []) : [each]));
-      return kept.keepWaiting(pair.chat, next);
+      return kept.keepWaiting(pair.chat, next).catch(() => false);
     } catch {
-      return false;
+      return Promise.resolve(false);
     }
   }
 
@@ -393,16 +435,15 @@ export class ChatSender {
     }
     const misled = waiting.filter(({ id, taken }) => taken !== undefined && this.#isOther(held, taken, id));
     for (const { id } of misled) {
-      this.#replace(id, ({ taken: _, ...each }) => each);
+      void this.#replace(id, ({ taken: _, ...each }) => each);
       this.#isMisled = true;
     }
     const isHeld = ({ id, sealed }: WaitingMessage): boolean => sealed !== undefined && this.#isInChain(held, id, sealed.after);
     if (waiting.some(isHeld)) {
       this.#misled.reset();
       const left = waiting.filter((each) => !isHeld(each));
-      if (this.#read((kept) => kept.keepWaiting(this.#input.pair.chat, left), false)) {
-        this.#input.onChange();
-      }
+      const written = this.#read((kept) => kept.keepWaiting(this.#input.pair.chat, left), Promise.resolve(false));
+      void written.then((isKept) => isKept && this.#input.onChange());
     }
   }
 
@@ -559,11 +600,11 @@ export class ChatSender {
       this.#input.want("removals");
     }
     if (answer.ok || answer.code === "invalid_request" || (answer.code === "bad_removal" && NOTHING_TO_REMOVE.includes(answer.detail ?? ""))) {
-      return this.#keepRemoval(removal, undefined) ? "again" : { later: undefined };
+      return (await this.#keepRemoval(removal, undefined)) ? "again" : { later: undefined };
     }
     if (answer.code === "bad_removal") {
       // it is held against the person's newest card in the log: signed anew once that is the card this device has, after its entry went in
-      this.#keepRemoval(removal, { id: removal.id, with: removal.with });
+      await this.#keepRemoval(removal, { id: removal.id, with: removal.with });
       await this.#ownEntry();
     }
     return { later: answer.waitMs };
@@ -575,8 +616,15 @@ export class ChatSender {
     if (!isGot(own)) {
       return own;
     }
-    const made = own.talk.makeRemoval({ newest: own.card.card, chat: this.#input.pair.chat, id: removal.id, at: Date.now() });
-    return made.ok && this.#keepRemoval(removal, { ...removal, removal: made.removal }) ? made.removal : { later: undefined };
+    const made = await own.talk.makeRemoval({ newest: own.card.card, chat: this.#input.pair.chat, id: removal.id, at: Date.now() });
+    if (!made.ok) {
+      return { later: undefined };
+    }
+    if (!this.#read((store) => store.removing(this.#input.pair.chat).some((each) => sameBytes(each.id, removal.id)), false)) {
+      // let go of while it was signed: what is there now is looked at again
+      return "again";
+    }
+    return (await this.#keepRemoval(removal, { ...removal, removal: made.removal })) ? made.removal : { later: undefined };
   }
 
   /** Puts the person's own entry with their newest card in, where it isn't yet and the chat can take it. */
@@ -591,7 +639,7 @@ export class ChatSender {
     }
   }
 
-  #keepRemoval(was: WaitingRemoval, now: WaitingRemoval | undefined): boolean {
+  #keepRemoval(was: WaitingRemoval, now: WaitingRemoval | undefined): Promise<boolean> {
     const { pair } = this.#input;
     return this.#read(
       (store) =>
@@ -599,7 +647,7 @@ export class ChatSender {
           pair.chat,
           store.removing(pair.chat).flatMap((each) => (sameBytes(each.id, was.id) ? (now ?? []) : [each])),
         ),
-      false,
+      Promise.resolve(false),
     );
   }
 
@@ -652,13 +700,14 @@ export class ChatSender {
 
   #failAll(why: string): void {
     const { pair } = this.#input;
-    this.#read((store) => {
+    const written = this.#read((store) => {
       const waiting = store.waiting(pair.chat);
       return store.keepWaiting(
         pair.chat,
         waiting.map((each) => (each.failed === undefined && each.taken === undefined ? { ...each, failed: why } : each)),
       );
-    }, false);
+    }, Promise.resolve(false));
+    void written.then((isKept) => isKept || this.#input.onChange());
     this.#input.onChange();
   }
 
@@ -686,7 +735,7 @@ export class ChatSender {
     }
     // the other person's line as this device bore it out, its first id: what its own entry names, with the pin it holds of them (rule 14)
     const other = held.lines.pins.at(-1)?.id;
-    const made = talk.makeCardEntries({
+    const made = await talk.makeCardEntries({
       ...{ newest: own.card, chat: pair.chat, log: logOf(held), brings: null },
       ...{ line: untold(held, pair.me, lines.ownLine, core), cut, at: Date.now() },
       ...(other === undefined ? {} : { other }),
@@ -719,7 +768,7 @@ export class ChatSender {
     if (line === undefined) {
       return { later: undefined };
     }
-    const made = talk.makeCardEntries({
+    const made = await talk.makeCardEntries({
       ...{ newest: own.card, chat: pair.chat, log: logOf(held), brings: card.card },
       ...{ line: untold(held, pair.other, line, core), cut: held.newest, at: Date.now() },
     });
@@ -789,7 +838,7 @@ export class ChatSender {
       const sealedTo = to === undefined ? undefined : held.cards.find((each) => !each.mine && sameNumber(each, to));
       return sealedTo === undefined ? "wait" : { epoch: newest.set.epoch, to: sealedTo.card };
     }
-    const made = talk.makeKeySet({ newest: own.card, chat: pair.chat, epoch: epoch + 1, others: [theirs.card], log: logOf(held), at: Date.now() });
+    const made = await talk.makeKeySet({ newest: own.card, chat: pair.chat, epoch: epoch + 1, others: [theirs.card], log: logOf(held), at: Date.now() });
     return made.ok ? { epoch: epoch + 1, set: made.set, to: theirs.card } : { later: undefined };
   }
 
@@ -888,29 +937,40 @@ export class ChatSender {
     const { count, hash } = this.#lastOwn(held);
     const [log, at, newest] = [logOf(held), Date.now(), own.card];
     const { id, words, reply } = message;
-    const signed = talk.sealMessage({
+    const seen = held.newest;
+    const signed = await talk.sealMessage({
       ...{ newest, chat: pair.chat, epoch: set.epoch, id, count: count + 1, prev: hash, words },
       ...(reply === undefined ? {} : { reply }),
-      ...{ seen: held.newest, log, at },
+      ...{ seen, log, at },
     });
     if (!signed.ok) {
       // words the rule refuses never go; anything else is tried again
       return signed.code === "invalid_object" ? this.#fail(message, "invalid_request") : { later: undefined };
     }
-    const alert = talk.makeAlert({ newest, chat: pair.chat, id, words, to: set.to, at });
+    const alert = await talk.makeAlert({ newest, chat: pair.chat, id, words, to: set.to, at });
     if (!alert.ok) {
       return { later: undefined };
     }
+    if (!this.#isStill(message)) {
+      // the person took it back while it was sealed, or it failed meanwhile: it never goes, and what waits now is looked at again
+      return "again";
+    }
     const sealed: SealedMessage = {
       ...{ card: { rotations: own.keys.rotations, n: own.keys.n }, count: count + 1, epoch: set.epoch, log: log.n },
-      ...{ envelope: signed.envelope, hash: signed.hash, alert: alert.alert, after: held.newest.seq },
+      ...{ envelope: signed.envelope, hash: signed.hash, alert: alert.alert, after: seen.seq },
       ...(set.set === undefined ? {} : { set: set.set }),
     };
-    return this.#replace(id, (each) => ({ ...each, sealed })) ? sealed : { later: undefined };
+    return (await this.#replace(id, (each) => ({ ...each, sealed }))) ? sealed : { later: undefined };
+  }
+
+  /** Whether `message` still waits to be sealed as it was when its seal began: there, not sealed by another turn, and not failed. */
+  #isStill(message: WaitingMessage): boolean {
+    const now = this.#read((kept) => kept.waiting(this.#input.pair.chat), []).find((each) => sameBytes(each.id, message.id));
+    return now !== undefined && now.sealed === undefined && now.failed === undefined && now.taken === undefined;
   }
 
   #fail(message: WaitingMessage, why: string): Step {
-    this.#replace(message.id, (each) => ({ ...each, failed: why }));
+    void this.#replace(message.id, (each) => ({ ...each, failed: why }));
     this.#input.onChange();
     return "again";
   }
@@ -926,7 +986,7 @@ export class ChatSender {
       this.#signed = 0;
       this.#said = undefined;
       // the chain is read for it: it shows as sent once this device checked it there, and on no answer's word
-      this.#replace(message.id, (each) => ({ ...each, taken: answer.value.seq }));
+      void this.#replace(message.id, (each) => ({ ...each, taken: answer.value.seq }));
       this.#input.want("messages");
       return "again";
     }
@@ -972,7 +1032,7 @@ export class ChatSender {
     if (answer.code === "old_card") {
       await this.#input.ownCard(true);
     }
-    this.#replace(message.id, ({ sealed: _, ...each }) => each);
+    void this.#replace(message.id, ({ sealed: _, ...each }) => each);
     this.#input.want(READ_AFTER[answer.code] ?? "messages");
     return this.#signed > MOST_SIGNED ? { later: answer.waitMs } : "wait";
   }

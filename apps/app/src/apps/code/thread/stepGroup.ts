@@ -157,7 +157,7 @@ export function stepLine(s: Step): StepLine {
     case "edit":
       return { verb: on ? t`Editing` : t`Edited`, detail: file };
     case "write":
-      return { verb: on ? t`Creating` : t`Created`, detail: file };
+      return { verb: on ? t`Creating` : t({ message: "Created", context: "a step a coding session took" }), detail: file };
     case "search":
       return { verb: on ? t`Searching` : t`Searched`, detail: s.detail };
     case "web":
@@ -168,7 +168,7 @@ export function stepLine(s: Step): StepLine {
       return { verb: on ? t`Updating the plan` : t`Updated the plan`, detail: "" };
     case "other": {
       const tool = toolLabel(s.name);
-      return { verb: on ? t`Using` : t`Used`, detail: s.detail === "" ? tool : `${tool}  ${s.detail}` };
+      return { verb: on ? t`Using` : t({ message: "Used", context: "a step a coding session took" }), detail: s.detail === "" ? tool : `${tool}  ${s.detail}` };
     }
   }
 }

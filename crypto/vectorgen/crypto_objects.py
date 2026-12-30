@@ -23548,10 +23548,43 @@ def talk_derived(tag: str, secret: bytes, holder: dict[str, Value]) -> bytes:
 
 
 def derive_talk_keys(inputs: dict[str, Value]) -> dict[str, Value]:
-    """Rule 372."""
+    """Rule 372; from change `web-talk`, `alert` is optional, and the talk secret alone gives `pk` and `spk` alone (rule 389)."""
     seal_secret, sign_seed = (talk_derived(tag, inputs["talk"], inputs) for tag in ("seal", "sign"))
-    alert_secret = talk_derived("alert", inputs["alert"], inputs)
-    return {"pk": recipient(KEM_X25519, seal_secret)[1], "spk": ed25519_public(sign_seed), "apk": recipient(KEM_X25519, alert_secret)[1]}
+    keys = {"pk": recipient(KEM_X25519, seal_secret)[1], "spk": ed25519_public(sign_seed)}
+    if "alert" not in inputs:
+        return keys
+    return {**keys, "apk": recipient(KEM_X25519, talk_derived("alert", inputs["alert"], inputs))[1]}
+
+
+# Change `web-talk` (rules 389 to 391): the talk wrap that hands a web device the talk secret alone.
+TALK_WRAP_LIMIT = 1024
+
+
+def talk_wrap_context(account: bytes, device: bytes, rotations: int, n: int) -> dict[str, Value]:
+    return {"use": "talk-wrap", "account": account, "device": device, "rotations": rotations, "n": n}
+
+
+def seal_talk_wrap(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 389: the talk secret alone, never the alert secret, sealed unauthenticated to the web entry's recipient in the wrap's context."""
+    ctx = talk_wrap_context(inputs["account"], inputs["device"], inputs["rotations"], inputs["n"])
+    payload = encode({"v": 1, "type": "talk-wrap", "talk": inputs["talk"]})
+    envelope = seal(KEM_X25519, inputs["pk"], ctx, payload, inputs["file_key"], inputs["ikm_e"], None)
+    require(len(envelope) <= TALK_WRAP_LIMIT, "a talk wrap fits its limit")
+    return {"envelope": envelope}
+
+
+def open_talk_wrap(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 389: rule 41 with no authentication required, then a payload of exactly `v`, `type` and `talk`, canonical CBOR."""
+    ctx = talk_wrap_context(inputs["account"], inputs["device"], inputs["rotations"], inputs["n"])
+    payload, _ = open_envelope(inputs["secret"], KEM_X25519, ctx, False, inputs["envelope"])
+    try:
+        opened = cbor_decode(payload, TALK_WRAP_LIMIT)
+    except Refused as refused:
+        raise Refused("invalid_object", f"a talk wrap's payload is canonical CBOR: {refused}") from refused
+    invalid(isinstance(opened, dict), "a talk wrap's payload is a map")
+    members(opened, {"v", "type", "talk"}, set(), "a talk wrap's payload")
+    invalid(is_int(opened["v"], 1, 1) and opened["type"] == "talk-wrap" and is_bytes(opened["talk"], 32), "a talk wrap's payload holds a talk secret")
+    return {"talk": opened["talk"]}
 
 
 def talk_box_context(account: bytes, item: str, rotations: int, n: int) -> dict[str, Value]:
@@ -24324,18 +24357,27 @@ def alert_words(words: str) -> str:
     return words[:240].encode()[:700].decode(errors="ignore")
 
 
-def alert_of(inputs: dict[str, Value], words: str, drawn: Drawn) -> bytes | None:
-    """The alert with exactly `words`, for the card `to`."""
-    sender, receiver = card_said(inputs["card"]), card_said(inputs["to"])
+def alert_body(card: bytes, words: str, drawn: Drawn) -> tuple[bytes, bytes]:
+    """Rule 382's body, sealed to a secret drawn for it, and that secret."""
     secret = drawn()
     _, pk, _, auth_key = recipient(KEM_X25519, secret)
-    body = seal(KEM_X25519, pk, ALERT_BODY, encode({"words": words, "card": inputs["card"]}), drawn(), drawn(), auth_key)
+    return secret, seal(KEM_X25519, pk, ALERT_BODY, encode({"words": words, "card": card}), drawn(), drawn(), auth_key)
+
+
+def alert_part(inputs: dict[str, Value], receiver: dict[str, Value], secret: bytes, body: bytes, drawn: Drawn) -> bytes:
+    """Rule 382's part for one receiver: the body's secret and a statement signed for them, sealed to their apk."""
+    sender = card_said(inputs["card"])
     said = {"v": 1, "type": "chat-alert", "chat": inputs["chat"], "to": receiver["account"], "from": sender["account"],
             "card": {name: sender[name] for name in TALK_NUMBER}, "id": inputs["id"], "at": inputs["at"], "body": hashlib.sha256(body).digest()}
     statement = sign_object("ed25519", talk_derived("sign", inputs["talk"], sender), encode(said))
     decode_object("chat-alert", statement)
-    part = seal(KEM_X25519, receiver["apk"], ALERT_PART, encode({"k": secret, "s": statement}), drawn(), drawn(), None)
-    return alert_whole(part, body)
+    return seal(KEM_X25519, receiver["apk"], ALERT_PART, encode({"k": secret, "s": statement}), drawn(), drawn(), None)
+
+
+def alert_of(inputs: dict[str, Value], words: str, drawn: Drawn) -> bytes | None:
+    """The alert with exactly `words`, for the card `to`."""
+    secret, body = alert_body(inputs["card"], words, drawn)
+    return alert_whole(alert_part(inputs, card_said(inputs["to"]), secret, body, drawn), body)
 
 
 def make_alert(inputs: dict[str, Value]) -> dict[str, Value]:
@@ -24346,6 +24388,35 @@ def make_alert(inputs: dict[str, Value]) -> dict[str, Value]:
             raise Refused("too_large", "an alert that doesn't fit its one size with no words")
         words = words[:-1]
     return {"alert": alert}
+
+
+def group_alert_of(inputs: dict[str, Value], receivers: list[dict[str, Value]], words: str, drawn: Drawn) -> dict[str, Value] | None:
+    """A group's alert with exactly `words`: the body, then each part in the order of `to`; `None` where some part makes no alert of its size with
+    it, or the body alone leaves no room for a part."""
+    secret, body = alert_body(inputs["card"], words, drawn)
+    parts = [{"account": receiver["account"], "part": alert_part(inputs, receiver, secret, body, drawn)} for receiver in receivers]
+    if len(body) >= ALERT_SIZE or any(alert_whole(part["part"], body) is None for part in parts):
+        return None
+    return {"body": body, "parts": parts}
+
+
+def make_group_alert(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 388: the body once and a part for each receiver (the chats spec, rule 50); words that don't fit with every part lose one code point after
+    another, and each try draws its own random bytes."""
+    receivers = [card_said(card) for card in inputs["to"]]
+    if not is_group_name(inputs["chat"]):
+        raise Refused("wrong_chat", "a group's alert is a group's")
+    if len(receivers) >= GROUP_MOST:
+        raise Refused("too_large", "more receivers than a group has others")
+    if any(receiver["account"] == card_said(inputs["card"])["account"] for receiver in receivers):
+        raise Refused("wrong_account", "the sender among the receivers")
+    invalid(len({receiver["account"] for receiver in receivers}) == len(receivers), "each receiver once")
+    drawn, words = Drawn(inputs["random"]), alert_words(inputs["words"])
+    while (made := group_alert_of(inputs, receivers, words, drawn)) is None:
+        if not words:
+            raise Refused("too_large", "a group's alert that doesn't fit its one size with no words")
+        words = words[:-1]
+    return made
 
 
 def inside_of(payload: bytes, names: set[str], what: str) -> dict[str, Value]:
@@ -24891,6 +24962,8 @@ def check_alert_groups(groups: Value, people: list[dict[str, Value]], keyed_peop
 
 TALK_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
     "derive_talk_keys": derive_talk_keys,
+    "seal_talk_wrap": seal_talk_wrap,
+    "open_talk_wrap": open_talk_wrap,
     "seal_talk": seal_talk,
     "make_talk_card": make_talk_card,
     "verify_talk_card": verify_talk_card,
@@ -24908,6 +24981,7 @@ TALK_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
     "verify_card_entries": verify_card_entries,
     "card_good": card_good,
     "make_alert": make_alert,
+    "make_group_alert": make_group_alert,
     "open_alert": open_alert,
     "seal_alert_keys": seal_alert_keys,
     "open_alert_keys": open_alert_keys,
@@ -26257,6 +26331,79 @@ def talk_cases(cases: Cases) -> None:
     chat_alert_cases(cases, c)
     alert_keys_cases(cases, c)
     talk_kept_cases(cases, w, t)
+    web_talk_cases(cases, t)
+
+
+def web_talk_cases(cases: Cases, t: Talker) -> None:
+    """Change `web-talk` (rules 389 to 391): the talk wrap, the keys the talk secret alone gives, and a card with `head`."""
+    alone = without(t.keys(), "alert")
+    cases.add("derive-talk-keys-talk-alone", "The talk secret alone, as a web device holds it: the pk and spk of derive-talk-keys, and no apk (rules 372 and 389)",
+              "derive_talk_keys", alone)
+    both = derive_talk_keys(t.keys())
+    require(derive_talk_keys(alone) == {name: both[name] for name in ("pk", "spk")}, "the talk secret alone gives the same pk and spk")
+
+    device, secret = fill("talk/wrap/device", 16), fill("talk/wrap/recipient", 32)
+    pk = recipient(KEM_X25519, secret)[1]
+    file_key, ikm_e = fill("talk/wrap/file-key", 32), fill("talk/wrap/ikm-e", 32)
+    sealing = {"talk": t.talk, "account": t.account, "device": device, "pk": pk, "rotations": 0, "n": 1, "file_key": file_key, "ikm_e": ikm_e}
+
+    def sealed(case_id: str, description: str, error: str | None = None, **changes: Value) -> None:
+        cases.add(f"seal-talk-wrap{case_id}", f"{description} (rule 389)", "seal_talk_wrap", {**sealing, **changes}, error)
+
+    sealed("", "The talk secret of a talk record sealed to a web entry's recipient: unauthenticated, and the talk secret alone")
+    sealed("-rotated", "The first record after a rotation: its number in the context", rotations=1)
+    sealed("-zero-key", "A recipient key that gives an all-zero shared secret", "invalid_key", pk=bytes(32))
+    sealed("-small-order", "A recipient key of small order", "invalid_key", pk=bytes.fromhex(X25519_SMALL_ORDER))
+    wrap = seal_talk_wrap(sealing)["envelope"]
+    header = decode_object("envelope", wrap)["object"]
+    require("auth" not in header, "a talk wrap is unauthenticated")
+
+    opening = {"secret": secret, "account": t.account, "device": device, "rotations": 0, "n": 1, "envelope": wrap}
+
+    def opened(case_id: str, description: str, envelope: bytes, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        cases.add(f"open-talk-wrap{case_id}", f"{description} (rules 41 and 389)", "open_talk_wrap", {**opening, "envelope": envelope, **changes}, error, reason)
+
+    opened("", "The wrap seal-talk-wrap made, opened by its web device: the talk secret", wrap)
+    require(open_talk_wrap(opening)["talk"] == t.talk, "the wrap opens to the talk secret")
+    rotated = seal_talk_wrap({**sealing, "rotations": 1})["envelope"]
+    opened("-rotated", "The wrap of the first record after a rotation", rotated, rotations=1)
+
+    ctx = talk_wrap_context(t.account, device, 0, 1)
+
+    def wrapped(contents: dict[str, Value] | bytes, context: dict[str, Value] = ctx, to: bytes = pk) -> bytes:
+        plaintext = contents if isinstance(contents, bytes) else encode(contents)
+        return seal(KEM_X25519, to, context, plaintext, file_key, ikm_e, None)
+
+    payload = {"v": 1, "type": "talk-wrap", "talk": t.talk}
+    require(wrapped(payload) == wrap, "the cases' own wrap is the one seal_talk_wrap makes")
+    other_account, other_device = fill("talk/other-account", 32), fill("talk/wrap/other-device", 16)
+    opened("-other-account", "A wrap sealed for another account", wrapped(payload, talk_wrap_context(other_account, device, 0, 1)), "wrong_context")
+    opened("-other-device", "A wrap sealed for another web device of the account", wrapped(payload, talk_wrap_context(t.account, other_device, 0, 1)), "wrong_context")
+    opened("-other-n", "A wrap of another number of the account", wrapped(payload, talk_wrap_context(t.account, device, 0, 2)), "wrong_context")
+    opened("-other-rotations", "A wrap of the same n under another count of rotations", rotated, "wrong_context")
+    opened("-other-recipient", "A wrap sealed to another web entry's recipient", wrapped(payload, to=recipient(KEM_X25519, fill("talk/wrap/other", 32))[1]),
+           "wrong_recipient")
+    opened("-alert", "A payload with the alert secret beside the talk secret, which no wrap holds", wrapped({**payload, "alert": t.alert}), "invalid_object",
+           "a talk wrap's payload")
+    opened("-extra", "A payload with another member", wrapped({**payload, "ext": {}}), "invalid_object", "a talk wrap's payload")
+    opened("-talk-keys", "A box's payload, of the type talk-keys, with both secrets", wrapped({"v": 1, "type": "talk-keys", "talk": t.talk, "alert": t.alert}),
+           "invalid_object", "a talk wrap's payload")
+    opened("-other-type", "A payload of another type", wrapped({**payload, "type": "talk-keys"}), "invalid_object", "holds a talk secret")
+    opened("-short-talk", "A talk secret of 31 bytes", wrapped({**payload, "talk": t.talk[:31]}), "invalid_object", "holds a talk secret")
+    whole = encode(payload)
+    long_head = whole.replace(b"\x61v\x01", b"\x61v\x18\x01", 1)
+    require(len(long_head) == len(whole) + 1 and parse(long_head) == (payload, True), "the payload with an over-long head is the same map")
+    opened("-non-canonical", "The payload with an over-long head", wrapped(long_head), "invalid_object", "canonical CBOR")
+    opened("-trailing-byte", "The payload and one byte more", wrapped(whole + b"\x00"), "invalid_object", "canonical CBOR")
+    opened("-malformed", "Bytes that are no envelope", b"\x00", "malformed")
+
+    # A card with `head` (rule 391): the identity key signs it with the rest, and no check reads it.
+    headed = t.card(ext={"head": 1})
+    decode(cases, "decode-talk-card-head", "A talk card that carries head, the seq of the newest head its maker verified (rules 375 and 391)", "talk-card", headed)
+    cases.add("verify-own-talk-card-head", "A card with head, taken as one without it (rules 376 and 391)", "verify_own_talk_card",
+              {"heads": t.chain(0), "production": True, "card": headed})
+    cases.add("verify-talk-card-head", "A contact's card with head, taken as one without it (rules 376 and 391)", "verify_talk_card",
+              {"contact": t.account, "first": t.line[0], "line": [], "card": headed})
 
 
 def build_talk() -> dict[str, Value]:
@@ -26801,6 +26948,49 @@ def group_alert_cases(cases: Cases, g: Group) -> None:
     opened("stranger", "One from someone neither a contact nor a member", made(dee), "unknown_key")
     opened("member-other-group", "One from a member of another group alone", made(cy), "unknown_key",
            groups=[{"chat": "g." + b64u_of(fill("group/other", 16)), "members": members}])
+
+    # One body, a part for each receiver (the chats spec, rule 50): each receiver's alert is their part and the body, padded.
+    many = fill("group/alert/parts/random", 96 * 4 + 64 * 8)
+
+    def making(words: str = "Tuesday?", to: list[Friend] | None = None, card: bytes | None = None, **changes: Value) -> dict[str, Value]:
+        cards = [friend.card() for friend in ([ben, cy] if to is None else to)]
+        return {"chat": g.chat, "id": fill("group/message/2", 16), "words": words, "card": ana.card() if card is None else card, "to": cards,
+                "at": GROUP_T, "talk": ana.talk, "random": many, **changes}
+
+    def group_made(case_id: str, description: str, *args: Value, error: str | None = None, reason: str = "", **changes: Value) -> None:
+        cases.add(f"make-group-alert-{case_id}", f"{description} (rule 388)", "make_group_alert", making(*args, **changes), error, reason)
+
+    def whole_for(made: dict[str, Value], at: int) -> bytes:
+        whole = alert_whole(made["parts"][at]["part"], made["body"])
+        require(whole is not None, "each part makes an alert with the body")
+        return whole
+
+    long = "a" * 4000
+    noted = [ana.card(ext={"note": bytes(size)}) for size in range(440, 700)]
+    stepped = next(card for card in noted if group_alert_of(making(card=card), [card_said(ben.card()), card_said(cy.card())], "a" * 240, Drawn(many)) is None)
+    for case_id, description, words, card, kept in (
+        ("good", "A group's alert for Ben and Cy: one body, a part for each", "Tuesday?", ana.card(), 8),
+        ("long", "One for a message of 4000 code points, of which it has the first 240", long, ana.card(), 240),
+        ("stepped-over", "One whose length no pad can bring to 2304 bytes: a code point fewer, for every part", long, stepped, 239),
+    ):
+        group_made(case_id, description, words, card=card)
+        made = make_group_alert(making(words, card=card))
+        require([part["account"] for part in made["parts"]] == [ben.account, cy.account], f"{case_id}: a part for each, in the order of to")
+        alerts = [whole_for(made, at) for at in range(2)]
+        require(open_alert({"alert": alerts[0], **ben.holder(), "secret": ben.alert, "people": [keyed(ana)], "groups": groups, "now": GROUP_T})["words"]
+                == words[:kept], f"{case_id}: Ben's alert keeps {kept} code points")
+        if case_id == "good":
+            opened("parts-ben", "Ben's alert, of his part and the body a group's send carried once", alerts[0])
+            cy_groups = [{"chat": g.chat, "members": [keyed(ana), {"account": ben.account}, {"account": cy.account}]}]
+            cases.add("open-alert-group-parts-cy", "Cy's, of his part and the same body, from a member who is no contact of his (rule 388)", "open_alert",
+                      {"alert": alerts[1], **cy.holder(), "secret": cy.alert, "people": [], "groups": cy_groups, "now": GROUP_T})
+            opened("parts-cy-part", "Cy's part with the body, opened by Ben, to whom it isn't sealed", alerts[1], "wrong_recipient")
+    group_made("alone", "One with no receiver: the body alone, which the send still carries", to=[])
+    group_made("direct", "A direct chat's name: its alert is make_alert's", error="wrong_chat", chat=direct_chat_name(ana.account, ben.account))
+    group_made("sender", "The sender's own card among the receivers", error="wrong_account", to=[ben, ana])
+    group_made("twice", "A receiver twice", error="invalid_object", reason="each receiver once", to=[ben, ben])
+    group_made("twenty", "20 receivers: a group has 19 others at most", error="too_large", to=[ben] * 20)
+    group_made("no-room", "One whose card leaves room for no words at all", "K", error="too_large", card=ana.card(ext={"note": bytes(1400)}))
 
     phone = es256_scalar("group/alert-keys/phone")
     pk = es256_public(phone)

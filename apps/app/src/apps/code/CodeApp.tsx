@@ -91,7 +91,7 @@ provideSidebar("remote", {
   },
   add: {
     get label() {
-      return t`New`;
+      return t({ message: "New", context: "start a new coding session" });
     },
     get hint() {
       return t`Starts a coding session on one of your computers`;

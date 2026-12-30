@@ -35,7 +35,7 @@ export const waitingLine = (): string => (PC_HERE ? t`Waiting for your OK on thi
 
 export const folderPart = (): Record<FolderClass, Record<Verdict, string>> => ({
   see: { allow: t`Reads`, ask: t`Asks to read`, deny: t`Can’t read` },
-  change: { allow: t`Changes`, ask: t`Asks to change`, deny: t`Can’t change` },
+  change: { allow: t({ message: "Changes", context: "an app may change files without asking" }), ask: t`Asks to change`, deny: t`Can’t change` },
   delete: PC_HERE
     ? { allow: t`Moves to the Recycle Bin`, ask: t`Asks before the Recycle Bin`, deny: t`Never moves to the Recycle Bin` }
     : { allow: t`Moves to the Trash`, ask: t`Asks before the Trash`, deny: t`Never trashes` },

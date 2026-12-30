@@ -43,7 +43,7 @@ interface Seen {
   confirm?: { row: { key: string }; onCancel: () => void; onConfirm: () => void };
   blocking?: { name: string | undefined; busy: boolean; onCancel: () => void; onConfirm: () => void };
   header?: { isAlone: boolean; onPerson?: () => void; onMore?: (at: object) => void };
-  menu?: { items: ChatMenuItem[] };
+  menu?: { items: ChatMenuItem[]; note?: string };
   thread?: PersonThread;
   scope?: ThreadScopeValue;
   note?: string | null;
@@ -260,9 +260,31 @@ describe("what each act asks for", () => {
     expect(seen.box?.answers?.key).toBe(first.id);
     expect(seen.box?.onSend("On my way")).toBe(true);
     root.flush();
-    expect(send).toHaveBeenCalledExactlyOnceWith("On my way", first.id);
+    // with the way back to the box, should the store turn the write back (core/chats/face `send`)
+    expect(send).toHaveBeenCalledExactlyOnceWith("On my way", first.id, expect.any(Function));
     expect(seen.box?.answers).toBeUndefined();
     expect(items().at(-1)?.row).toMatchObject({ words: "On my way", mine: true, state: "sending" });
+  });
+
+  it("gives the words back to the box, with what they answered, where the store turned their write back after it took them", () => {
+    const { send } = watched(EXAMPLES.talking);
+    let lose: (() => void) | undefined;
+    send.mockImplementation((_words, _answers, onLost) => {
+      lose = onLost;
+      return true;
+    });
+    const first = items().find((each) => each.row.is === "words" && !each.row.mine) as LaidItem;
+    seen.thread?.answer(first.row as never);
+    root.flush();
+    expect(seen.box?.onSend("On my way")).toBe(true);
+    seen.box?.draft.words.set("");
+    root.flush();
+    expect(seen.box?.answers).toBeUndefined();
+    lose?.();
+    root.flush();
+    expect(seen.box?.draft.words.get()).toBe("On my way");
+    expect(seen.box?.answers?.key).toBe(first.id);
+    expect(seen.note).toBe("Not sent. Your words are back in the box.");
   });
 
   it("keeps the answer when the chat didn't take the words, and lets it go when it is put away", () => {
@@ -405,6 +427,17 @@ describe("what each act asks for", () => {
     expect(block).toHaveBeenCalledTimes(2);
     // blocked: the chat leaves the list, and the screen goes back to it
     expect(at.pushed).toEqual(["back"]);
+  });
+
+  it("offers no Block in a browser, which blocks nobody, and says where that is done (the chats spec, rule 55.4)", () => {
+    const block = vi.fn(async () => ({ ok: true }));
+    show(EXAMPLES.talking, new ExampleChats({ of: [EXAMPLES.talking], isBrowser: true }), { report: vi.fn(), block });
+    seen.header?.onMore?.({ x: 0, y: 0, width: 1, height: 1 });
+    root.flush();
+    expect(seen.menu?.items.map((item) => item.key)).toEqual(["page", "mute", "list", "report"]);
+    expect(seen.menu?.note).toBe("To block someone, use the Sylo app on your phone or computer.");
+    expect(seen.blocking).toBeUndefined();
+    expect(block).not.toHaveBeenCalled();
   });
 
   it("offers no Report or Block where neither can be made from here", () => {

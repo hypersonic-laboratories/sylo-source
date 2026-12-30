@@ -3,10 +3,12 @@
  * address is the chat screen's (features/people-chats/chat-address.ts), never an account id. Where the session has no chats, as until they are switched on and on
  * the web and the desktop, there is nobody and nothing: the sheet draws no part of a chat and sends none.
  */
-import type { ReportedChat } from "@/core/chats/face";
+import type { GroupReported, ReportedChat } from "@/core/chats/face";
 import type { ChatPart } from "@/core/feedback/feedback";
 import type { ItemsRead } from "@/core/people/report-items";
 import { accountOf } from "@/features/people-chats/chat-address";
+import { groupOf } from "@/features/people-chats/group-address";
+import { OWN_WORD_MARK } from "@/features/people-chats/group-people";
 import { useSession } from "@/session/session";
 import { chatItems, chatPart } from "./report";
 
@@ -31,6 +33,34 @@ export function chatReported(account: string | undefined, key: string | undefine
   } finally {
     chat?.close();
   }
+}
+
+/**
+ * What a report of a group member's message `key` may carry, from the group the address `ref` names (features/people-chats/group-address.ts): the message and
+ * up to 20 before it of the reporter's and that member's alone (the chats spec, rule 51), with whom it reports. The group is let go once it is read.
+ */
+export function groupReported(ref: string | undefined, key: string | undefined): GroupReported | undefined {
+  const chat = ref === undefined ? undefined : groupOf(ref);
+  const group = chat === undefined || key === undefined ? undefined : useSession.getState().chats?.groups?.open(chat);
+  try {
+    return key === undefined ? undefined : group?.reported(key);
+  } finally {
+    group?.close();
+  }
+}
+
+/**
+ * What a group report calls whom it is about: the person's own name for a contact, else the name they gave themselves marked as only their word ("~Priya",
+ * the chats spec, rule 48), else nothing.
+ */
+export async function reportedName(found: Pick<GroupReported, "account" | "ownName"> | undefined): Promise<string | undefined> {
+  const links = useSession.getState().links;
+  if (found === undefined) return undefined;
+  const view = links === undefined ? undefined : await links.load();
+  const contact = view?.state === "ready" ? view.contacts.find((each) => each.account === found.account) : undefined;
+  // a contact goes by the person's name for them alone, never by one they gave themselves, even before their card's name came
+  if (contact !== undefined) return contact.name;
+  return found.ownName === undefined ? undefined : `${OWN_WORD_MARK}${found.ownName}`;
 }
 
 /**

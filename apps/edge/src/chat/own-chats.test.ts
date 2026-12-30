@@ -3,6 +3,7 @@
 import { CHATS_PROOF_HEADER, type ChatPassGiven } from "@sylo/protocol/chat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PassRefused } from "./own-chats.ts";
+import { OwnChatStore } from "./own-store.ts";
 import { b64u, random } from "./test-chat.ts";
 import { type Contact, OwnRig } from "./test-own-chats.ts";
 
@@ -25,6 +26,18 @@ function asksFor(rig: OwnRig, method: "GET" | "POST", route: string, body?: unkn
   const headers = { [CHATS_PROOF_HEADER]: b64u(random(80)), ...(route === "live" ? { upgrade: "websocket" } : {}) };
   const sent = body === undefined ? {} : { body: JSON.stringify(body) };
   return new Request(`https://edge.example.com/chats/${rig.id}/${route}`, { method, headers, ...sent });
+}
+
+/** A pause this object set before 1.6, under 1.54 in a relay, by a head's number: each chat in the list was told of it (rule 17). */
+function pausedBefore(rig: OwnRig, head: number): void {
+  new OwnChatStore(rig.storage).put("pause", { paused: true, changed: head, head });
+  rig.storage.sql.exec("UPDATE own_chats SET pause = ?", head);
+}
+
+/** The person's Sylo moves to their computer, and this object starts again as its relay. */
+function movedHome(rig: OwnRig): void {
+  rig.head({ home: HOME });
+  rig.restart(true);
 }
 
 /** The person's list is as long as it may be. */
@@ -173,18 +186,19 @@ describe("a chat's ask (rule 15)", () => {
     expect(rig.rows()).toEqual([]);
   });
 
-  own("says of a pause what the head of its number says, whatever mode the object is in at that moment", async (rig) => {
+  own("says no pause from 1.6, with the newest head's number, wherever the Sylo lives and whatever mode the object is in at that moment", async (rig) => {
     const ben = await rig.chatted();
     // The head that names a home is pinned, and the object is still the cloud's.
     rig.chain = { seq: 4, home: HOME, rotations: 0, devices: [] };
-    expect(await rig.asked(ben)).toMatchObject({ paused: true, head: 4 });
+    expect(await rig.asked(ben)).toMatchObject({ paused: false, head: 4 });
     rig.restart(true);
-    expect(await rig.asked(ben)).toMatchObject({ paused: true, head: 4 });
+    expect(await rig.asked(ben)).toMatchObject({ paused: false, head: 4 });
     // And back: the head that drops it is pinned, and the object is still the relay.
     rig.chain = { seq: 5, home: null, rotations: 0, devices: [] };
     expect(await rig.asked(ben)).toMatchObject({ paused: false, head: 5 });
     rig.restart(false);
     expect(await rig.asked(ben)).toMatchObject({ paused: false, head: 5 });
+    expect(rig.chat(ben.chat).pauses).toEqual([]);
   });
 });
 
@@ -243,7 +257,6 @@ describe("a pass (rules 5 to 8)", () => {
   for (const [fact, set] of [
     ["is restricted", (rig: OwnRig) => void Object.assign(rig.self, { restricted: true })],
     ["hasn't accepted the terms", (rig: OwnRig) => void Object.assign(rig.self, { terms: false })],
-    ["has their Sylo on their computer", (rig: OwnRig) => rig.head({ home: HOME })],
   ] as const) {
     own(`only reads when the person ${fact}`, async (rig) => {
       const [phone, ben] = [rig.device(), await rig.chatted()];
@@ -252,6 +265,15 @@ describe("a pass (rules 5 to 8)", () => {
       expect(given(await rig.pass(phone, ben.id)).can).toBe("read");
     });
   }
+
+  own("sends for a person whose Sylo lives on their computer, from its relay, for a chat new to the list too (from 1.6)", async (rig) => {
+    const [phone, ben, cleo] = [rig.device(), await rig.chatted(), rig.contact()];
+    movedHome(rig);
+    rig.now += 600_001;
+    expect(given(await rig.pass(phone, ben.id)).can).toBe("send");
+    expect(given(await rig.pass(phone, cleo.id))).toMatchObject({ chat: cleo.chat, can: "send" });
+    expect(rig.chat(cleo.chat).passes).toMatchObject([{ kind: "send", device: phone }]);
+  });
 
   own("is refused for a new chat past 10000 rows, and given for those in the list", async (rig) => {
     const [phone, ben, cleo] = [rig.device(), await rig.chatted(), rig.contact()];
@@ -511,7 +533,6 @@ describe("the end of a pass (rule 8)", () => {
     ["the contact is removed", (rig: OwnRig, ben: Contact) => rig.own.changed({ list: "contacts", op: "remove", account: ben.id, forget: false })],
     ["the contact is forgotten", (rig: OwnRig, ben: Contact) => rig.own.changed({ list: "contacts", op: "remove", account: ben.id, forget: true })],
     ["the other person is blocked", (rig: OwnRig, ben: Contact) => rig.own.changed({ list: "blocked", op: "add", account: ben.id, forget: false })],
-    ["the Sylo moves to the person's computer", (rig: OwnRig) => rig.head({ home: HOME })],
     [
       "a restriction is read",
       // By an answer that came for something else: the passes would have ended by themselves before the next one is due.
@@ -534,6 +555,18 @@ describe("the end of a pass (rule 8)", () => {
       expect(rig.chat(ben.chat).ended).toHaveLength(2);
     });
   }
+
+  own("is told for none when the Sylo moves to the person's computer and back, its object becoming the relay and the cloud's again (from 1.6)", async (rig) => {
+    const { phone, tablet, ben } = await passes(rig);
+    movedHome(rig);
+    await rig.settled();
+    expect(given(await rig.pass(phone, ben.id)).can).toBe("send");
+    rig.head({ home: null });
+    rig.restart(false);
+    await rig.settled();
+    expect(given(await rig.pass(tablet, ben.id)).can).toBe("send");
+    expect(rig.chat(ben.chat).ended).toEqual([]);
+  });
 
   own("is told again after 1 s and at growing gaps, over a restart, until the chat answers", async (rig) => {
     const { phone, ben } = await passes(rig);
@@ -579,6 +612,92 @@ describe("the end of a pass (rule 8)", () => {
     rig.head({ devices: [phone] });
     await rig.settled();
     expect(chat.ended).toEqual([tablet, tablet]);
+  });
+});
+
+describe("a web device's pass (rules 6 and 8, from 1.7)", () => {
+  own("is given as a full device's is, and ends at its entry's `until` where that comes first", async (rig) => {
+    const ben = rig.contact();
+    const browser = rig.webDevice(rig.now + 120_000);
+    const pass = given(await rig.pass(browser, ben.id));
+    expect(pass).toMatchObject({ chat: ben.chat, can: "send", until: rig.now + 120_000 });
+    expect(rig.chat(ben.chat).passes[0]).toMatchObject({ device: browser, kind: "send", until: rig.now + 120_000 });
+    // An entry with a month left: the 600000 ms come first.
+    const laptop = rig.webDevice();
+    expect(given(await rig.pass(laptop, ben.id)).until).toBe(rig.now + 600_000);
+  });
+
+  for (const [name, gone] of [
+    ["past its entry's `until`", (rig: OwnRig, browser: string) => rig.web.set(browser, rig.now)],
+    ["once its retire is recorded", (rig: OwnRig, browser: string) => rig.retiredDevices.add(browser)],
+  ] as const) {
+    own(`is refused, as each of the four routes is, ${name}: its keys are no known keys`, async (rig) => {
+      const [ben, browser] = [await rig.chatted(), rig.webDevice()];
+      rig.proves = browser;
+      const each = (): readonly Request[] => [
+        asksFor(rig, "POST", "pass", { with: ben.id }),
+        asksFor(rig, "POST", "set", { chat: ben.chat, hidden: true }),
+        asksFor(rig, "POST", "set", { fresh: true }),
+        asksFor(rig, "GET", "list"),
+        asksFor(rig, "GET", "live"),
+      ];
+      for (const request of each()) {
+        expect((await rig.own.fetch(request)).status).toBeLessThan(400);
+      }
+      gone(rig, browser);
+      for (const request of each()) {
+        expect(await (await rig.own.fetch(request)).json()).toEqual({ error: "unauthenticated", detail: "unknown_key" });
+      }
+    });
+  }
+
+  own("ends at once when its retire is recorded, told to each chat it was given for, and nobody else's", async (rig) => {
+    const [phone, browser, ben, cleo] = [rig.device(), rig.webDevice(), await rig.chatted(), await rig.chatted()];
+    for (const other of [ben, cleo]) {
+      given(await rig.pass(phone, other.id));
+      given(await rig.pass(browser, other.id));
+    }
+    rig.own.live(browser, false);
+    rig.own.live(phone, false);
+    rig.retire(browser);
+    await rig.settled();
+    expect([rig.chat(ben.chat).ended, rig.chat(cleo.chat).ended]).toEqual([[browser], [browser]]);
+    // Its list socket closes with it, and the phone's stays.
+    expect(rig.own.standing(browser)).toBe(false);
+    expect(rig.sockets.filter(({ socket }) => socket.readyState === WebSocket.OPEN).map(({ tags }) => tags.at(-1))).toEqual([`chats:${phone}`]);
+    expect(rig.own.standing(phone)).toBe(true);
+    expect((await rig.pass(browser, ben.id)) as PassRefused).toEqual({ code: "unauthenticated" });
+  });
+
+  own("has its list socket closed at its entry's `until` by the alarm, with nothing else to look, and a full device's stays", async (rig) => {
+    const until = rig.now + 300_000;
+    const [phone, browser] = [rig.device(), rig.webDevice(until)];
+    await rig.chatted();
+    rig.own.live(phone, false);
+    expect(rig.own.due()).toBeUndefined();
+    rig.own.live(browser, false);
+    expect(rig.own.due()).toBe(until);
+    const open = () => rig.sockets.filter(({ socket }) => socket.readyState === WebSocket.OPEN).map(({ tags }) => tags.at(-1));
+    rig.now = until - 1;
+    await rig.own.run();
+    expect(open()).toEqual([`chats:${phone}`, `chats:${browser}`]);
+    rig.now = until;
+    await rig.own.run();
+    expect(open()).toEqual([`chats:${phone}`]);
+    expect(rig.own.due()).toBeUndefined();
+  });
+
+  own("ends when a newer head moves its entry's `until` before the pass's end, and stands when it moves it later", async (rig) => {
+    const [browser, ben] = [rig.webDevice(rig.now + 300_000), await rig.chatted()];
+    given(await rig.pass(browser, ben.id));
+    rig.web.set(browser, rig.now + 3_600_000);
+    rig.head({});
+    await rig.settled();
+    expect(rig.chat(ben.chat).ended).toEqual([]);
+    rig.web.set(browser, rig.now + 60_000);
+    rig.head({});
+    await rig.settled();
+    expect(rig.chat(ben.chat).ended).toEqual([browser]);
   });
 });
 
@@ -648,33 +767,39 @@ describe("what every chat is told (rules 15 and 17)", () => {
     expect(rig.own.due()).toBeUndefined();
   });
 
-  own("of a pause and its end, each chat until it answers, over a restart", async (rig) => {
+  own("of no pause when the Sylo moves to the person's computer or back: no chat is told anything (from 1.6)", async (rig) => {
     const [ben, cleo] = [await rig.chatted(), await rig.chatted()];
-    rig.chat(ben.chat).answer = "fails";
-    rig.head({ home: HOME });
-    await rig.settled();
-    expect(rig.chat(cleo.chat).pauses).toEqual([{ paused: true, head: 4 }]);
-    rig.restart(true);
-    rig.chat(ben.chat).answer = { ok: true };
-    await rig.alarm();
-    expect(rig.chat(ben.chat).pauses).toEqual([{ paused: true, head: 4 }]);
+    movedHome(rig);
     rig.head({ home: null });
     await rig.settled();
-    for (const each of [ben, cleo]) {
-      expect(rig.chat(each.chat).pauses.at(-1)).toEqual({ paused: false, head: 5 });
-    }
+    expect([rig.chat(ben.chat).calls, rig.chat(cleo.chat).calls, rig.own.due()]).toEqual([0, 0, undefined]);
+  });
+
+  own("of the lift of a pause set before 1.6, the first time the object looks at its chain as it starts, each chat until it answers", async (rig) => {
+    const [ben, cleo] = [await rig.chatted(), await rig.chatted()];
+    pausedBefore(rig, 9);
+    rig.chat(ben.chat).answer = "fails";
+    // The relay of 1.54 that set it starts again as one of 1.6, with no head pinned since: the lift has the next number it never gave.
+    rig.restart(true);
+    await rig.settled();
+    expect(rig.chat(cleo.chat).pauses).toEqual([{ paused: false, head: 10 }]);
+    rig.chat(ben.chat).answer = { ok: true };
+    await rig.alarm();
+    expect(rig.chat(ben.chat).pauses).toEqual([{ paused: false, head: 10 }]);
+    expect(await rig.asked(ben)).toMatchObject({ paused: false, head: 10 });
     expect(rig.own.due()).toBeUndefined();
   });
 
-  own("of the pause as it is now, when it ended while the word of it was still owed", async (rig) => {
-    const ben = await rig.chatted();
-    rig.chat(ben.chat).answer = "fails";
-    rig.head({ home: HOME });
-    rig.head({ home: null });
+  own("of the lift of a pause set before 1.6, when the first look at the chain is a chat's ask, or a head it pins with a higher number", async (rig) => {
+    const [ben, cleo] = [await rig.chatted(), await rig.chatted()];
+    pausedBefore(rig, 2);
+    expect(await rig.asked(ben)).toMatchObject({ paused: false, head: 3 });
     await rig.settled();
-    rig.chat(ben.chat).answer = { ok: true };
-    await rig.alarm();
-    expect(rig.chat(ben.chat).pauses).toEqual([{ paused: false, head: 5 }]);
+    expect(rig.chat(cleo.chat).pauses).toEqual([{ paused: false, head: 3 }]);
+    pausedBefore(rig, 2);
+    rig.head({});
+    await rig.settled();
+    expect(rig.chat(cleo.chat).pauses.at(-1)).toEqual({ paused: false, head: 4 });
   });
 
   own("of nothing, for a head that changes neither", async (rig) => {
@@ -685,17 +810,18 @@ describe("what every chat is told (rules 15 and 17)", () => {
     expect(await rig.asked(ben)).toMatchObject({ paused: false, head: 4 });
   });
 
-  own("by a head the object pinned as it ended", async (rig) => {
+  own("by a head the object pinned as it ended, which names a home, and lifts an old pause", async (rig) => {
     const ben = await rig.chatted();
+    pausedBefore(rig, 3);
     rig.chain = { seq: 4, home: HOME, rotations: 0, devices: [] };
     rig.restart(true);
     await rig.alarm();
-    expect(rig.chat(ben.chat).pauses).toEqual([{ paused: true, head: 4 }]);
+    expect(rig.chat(ben.chat).pauses).toEqual([{ paused: false, head: 4 }]);
   });
 
   own("in a chain that gave way to another with a lower number, by a number no chat had", async (rig) => {
     const ben = await rig.chatted();
-    rig.head({ home: HOME });
+    pausedBefore(rig, 4);
     rig.chain = { seq: 2, home: null, rotations: 1, devices: [] };
     rig.own.pinned();
     await rig.settled();
@@ -707,7 +833,8 @@ describe("what every chat is told (rules 15 and 17)", () => {
     const ben = await rig.chatted();
     const said: unknown[] = [];
     rig.chat(ben.chat).meanwhile = async () => said.push(await rig.asked(ben));
-    rig.head({ home: HOME });
+    pausedBefore(rig, 3);
+    rig.head({});
     given(await rig.pass(rig.device(), ben.id));
     await rig.settled();
     expect(said.length).toBeGreaterThanOrEqual(2);
@@ -1017,6 +1144,118 @@ describe("the lists of a Sylo on the person's computer (the home spec, rules 77 
   });
 });
 
+describe("a full device's nudge (rule 25)", () => {
+  /** The nudge as a device sends it, through the object's own route. */
+  async function nudged(rig: OwnRig): Promise<readonly [number, unknown]> {
+    rig.proves ??= rig.device();
+    const answer = await rig.own.fetch(asksFor(rig, "POST", "set", { fresh: true }));
+    return [answer.status, await answer.json()];
+  }
+
+  own("has the backend asked once, at once, and names nobody", async (rig) => {
+    await rig.chatted();
+    rig.now += 10_000;
+    const asks = rig.asks.length;
+    expect(await nudged(rig)).toEqual([200, {}]);
+    await rig.settled();
+    expect(rig.asks.slice(asks)).toEqual([rig.now]);
+    expect(rig.own.due()).toBeUndefined();
+  });
+
+  own("makes one deferred ask of any number within 10000 ms of the last", async (rig) => {
+    await rig.chatted();
+    rig.now += 10_000;
+    const asks = rig.asks.length;
+    const first = rig.now;
+    await nudged(rig);
+    await rig.settled();
+    for (let nudge = 0; nudge < 5; nudge += 1) {
+      rig.now += 1500;
+      expect(await nudged(rig)).toEqual([200, {}]);
+      await rig.settled();
+    }
+    expect(rig.asks.slice(asks)).toEqual([first]);
+    expect(rig.own.due()).toBe(first + 10_000);
+    await rig.alarm();
+    expect(rig.asks.slice(asks)).toEqual([first, first + 10_000]);
+    expect(rig.own.due()).toBeUndefined();
+  });
+
+  own("asks again after an ask that was out when it came, which may not know of the block", async (rig) => {
+    await rig.chatted();
+    rig.now += 10_000;
+    const asks = rig.asks.length;
+    // It comes once the ask is on its way.
+    rig.selfMeanwhile = async () => {
+      rig.selfMeanwhile = undefined;
+      await Promise.resolve();
+      rig.own.fresh();
+    };
+    rig.own.fresh();
+    await rig.settled();
+    expect(rig.asks.length - asks).toBe(1);
+    expect(await rig.alarm()).toBe(10_000);
+    expect(rig.asks.length - asks).toBe(2);
+  });
+
+  own("changes nothing else: no row, no chat told, no pass, no alert", async (rig) => {
+    const ben = await rig.chatted();
+    await rig.rings(ben, 1);
+    rig.now += 10_000;
+    const [rows, calls, asks] = [rig.rows(), rig.chat(ben.chat).calls, rig.asks.length];
+    expect(await nudged(rig)).toEqual([200, {}]);
+    await rig.settled();
+    expect(rig.asks.length).toBe(asks + 1);
+    expect([rig.rows(), rig.chat(ben.chat).calls, rig.alerts.length, rig.sockets.length]).toEqual([rows, calls, 1, 0]);
+  });
+
+  own("is refused when it says anything else", async (rig) => {
+    const ben = await rig.chatted();
+    rig.proves = rig.device();
+    for (const body of [{ fresh: false }, { fresh: true, chat: ben.chat }, { fresh: "true" }, { fresh: true, with: ben.id }]) {
+      const answer = await rig.own.fetch(asksFor(rig, "POST", "set", body));
+      expect([answer.status, await answer.json()]).toEqual([400, { error: "invalid_request" }]);
+    }
+  });
+
+  own("after a block the backend took, leaves the next bell from the blocked sender unrung", async (rig) => {
+    const ben = await rig.chatted();
+    await rig.rings(ben, 1);
+    expect(rig.alerts).toHaveLength(1);
+    // Blocked on a phone that couldn't tell the computer: only the backend knows.
+    rig.self.blocks = [ben.id];
+    rig.self.contacts = [];
+    rig.now += 10_000;
+    await nudged(rig);
+    await rig.settled();
+    await rig.rings(ben, 2);
+    expect(rig.alerts).toHaveLength(1);
+    expect(rig.row(ben).hidden).toBe(true);
+  });
+
+  own("is the same in a relay of a Sylo on the person's computer", async (rig) => {
+    rig.restart(true);
+    rig.head({ home: HOME });
+    const ben = await rig.chatted();
+    rig.self.blocks = [ben.id];
+    rig.self.contacts = [];
+    rig.now += 10_000;
+    const asks = rig.asks.length;
+    expect(await nudged(rig)).toEqual([200, {}]);
+    await rig.settled();
+    expect(rig.asks.slice(asks)).toEqual([rig.now]);
+    expect(rig.row(ben).hidden).toBe(true);
+    for (let nudge = 0; nudge < 3; nudge += 1) {
+      rig.now += 2000;
+      await nudged(rig);
+      await rig.settled();
+    }
+    expect(rig.asks.length - asks).toBe(1);
+    await rig.alarm();
+    expect(rig.asks.length - asks).toBe(2);
+  });
+});
+
 describe("the alert (rule 32)", () => {
   own("is asked for once the bell was answered: a backend that takes its time shows the chat nothing", async (rig) => {
     const ben = await rig.chatted();
@@ -1046,7 +1285,6 @@ describe("the alert (rule 32)", () => {
     ["blocked", (rig: OwnRig, ben: Contact) => rig.own.changed({ list: "blocked", op: "add", account: ben.id, forget: false }), {}],
     ["removed", (rig: OwnRig, ben: Contact) => rig.own.changed({ list: "contacts", op: "remove", account: ben.id, forget: false }), {}],
     ["open on a device", () => undefined, { open: true }],
-    ["paused, the Sylo being at home", (rig: OwnRig) => rig.head({ home: HOME }), {}],
   ] as const) {
     own(`isn't asked for in a chat that is ${name}, and the bell is answered the same`, async (rig) => {
       const ben = await rig.chatted();
@@ -1055,6 +1293,20 @@ describe("the alert (rule 32)", () => {
       expect(await rig.own.chatRings(rig.bell(ben, 1, 1, changes))).toBeUndefined();
       await rig.settled();
       expect(rig.alerts).toEqual([]);
+      expect(rig.row(ben).newest?.seq).toBe(1);
+    });
+
+    own(`is asked for by a relay of a Sylo on the person's computer, but in a chat that is ${name} (from 1.6)`, async (rig) => {
+      movedHome(rig);
+      const [ben, cleo] = [await rig.chatted(), await rig.chatted()];
+      // Nothing of the computer has a part: no tunnel is open, and the relay rings as the cloud does.
+      await rig.rings(cleo, 1);
+      expect(rig.alerts).toHaveLength(1);
+      await before(rig, ben);
+      await rig.settled();
+      expect(await rig.own.chatRings(rig.bell(ben, 1, 1, changes))).toBeUndefined();
+      await rig.settled();
+      expect(rig.alerts).toHaveLength(1);
       expect(rig.row(ben).newest?.seq).toBe(1);
     });
   }
@@ -1067,19 +1319,103 @@ describe("the alert (rule 32)", () => {
     expect([rig.alerts.length, rig.row(ben).unread]).toEqual([0, 1]);
   });
 
-  own("comes 120 times in an hour for one sender, and another's come still", async (rig) => {
-    const [ben, cleo] = [await rig.chatted(), await rig.chatted()];
-    for (let seq = 1; seq <= 125; seq += 1) {
-      await rig.rings(ben, seq);
-      rig.now += 1000;
-    }
-    expect(rig.alerts).toHaveLength(120);
-    expect(rig.row(ben).unread).toBe(125);
-    await rig.rings(cleo, 1);
-    expect(rig.alerts).toHaveLength(121);
-    rig.now += 3_600_000;
-    await rig.rings(ben, 126);
-    expect(rig.alerts).toHaveLength(122);
+  for (const [where, moves] of [
+    ["", () => undefined],
+    [", in a relay too", movedHome],
+  ] as const) {
+    own(`comes 120 times in an hour for one sender, and another's come still${where}`, async (rig) => {
+      moves(rig);
+      const [ben, cleo] = [await rig.chatted(), await rig.chatted()];
+      for (let seq = 1; seq <= 125; seq += 1) {
+        await rig.rings(ben, seq);
+        rig.now += 1000;
+      }
+      expect(rig.alerts).toHaveLength(120);
+      expect(rig.row(ben).unread).toBe(125);
+      await rig.rings(cleo, 1);
+      expect(rig.alerts).toHaveLength(121);
+      rig.now += 3_600_000;
+      await rig.rings(ben, 126);
+      expect(rig.alerts).toHaveLength(122);
+    });
+  }
+
+  for (const [where, moves] of [
+    ["", () => undefined],
+    [", in a relay of a Sylo on the person's computer too", movedHome],
+  ] as const) {
+    own(`waits for the backend's answer once more when the last is more than 600000 ms old, and a block it took counts${where}`, async (rig) => {
+      moves(rig);
+      const ben = await rig.chatted();
+      await rig.rings(ben, 1);
+      expect(rig.alerts).toHaveLength(1);
+      // Blocked on a phone that could tell neither the object nor the computer, and sent no nudge: only the backend knows.
+      rig.self.blocks = [ben.id];
+      rig.self.contacts = [];
+      rig.now += 600_001;
+      const asks = rig.asks.length;
+      await rig.rings(ben, 2);
+      expect([rig.asks.length - asks, rig.alerts.length, rig.row(ben).hidden]).toEqual([1, 1, true]);
+    });
+  }
+
+  own("rings once the backend's fresh answer still names the contact, and asks it no more for 600000 ms", async (rig) => {
+    const ben = await rig.chatted();
+    rig.now += 600_001;
+    const asks = rig.asks.length;
+    await rig.rings(ben, 1);
+    expect([rig.asks.length - asks, rig.alerts.length]).toEqual([1, 1]);
+    rig.now += 300_000;
+    await rig.rings(ben, 2);
+    expect([rig.asks.length - asks, rig.alerts.length]).toEqual([1, 2]);
+  });
+
+  own("drops a held alert that waited more than 660000 ms, as while the backend was out of reach: only a newer one rings", async (rig) => {
+    const ben = await rig.chatted();
+    rig.now += 600_001;
+    rig.selfFails = true;
+    await rig.rings(ben, 1);
+    expect(rig.alerts).toEqual([]);
+    // The backend answers again only past the bound.
+    rig.now += 660_001;
+    rig.selfFails = false;
+    await rig.alarm();
+    expect(rig.alerts).toEqual([]);
+    expect(rig.logs.filter((line) => line.includes("held_too_long"))).toHaveLength(1);
+    await rig.rings(ben, 2);
+    expect(rig.alerts).toHaveLength(1);
+  });
+
+  for (const [name, before] of [
+    ["muted", (rig: OwnRig, ben: Contact) => rig.own.set({ chat: ben.chat, muted: true })],
+    ["hidden", (rig: OwnRig, ben: Contact) => rig.own.set({ chat: ben.chat, hidden: true })],
+  ] as const) {
+    own(`asks the backend nothing for a bell that can never ring, in a chat that is ${name}, however old its last answer`, async (rig) => {
+      const ben = await rig.chatted();
+      await before(rig, ben);
+      await rig.settled();
+      rig.now += 600_001;
+      const asks = rig.asks.length;
+      await rig.rings(ben, 1);
+      expect([rig.asks.length - asks, rig.alerts.length]).toEqual([0, 0]);
+    });
+  }
+
+  own("holds the newest alert in memory while the backend is out of reach, and asks for it once the backend answers", async (rig) => {
+    const ben = await rig.chatted();
+    rig.now += 600_001;
+    rig.selfFails = true;
+    await rig.rings(ben, 1);
+    const newest = rig.bell(ben, 2);
+    await rig.own.chatRings(newest);
+    await rig.settled();
+    expect(rig.alerts).toEqual([]);
+    const tables = rig.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'own_chat%'").toArray();
+    const kept = tables.flatMap(({ name }) => rig.storage.sql.exec(`SELECT * FROM ${name}`).toArray());
+    expect(JSON.stringify([kept, [...rig.storage.kv.list()]])).not.toContain(b64u(newest.alert ?? new Uint8Array()));
+    rig.selfFails = false;
+    await rig.alarm();
+    expect(rig.alerts).toEqual([b64u(newest.alert ?? new Uint8Array())]);
   });
 
   own("is asked for again when the backend was out of reach, and not when it refused", async (rig) => {

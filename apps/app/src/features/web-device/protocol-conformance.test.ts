@@ -43,6 +43,11 @@ describe("the client and the key page's reader", () => {
       client.lockedForget(),
       client.lockedSign({ kind: "put", ...sign }),
       client.lockedSign({ kind: "open", ...sign, work: "turn-1", activation: "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ" }),
+      // the chat ops (rule 1176), as core/chats/web-chats.ts builds them; core/chats/web-chats.test.ts reads every one the engine makes the same way
+      client.chats("talk_numbers", {}),
+      client.chats("chats_seal", { slot: "list", plaintext: "e30" }),
+      client.chats("chats_open", { slot: "list", envelope: "AAAA" }),
+      client.chats("chat_proof", { method: "GET", target: `/chats/${lock}${lock}/list`, body: "" }),
     ]) {
       void ask;
     }
@@ -60,6 +65,10 @@ describe("the client and the key page's reader", () => {
       "locked_forget",
       "locked_sign",
       "locked_sign",
+      "talk_numbers",
+      "chats_seal",
+      "chats_open",
+      "chat_proof",
       "holds_run",
     ]);
     const app = { name: "the app's window" };

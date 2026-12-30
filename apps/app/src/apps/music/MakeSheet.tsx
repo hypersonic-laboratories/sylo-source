@@ -66,7 +66,7 @@ export function MakeSheet() {
         />
         {check.line ? <ErrorLine text={check.line} /> : null}
         <Segmented
-          label={t`How long`}
+          label={t({ message: "How long", context: "a song's length" })}
           value={draft.length}
           onChange={(length) => setDraft({ ...draft, length })}
           options={LENGTHS.map((seconds) => ({ id: seconds, label: clock(seconds * 1000) }))}
@@ -82,7 +82,7 @@ export function MakeSheet() {
         />
         {lyrics ? null : (
           <Segmented
-            label={t`Voice`}
+            label={t({ message: "Voice", context: "who sings a song" })}
             value={draft.instrumental ? 1 : 0}
             onChange={(on) => setDraft({ ...draft, instrumental: on === 1 })}
             options={[

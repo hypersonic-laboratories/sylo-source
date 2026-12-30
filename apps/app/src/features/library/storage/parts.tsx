@@ -146,7 +146,7 @@ export function UsedHeading({ view, inspector = false }: { view: StorageView; in
       </Text>
       {inspector ? null : (
         <Text variant="subheadline" color="secondary" style={tabular}>
-          {view.unbounded ? t`used` : t`of ${limit} used`}
+          {view.unbounded ? t({ message: "used", context: "space, after a size" }) : t`of ${limit} used`}
         </Text>
       )}
       {given !== undefined || view.plan ? (

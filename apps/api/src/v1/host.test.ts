@@ -558,10 +558,7 @@ describe("a home account", () => {
     for (const kind of ["message", "card", "task"]) {
       expect(refused(await send(service(sylo, json("POST", "/v1/notify", { kind }))))).toEqual([409, { error: "home_account" }]);
     }
-    // Nor a chat's alert: no chat of theirs takes a message while the Sylo is home (rule 238).
-    const chat = { kind: "chat", alert: Buffer.alloc(2304).toString("base64url") };
-    expect(refused(await send(service(sylo, json("POST", "/v1/notify", chat))))).toEqual([409, { error: "home_account" }]);
-    // But the alert that another person sent something, which the relay stored and nothing else would tell of.
+    // But the alert that another person sent something, which the relay stored and nothing else would tell of (a chat's, in the next test).
     expect((await send(service(sylo, json("POST", "/v1/notify", { kind: "people" })))).status).toBe(200);
     // What the relay still may: read the chain and pass on a cancel.
     expect((await send(service(sylo, GET_BUNDLE))).status).toBe(200);
@@ -587,6 +584,27 @@ describe("a home account", () => {
     expect((await send(under(request("GET", "/v1/records/core/memory/left-1")))).status).toBe(200);
     expect((await accepted(under(request("GET", blobPath(part))))).body).toEqual(made.parts[0]);
     expect((await send(under(request("DELETE", deleteTarget(part))))).status).toBe(200);
+  });
+
+  it("takes the edge's `chat` alert, as in the cloud, since its relay serves the person's chats; and still not the computer's own", async () => {
+    const person = await newPerson();
+    const sylo = await syloOf(person);
+    const chat = () => json("POST", "/v1/notify", { kind: "chat", alert: Buffer.alloc(2304).toString("base64url") });
+    // In the cloud the edge asks it for the person's own object (rule 238).
+    expect((await accepted(service(sylo, chat()))).json).toEqual({ tokens: 0, sent: 0 });
+    await takeIn(person);
+    // At home the relay takes a chat's bells, with the computer on or off, and asks for the same alert (rule 161, step 1).
+    expect((await accepted(service(sylo, chat()))).json).toEqual({ tokens: 0, sent: 0 });
+    // The relay's `people` alert is taken as before, and every other kind is still the home's.
+    expect((await accepted(service(sylo, json("POST", "/v1/notify", { kind: "people" })))).json).toEqual({ tokens: 0, sent: 0 });
+    for (const kind of ["message", "card", "task"]) {
+      expect(refused(await send(service(sylo, json("POST", "/v1/notify", { kind }))))).toEqual([409, { error: "home_account" }]);
+    }
+    // The computer itself may not ask it: the alert is sealed by the sender's device and passed on by our edge alone.
+    expect(refused(await send(host(person, chat())))).toEqual([409, { error: "home_account" }]);
+    // Back in the cloud, the edge asks it as before.
+    await bringBack(person);
+    expect((await accepted(service(sylo, chat()))).json).toEqual({ tokens: 0, sent: 0 });
   });
 
   it("refuses the apps the Sylo's scopes, which they reach through the channel, but the vault and the packages", async () => {

@@ -205,18 +205,19 @@ main() {
   fi
 
   work="$(mktemp -d)" || die "mktemp failed"
-  built="$("${root}/tools/ci/module.sh" build "${work}/module")" || die "the module's build failed; nothing was signed"
+  # The key page's module (sylo_crypto_key_page.wasm), which the Workers' release module is the same build of without a browser's chats' calls.
+  built="$("${root}/tools/ci/module.sh" build "${work}/module" --key-page)" || die "the module's build failed; nothing was signed"
   # module.sh's two lines are the last it prints: the crate gates' own lines come before them on the same stream.
   module_sha="$(tail -n 2 <<<"${built}" | sed -n '1s/^sha256 \([0-9a-f]\{64\}\)$/\1/p')"
   built_line="$(tail -n 1 <<<"${built}")"
   [[ -n ${module_sha} && ${built_line} == "commit ${commit}, image ${reference}" ]] ||
     die "module.sh did not say it built ${commit} in ${reference}; nothing was signed"
-  [[ "$(sha256_of "${work}/module/sylo_crypto.wasm")" == "${module_sha}" ]] ||
+  [[ "$(sha256_of "${work}/module/sylo_crypto_key_page.wasm")" == "${module_sha}" ]] ||
     die "the module on disk is not the one module.sh hashed; nothing was signed"
 
   build_args=(--env "${env}")
   if [[ ${env} == staging ]]; then build_args+=(--api "${api}"); fi
-  (cd -- "${root}" && node apps/keys/build.mjs "${build_args[@]}" --wasm "${work}/module/sylo_crypto.wasm") >&2 || die "the key page's build failed"
+  (cd -- "${root}" && node apps/keys/build.mjs "${build_args[@]}" --wasm "${work}/module/sylo_crypto_key_page.wasm") >&2 || die "the key page's build failed"
 
   # The committed signature first: when it already covers this build there is nothing to sign, and no seq is spent.
   if [[ -f ${signed}/manifest.json && -f ${signed}/manifest.sig ]]; then

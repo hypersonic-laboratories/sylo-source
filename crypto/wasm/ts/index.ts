@@ -422,9 +422,21 @@ export interface TalkKeys {
   readonly apk: Uint8Array;
 }
 
-/** A talk card that passed its check (crypto objects spec, rules 375 and 376): whose it is, and the keys it vouches for. */
+/** A web device's talk keys (crypto objects spec, change `web-talk`, rule 390): the number of a talk record whose talk secret a talk wrap gave, and
+ * the two public keys that secret alone gives, by which the key page finds the card it fits. No `apk`: a web device never holds the alert secret. */
+export interface WebTalkKeys {
+  readonly rotations: number;
+  readonly n: number;
+  readonly pk: Uint8Array;
+  readonly spk: Uint8Array;
+}
+
+/** A talk card that passed its check (crypto objects spec, rules 375 and 376): whose it is, and the keys it vouches for. `head` is the `seq` of the
+ * newest head its maker had verified (change `web-talk`, rule 391), 0 for a card without one: no check refuses a card for it. It is null from a
+ * phone's native core before version 7, which doesn't read it, as an app's script can be newer than the core it runs on. */
 export interface TalkCard extends TalkKeys {
   readonly account: Uint8Array;
+  readonly head: number | null;
 }
 
 /** Talk keys a device made (crypto objects spec, rules 373 to 375): the vault record that keeps them, `id` at version 1 under the kind `talk`,
@@ -4484,8 +4496,12 @@ function talkKeys(results: TapeMap): TalkKeys {
   return { rotations: number(results.rotations), n: number(results.n), pk: bytes(results.pk), spk: bytes(results.spk), apk: bytes(results.apk) };
 }
 
+function webTalkKeys(results: TapeMap): WebTalkKeys {
+  return { rotations: number(results.rotations), n: number(results.n), pk: bytes(results.pk), spk: bytes(results.spk) };
+}
+
 function talkCard(results: TapeMap): TalkCard {
-  return { account: bytes(results.account), ...talkKeys(results) };
+  return { account: bytes(results.account), head: results.head === undefined ? null : number(results.head), ...talkKeys(results) };
 }
 
 function talkCardName(results: TapeMap): TalkCardName {
@@ -4981,6 +4997,14 @@ export class BundleChain extends Held {
    * signed; `bad_signature`; `stale_card` for a card of another number of rotations than this chain holds. */
   verifyOwnTalkCard(card: Uint8Array): Result<TalkCard> {
     return result(callWith(this, "talk_card.verify_own", { card }), talkCard);
+  }
+
+  /** Whether the account's talk card is owed a turn (crypto objects spec, rule 391): this chain, the account's own, holds a web entry that a head at
+   * or after the `head` of `card`, the account's newest talk card, listed and that its last head doesn't, so a browser listed when that card was
+   * made, or after, has left since. The device then makes the next talk keys (`makeTalk`), sends their card, wraps them for the browsers still
+   * listed and puts the card in every chat. A card with no `head` counts as 0. `verifyOwnTalkCard`'s codes for `card`. A native instance alone. */
+  talkTurnOwed(card: Uint8Array): Result<{ readonly owed: boolean }> {
+    return result(callWith(this, "talk_card.turn_owed", { card }), (results) => ({ owed: results.owed === true }));
   }
 
   /** Checks a line against this chain, its account's own (rule 358): `held`, the whole line already held, from its statement 0, and
@@ -8224,7 +8248,12 @@ function newestCard(talk: Talk, input: NewestTalkCard): TapeMap {
 /** The secrets of one talk record, held in the instance with every chat secret made or opened with them (crypto objects spec, rule 374). No call
  * gives one. It opens what was sealed to its card, old or new. It signs and seals only while its card is the account's newest: each such call
  * refuses with `verifyOwnTalkCard`'s codes for the card given, and `unknown_key` when these aren't its keys. Dropping it wipes the secrets; a
- * key set is then opened again. A native instance alone. */
+ * key set is then opened again. A full device's, from `makeTalk` or `openTalk`, on a native instance alone. A web device's (change `web-talk`,
+ * rule 390), from `WebDevice.openTalkWrap` or `openTalkRest`, holds the talk secret alone, is compared with the newest card by `pk` and `spk`, and
+ * answers only what a key page asks (the client protocol's rule 1176): `openKeySet`, `makeKeySet`, `openInvite`, `openMessage`, `sealMessage`,
+ * `openGroupName`, `openMemberName`, `makeRemoval`, `makeCardEntries` that bring the other person's card, `makeAlert` and `makeGroupAlert`.
+ * Those are the key page's module's (`sylo_crypto_key_page.wasm`) and a native instance's: the Workers' release module has none of them, and
+ * each throws there as a call it has no operation for. */
 export class Talk extends Held {
   constructor(link: Link, handle: number) {
     super(link, handle, "talk");
@@ -8390,6 +8419,29 @@ export class Talk extends Held {
     return result(callOn(this, "talk.make_alert", args), (results) => ({ alert: bytes(results.alert) }));
   }
 
+  /** A group's alert (rules 382 and 388; the chats spec, rule 50): the body once, and a part for each of `to`, every member the message's set is
+   * for but the sender, each their newest talk card, checked by the caller. The parts come in the order of `to`, each with its account, and each
+   * makes an alert of 2304 bytes with the body; the words are cut until every one does. `wrong_chat` for a chat that isn't a group's,
+   * `wrong_account` for the sender's own card among `to`, `invalid_object` for someone there twice, `too_large` for more than 19. */
+  makeGroupAlert(
+    input: NewestTalkCard & {
+      readonly chat: string;
+      readonly id: Uint8Array;
+      readonly words: string;
+      readonly to: readonly Uint8Array[];
+      readonly at: number;
+    },
+  ): Result<{ readonly body: Uint8Array; readonly parts: readonly { readonly account: Uint8Array; readonly part: Uint8Array }[] }> {
+    const args = { ...newestCard(this, input), chat: input.chat, id: input.id, words: input.words, to: [...input.to], at: input.at };
+    return result(callOn(this, "talk.make_group_alert", args), (results) => ({
+      body: bytes(results.body),
+      parts: list(results.parts).map((each) => {
+        const part = map(each);
+        return { account: bytes(part.account), part: bytes(part.part) };
+      }),
+    }));
+  }
+
   /** The alert secret for the phone's notification code (rules 374 and 382), sealed with `people` to `alertPk`, the P-256 key that code holds:
    * the one form it leaves the core in. The phone opens alerts with it and no message. Each of `people` is a contact as this device checked them
    * itself: their identity key and the number of their newest card, never one an alert brought. `invalid_object` for someone who is there twice
@@ -8417,6 +8469,18 @@ export class Talk extends Held {
     }));
     const args = { ...newestCard(this, input), alertPk: input.alertPk, people, groups };
     return result(callOn(this, "talk.seal_alert_keys", args), (results) => ({ sealed: bytes(results.sealed) }));
+  }
+
+  /** A talk wrap of these keys' talk secret for `device`, a web entry of `chain`'s last head whose `until` is after `now` (crypto objects spec,
+   * rule 389): sealed to the recipient that head lists for it, holding the talk secret alone. `newest` is the account's newest talk card the
+   * device has: `stale_bundle` while its `head` is past `chain`'s last head, as that chain may still list a browser a newer head dropped (the
+   * device fetches the chain again first), and `stale_card` for keys of a newer number than that card's. `verifyOwnTalkCard`'s codes for it,
+   * `wrong_device` for an id that isn't such an entry, `wrong_account` for another account's chain. The caller posts one only for a browser whose
+   * `device` record says `talk` and that it doesn't know to be retired. A full device's handle on a native instance alone: a web device's wraps
+   * nothing. */
+  sealWrap(input: NewestTalkCard & { readonly device: Uint8Array; readonly now: number }): Result<{ readonly envelope: Uint8Array }> {
+    const args = { ...newestCard(this, input), device: input.device, now: input.now };
+    return result(callOn(this, "talk.seal_wrap", args), (results) => ({ envelope: bytes(results.envelope) }));
   }
 
   /** Makes a group (crypto objects spec, rules 384 and 387): this account's own card entries from its `line`, then `make` with the hash of the
@@ -8595,6 +8659,68 @@ export class WebDevice extends Held {
   openScopeWrap(input: { readonly chain: BundleChain; readonly scope: string; readonly epoch: number; readonly envelope: Uint8Array }): Result<ScopeEpoch> {
     const args = { chain: chainOf(this, input.chain), scope: input.scope, epoch: input.epoch, envelope: input.envelope };
     return result(callOn(this, "web_device.open_scope_wrap", args), (results) => ({ scope: text(results.scope), epoch: number(results.epoch) }));
+  }
+
+  /** Opens a talk wrap the backend served for this device (crypto objects spec, change `web-talk`, rule 389): the talk secret of the talk record
+   * of `rotations` and `n`, behind a web device's talk handle, with its number and the `pk` and `spk` it gives. The context is this device's own
+   * account and id. That it opens proves nothing of who wrapped it: the handle signs and seals only under a card the identity key signed for
+   * its keys, which each such call checks. `wrong_context` for another device's, account's or number's wrap, `wrong_recipient`,
+   * `invalid_object` for a payload that isn't the talk secret alone. No secret is returned. */
+  openTalkWrap(input: {
+    readonly rotations: number;
+    readonly n: number;
+    readonly envelope: Uint8Array;
+  }): Result<{ readonly keys: WebTalkKeys; readonly talk: Talk }> {
+    const args = { rotations: input.rotations, n: input.n, envelope: input.envelope };
+    return result(callOn(this, "web_device.open_talk_wrap", args), (results) => ({
+      keys: webTalkKeys(results),
+      talk: new Talk(linkOf(this), number(results.handle)),
+    }));
+  }
+
+  /** The talk secret behind `talk`, sealed for the key page's storage (rule 390) under `rest`, this device's key of the purpose `talk`, bound to
+   * the device and the record's number. Nothing in the result is a secret. `invalid_key` for a key of another purpose, `wrong_device` for
+   * another device's. */
+  sealTalkRest(input: { readonly talk: Talk; readonly rest: RestKey }): Result<{ readonly sealed: Uint8Array }> {
+    const link = linkOf(this);
+    const args = { talk: handleOf(input.talk, link), rest: handleOf(input.rest, link) };
+    return result(callOn(this, "web_device.seal_talk_rest", args), (results) => ({ sealed: bytes(results.sealed) }));
+  }
+
+  /** Opens what `sealTalkRest` sealed for the record of `rotations` and `n`, with this device's key of the purpose `talk`: a web device's talk
+   * handle, as `openTalkWrap` gives one. `open_failed` for a seal of another number, device, purpose or PRF output. */
+  openTalkRest(input: {
+    readonly rest: RestKey;
+    readonly rotations: number;
+    readonly n: number;
+    readonly sealed: Uint8Array;
+  }): Result<{ readonly keys: WebTalkKeys; readonly talk: Talk }> {
+    const args = { rest: handleOf(input.rest, linkOf(this)), rotations: input.rotations, n: input.n, sealed: input.sealed };
+    return result(callOn(this, "web_device.open_talk_rest", args), (results) => ({
+      keys: webTalkKeys(results),
+      talk: new Talk(linkOf(this), number(results.handle)),
+    }));
+  }
+
+  /** `plaintext` sealed for `slot` of the browser's store of chats (crypto objects spec, rule 199; the client protocol's rule 1176): a device-cache
+   * envelope, authenticated, to the current epoch of `vault` by `now` on `chain`, the page's own verified chain, with this device's own id as its
+   * `device`. The phone seals its own store's envelopes the same way. `malformed` for a slot that isn't 1 to 226 printable ASCII characters
+   * other than space, `wrong_account` for another account's chain, `wrong_recipient` for a current `vault` epoch this device doesn't hold. The key
+   * page's module alone (`sylo_crypto_key_page.wasm`), with `openChats`: on the Workers' release module the call throws, as it has no such
+   * operation. */
+  sealChats(input: { readonly chain: BundleChain; readonly slot: string; readonly plaintext: Uint8Array; readonly now: number }): Result<{
+    readonly sealed: Uint8Array;
+  }> {
+    const args = { chain: chainOf(this, input.chain), slot: input.slot, plaintext: input.plaintext, now: input.now };
+    return result(callOn(this, "web_device.seal_chats", args), (results) => ({ sealed: bytes(results.sealed) }));
+  }
+
+  /** What `sealChats` sealed for `slot`, opened with this device's secret of the `vault` epoch the chain's last head lists for it, authentication
+   * required. `wrong_context` for another slot's, another device's or another use's envelope; `wrong_recipient` for another account's, or an
+   * epoch the head no longer lists or this device doesn't hold; `not_authenticated`; `open_failed`. */
+  openChats(input: { readonly chain: BundleChain; readonly slot: string; readonly envelope: Uint8Array }): Result<{ readonly plaintext: Uint8Array }> {
+    const args = { chain: chainOf(this, input.chain), slot: input.slot, envelope: input.envelope };
+    return result(callOn(this, "web_device.open_chats", args), (results) => ({ plaintext: bytes(results.plaintext) }));
   }
 
   /** The scope epochs this device holds, in scope order. No secret. */
@@ -9158,8 +9284,8 @@ export class TraceKey extends Held {
   }
 }
 
-/** What a web device's secrets at rest are for (crypto objects spec, rule 252). */
-export type WebRestPurpose = "unlock" | "vault" | "locked";
+/** What a web device's secrets at rest are for (crypto objects spec, rule 252; `talk` from change `web-talk`, rule 390). */
+export type WebRestPurpose = "unlock" | "vault" | "locked" | "talk";
 
 /** A web device's key at rest (crypto objects spec, rule 252), held in the instance: it seals what the key page keeps in its own origin's
  * storage and opens it again, and never leaves the instance. Dropping it wipes the key. */

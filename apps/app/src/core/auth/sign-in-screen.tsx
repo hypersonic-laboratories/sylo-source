@@ -208,7 +208,7 @@ export function SignInScreen({ endpoints, client, identity, onSignedIn, reason }
             <View style={styles.form}>
               <Text color="muted">{t`We sent a six-digit code to ${sentTo}.`}</Text>
               <TextField
-                accessibilityLabel={t`Code`}
+                accessibilityLabel={t({ message: "Code", context: "a one-time code you were sent" })}
                 placeholder="123456"
                 value={code}
                 onChangeText={(text) => {

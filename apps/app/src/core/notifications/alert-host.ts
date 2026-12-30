@@ -126,9 +126,14 @@ export function androidAlertReader(native: AlertKeysNative | null): AlertKeysRea
   };
 }
 
-/** What a chat's alert says once opened, as `ChatAlert` of the core gives it with its bytes in base64url. */
+/**
+ * What a chat's alert says once opened, as `ChatAlert` of the core gives it with its bytes in base64url. A group's (crypto objects rule 388) also has `group`:
+ * the group's name from the phone's own alert keys, and `own`, whether `name` is one the member gave themselves; `name` is empty for a member whose own name
+ * the phone hasn't got.
+ */
 export interface AlertSaid {
   readonly name: string;
+  readonly group?: { readonly name: string; readonly own: boolean };
   readonly words: string;
   readonly from: string;
   readonly chat: string;
@@ -164,6 +169,6 @@ export async function openAlertWith(core: AlertCore, reader: AlertKeysReader, al
   if (!opened.ok) {
     return undefined;
   }
-  const { name, words, from, chat, id, at } = opened;
-  return { name, words, from: encodeBase64url(from), chat, id: encodeBase64url(id), at };
+  const { name, words, from, chat, id, at, group } = opened;
+  return { name, words, from: encodeBase64url(from), chat, id: encodeBase64url(id), at, ...(group === undefined ? {} : { group }) };
 }

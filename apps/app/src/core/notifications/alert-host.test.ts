@@ -133,6 +133,22 @@ describe("opening an alert on Android", () => {
     expect(native.agree.mock.calls[0]?.[0]).toBe(ANDROID_ALERT_ALIAS);
   });
 
+  it("gives a group's alert its group's name and whether the sender's name is their own word (rule 388)", async () => {
+    const { native, blobs } = androidModule();
+    blobs.set(ANDROID_ALERT_BLOB, new Uint8Array([1, 2, 3]));
+    const reader = androidAlertReader(native);
+    if (reader === undefined) {
+      throw new Error("no reader");
+    }
+    const group = { name: "Book club", own: true };
+    const { fake } = core();
+    const grouped: AlertCore = {
+      ...fake,
+      openAlert: (input) => ({ ...(fake.openAlert(input) as object), chat: "g.x", group }) as ReturnType<AlertCore["openAlert"]>,
+    };
+    expect(await openAlertWith(grouped, reader, new Uint8Array(3), 1000)).toMatchObject({ name: "Sam", chat: "g.x", group });
+  });
+
   it("opens nothing with no item, a refused item, a key that doesn't answer or an alert the core refuses", async () => {
     const { native, blobs } = androidModule();
     const reader = androidAlertReader(native);

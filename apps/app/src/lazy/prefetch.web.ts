@@ -46,12 +46,18 @@ export const LATE_FIRST_SEGMENTS: readonly string[] = [
   "today",
 ];
 
+/**
+ * Chat's own pages past its first whose screens come in the late chunk, by their second segment: the desktop window's chats with people
+ * (app/(app)/chat/people). Chat's own address asks for nothing ahead; one of these does (lazy/screens.test.ts holds this list to the routes too).
+ */
+export const LATE_CHAT_PAGES: readonly string[] = ["people"];
+
 /** Asks for the chunk when `path` is one of those addresses, and for the walk's (./walk-screen) when the walk is what opens. */
 export function prefetchLate(path: string): void {
   const first = path.split("/")[1] ?? "";
   // Remote's screens are a chunk of their own: an address there waits for those alone, and the late chunk comes when the page has settled
   if (first === "code" || first === "remote") loadRemote().catch(() => undefined);
-  else if (LATE_FIRST_SEGMENTS.includes(first)) loadLate().catch(() => undefined);
+  else if (LATE_FIRST_SEGMENTS.includes(first) || (first === "chat" && LATE_CHAT_PAGES.includes(path.split("/")[2] ?? ""))) loadLate().catch(() => undefined);
   // the sign-in walk's screens, which a signed-in load never asks for: on an address of the walk (a link to the code step, a reload mid-walk), and wherever the
   // address points when this browser keeps no sign-in (the root sends it into the walk), so they come beside the app's instead of after it
   if (isWalkAddress(path) || !keepsSignIn()) preloadWalk();

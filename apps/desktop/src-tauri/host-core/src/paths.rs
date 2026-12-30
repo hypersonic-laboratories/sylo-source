@@ -372,8 +372,8 @@ fn canonical(path: &Path) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Broad, Unresolved, broad, guarded_by_macos, in_obsidian_icloud, is_canonical, is_protected, is_protected_but, resolve, unread, unread_on_the_way,
-        within,
+        Broad, Unresolved, broad, guarded_by_macos, in_obsidian_icloud, is_canonical, is_protected, is_protected_but, resolve, unread, unread_by_person,
+        unread_on_the_way, within,
     };
     #[cfg(unix)]
     use super::{resolve_path_unless, resolve_unless};
@@ -416,6 +416,29 @@ mod tests {
             assert!(!is_protected(path, home), "{path}");
         }
         assert!(is_protected("/Users/ana/a.txt", "/Users/ana/"), "a home folder that isn't canonical protects everything");
+    }
+
+    // Rule 23 names the store of the person's chats with people outright: protected, never read even to be refused, with or without Full Disk Access,
+    // and not in the session-read allowance either, for every channel, whatever the case it is written in; and on a PC in the local `AppData`.
+    #[test]
+    fn the_store_of_the_chats_with_people_is_protected_and_never_read() {
+        let home = "/Users/ana";
+        let stores = crate::own_config::chats_stores(home);
+        assert!(stores.contains(&String::from("/Users/ana/Library/Application Support/im.sylo.desktop/chats")), "{stores:?}");
+        for store in &stores {
+            for path in [store.clone(), format!("{store}/sylo-chats/v.s.17"), store.replace("/Library/", "/library/")] {
+                assert!(is_protected(&path, home) && is_protected_but(&path, home, &[".claude", ".codex"]), "{path}");
+                for full_disk in [true, false] {
+                    assert!(unread(&path, home, full_disk) && unread_by_person(&path, home, full_disk), "{path} {full_disk}");
+                }
+            }
+        }
+        for id in crate::own_config::APP_IDS {
+            let store = format!("/C:/Users/ana/AppData/Local/{id}/{}", crate::own_config::CHATS_STORE);
+            for path in [store.clone(), format!("{store}/sylo-chats/v.owner")] {
+                assert!(is_protected(&path, "/C:/Users/ana") && unread(&path, "/C:/Users/ana", true), "{path}");
+            }
+        }
     }
 
     #[test]

@@ -25,7 +25,7 @@ const MINUTE = 60_000;
 const store = vi.hoisted(() => ({ open: (): unknown => undefined }));
 vi.mock("../../core/chats/chat-shelf.ts", async (actual) => ({
   ...(await actual<typeof import("../../core/chats/chat-shelf.ts")>()),
-  openKeptChats: () => store.open(),
+  openKeptChats: async () => store.open(),
 }));
 
 /** The person's phone with Sam as a contact who has a talk card, over one store: the least of what the engine's own tests set up. */
@@ -45,10 +45,10 @@ function handsetOf(core: SyloCrypto, server: ChatServer) {
     core,
     livesAtHome: () => false,
     checkOwnCard: (card) => (b64u(card) === b64u(me.card.bytes) ? talks[0]?.keys : undefined),
-    sealChats: (_name, _slot, plaintext) => plaintext,
-    openChats: (_name, _slot, envelope) => envelope,
-    openTalk: ({ id }) => (id === "talk-0" && talks[0] !== undefined ? { ...talks[0], drop: () => undefined } : undefined),
-    requestProof: () => new Uint8Array(3),
+    sealChats: async (_name, _slot, plaintext) => plaintext,
+    openChats: async (_name, _slot, envelope) => envelope,
+    openTalk: async ({ id }) => (id === "talk-0" && talks[0] !== undefined ? { ...talks[0], drop: () => undefined } : undefined),
+    requestProof: async () => new Uint8Array(3),
   };
   const source: ChatsSource = {
     phone: async () => phone,

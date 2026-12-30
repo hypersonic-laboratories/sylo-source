@@ -5,12 +5,13 @@
 # on Linux x86_64, where the checkout's path, the toolchain's folders, the user and an earlier build change nothing (apps/keys/SIGNING.md).
 # So a signer builds here, and compares with CI's module, which a Linux x86_64 runner built with the same toolchain. Usage:
 #   tools/ci/module.sh reference    the pinned image, <repository>@sha256:<digest>; fails while none is pinned
-#   tools/ci/module.sh build <out> [--unmerged] [--image <image>]
-#                                   HEAD's release module into <out>/sylo_crypto.wasm; on stdout `sha256 <hash>`, then `commit <sha>, image
-#                                   <reference>`. HEAD must be on origin/main or origin/production, as a signer builds a merged commit;
-#                                   --unmerged builds any commit, for a trial. --image builds in a local image instead (one built from the
-#                                   Containerfile), to check the pinned one against: its module is written as sylo_crypto.UNPINNED.wasm,
-#                                   never to sign from
+#   tools/ci/module.sh build <out> [--key-page] [--unmerged] [--image <image>]
+#                                   HEAD's release module into <out>/sylo_crypto.wasm, or with --key-page the key page's release module (the
+#                                   one a key page signer signs) into <out>/sylo_crypto_key_page.wasm; on stdout `sha256 <hash>` of that file,
+#                                   then `commit <sha>, image <reference>`. HEAD must be on origin/main or origin/production, as a signer builds
+#                                   a merged commit; --unmerged builds any commit, for a trial. --image builds in a local image instead (one
+#                                   built from the Containerfile), to check the pinned one against: its module is written as
+#                                   sylo_crypto.UNPINNED.wasm (sylo_crypto_key_page.UNPINNED.wasm), never to sign from
 # It needs bash 4.4, Python 3.11, git and Docker, and the network for the image, Node and the crates, whose gates run first.
 set -Eeuo pipefail
 if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 404)); then
@@ -130,7 +131,7 @@ archive_inputs() {
 }
 
 build() {
-  local out="" image="" pinned=1 unmerged=0 name=sylo_crypto.wasm commit changed node_version node_sha said got networks
+  local out="" image="" pinned=1 unmerged=0 module=sylo_crypto name commit changed node_version node_sha said got networks
   while (($# > 0)); do
     case "$1" in
       --image)
@@ -138,8 +139,11 @@ build() {
         [[ $2 != -* ]] || die "an image's name does not start with a dash: $2"
         image="$2"
         pinned=0
-        name=sylo_crypto.UNPINNED.wasm
         shift 2
+        ;;
+      --key-page)
+        module=sylo_crypto_key_page
+        shift
         ;;
       --unmerged)
         unmerged=1
@@ -153,7 +157,10 @@ build() {
         ;;
     esac
   done
-  [[ -n ${out} ]] || die "usage: module.sh build <out> [--unmerged] [--image <image>]"
+  [[ -n ${out} ]] || die "usage: module.sh build <out> [--key-page] [--unmerged] [--image <image>]"
+  # The file the container builds, and the name it is written under here: another for a build in an image that is not the pinned one.
+  name="${module}.wasm"
+  if ((!pinned)); then name="${module}.UNPINNED.wasm"; fi
   refuse_overrides
   [[ -f ${pin} ]] || die "no pin at ${pin}"
   command -v docker >/dev/null || die "docker not found"
@@ -180,7 +187,7 @@ build() {
   work="$(mktemp -d)" || die "mktemp failed"
   archive_inputs "${commit}" "${work}/inputs.tar"
   mkdir -p -- "${out}"
-  rm -f -- "${out}/sylo_crypto.wasm" "${out}/sylo_crypto.UNPINNED.wasm"
+  rm -f -- "${out}/${module}.wasm" "${out}/${module}.UNPINNED.wasm"
 
   container="$(docker create --pull=never --platform "${PLATFORM}" "${image}" sleep infinity)" || die "cannot create a container from ${image}"
   docker start "${container}" >/dev/null || die "cannot start the container"
@@ -209,18 +216,20 @@ GATES
   networks="$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "${container}")" || die "cannot read the container's networks"
   [[ -z ${networks// /} ]] || die "the container still has a network (${networks}); nothing was compiled"
 
-  # `wasm release`, as production's deploy job builds it: the release guard on the store, then the one build `wasm shipped` makes too.
+  # `wasm release`, as production's deploy job builds it: the release guard on the store, then the builds `wasm shipped` makes too, the Workers'
+  # release module and the key page's; the one asked for is hashed and copied out.
   said="$(
-    inside build "${INSIDE}" <<'BUILD'
+    inside build "${INSIDE}" "${module}.wasm" <<'BUILD'
 set -Eeuo pipefail
-root="$1"
+root="$1" file="$2"
 "${root}/tools/ci/rust.sh" wasm release >&2
-sha256sum <"${root}/crypto/wasm/dist/wasm/sylo_crypto.wasm"
+sha256sum <"${root}/crypto/wasm/dist/wasm/${file}"
 BUILD
   )" || die "the module's build failed in the image"
   said="${said%% *}"
   [[ ${said} =~ ^[0-9a-f]{64}$ ]] || die "the build printed no sha256 of the module"
-  docker cp "${container}:${INSIDE}/crypto/wasm/dist/wasm/sylo_crypto.wasm" "$(native_path "${out}/${name}")" >/dev/null || die "cannot copy the module out of the container"
+  docker cp "${container}:${INSIDE}/crypto/wasm/dist/wasm/${module}.wasm" "$(native_path "${out}/${name}")" >/dev/null ||
+    die "cannot copy the module out of the container"
   got="$(sha256_of "${out}/${name}")" || die "cannot hash ${out}/${name}"
   if [[ ${got} != "${said}" ]]; then
     rm -f -- "${out}/${name}"
@@ -243,7 +252,7 @@ main() {
       shift
       build "$@"
       ;;
-    *) die "usage: module.sh reference | build <out> [--unmerged] [--image <image>]" ;;
+    *) die "usage: module.sh reference | build <out> [--key-page] [--unmerged] [--image <image>]" ;;
   esac
 }
 

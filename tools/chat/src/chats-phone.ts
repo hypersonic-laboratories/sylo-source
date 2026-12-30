@@ -6,7 +6,7 @@
 // The core is its test build, as in ./people-device.ts, since the released module leaves out what only a phone's or a computer's own core makes. The package
 // refuses that build for production. The phone's chip is ./chats-keys.ts, software in a file beside the dev devices' own, `~/.sylo/chat-phones-<env>.json`.
 import { join } from "node:path";
-import type { BundleChain, DeviceSigned, KeyRole, PlatformDevice, Prepared, RotationMade, SyloCrypto, Talk, TapeMap } from "@sylo/crypto";
+import type { BundleChain, DeviceSigned, KeyRole, LineActBegun, PlatformDevice, Prepared, RotationMade, SyloCrypto, Talk, TapeMap } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { MAINTAINER_STATE_FOLDER } from "@sylo/protocol/box/sylo-config";
 import { PhoneChip, type SavedKeys } from "./chats-keys.ts";
@@ -342,13 +342,46 @@ export class ChatPhone {
     return phone;
   }
 
+  /**
+   * Removes another device of the account with a plain head (crypto objects spec, rule 114), approved with this phone's biometric key: "Remove" and not "Remove and
+   * lock out", so no root key turns and no talk card is made. A trusted signer's removal moves the trusted set, so its head comes with the line statement (rule 357);
+   * the core says whether it does.
+   */
+  async removes(other: ChatPhone): Promise<void> {
+    const { keys, device } = this;
+    const at = this.now();
+    const { members } = given(device.chain.changeMembers({ remove: other.id(), at }), "a device's removal");
+    const statement = given(keys.signed("device-change", members, "biometric"), "to approve a device's removal").signed;
+    const change = { chain: device.chain, statement, at };
+    const begun = keys.device.signChangeHeadOnLine({ ...change, line: [...(await this.ownLine())] });
+    // `line_mismatch`: the change leaves the trusted set as it was, and its head needs no statement.
+    const made: { readonly head: Uint8Array; readonly statement?: Uint8Array } =
+      !begun.ok && begun.code === "line_mismatch"
+        ? given(keys.device.signChangeHead(change), "the head that removes a device")
+        : this.#lineAct(given(begun, "the head that removes a device"));
+    stored(await this.backend.postHead(made.head, undefined, made.statement), "the head that removes a device");
+    given(device.takeHead(made.head), "the head that removes a device");
+  }
+
+  /** Takes in every head `other`, a phone of the same account, holds and this one lacks: what another device posted, as a device reads it at its next start. */
+  caughtUpWith(other: ChatPhone): void {
+    for (const head of other.device.heads().slice(this.device.heads().length)) {
+      given(this.device.takeHead(head), "a head another phone of the account posted");
+    }
+  }
+
   /** The head of a change that moves the trusted signers, with the line statement that states it: the core gives both or neither (rule 357). */
   async #onLine(
     change: Omit<Parameters<PlatformDevice["signChangeHeadOnLine"]>[0], "line">,
   ): Promise<{ readonly head: Uint8Array; readonly statement: Uint8Array }> {
-    const { keys, crypto } = this;
+    const { keys } = this;
     const line = [...(await this.ownLine())];
-    const { act, statement: asked } = given(keys.device.signChangeHeadOnLine({ ...change, line }), "the head of a change on the line");
+    return this.#lineAct(given(keys.device.signChangeHeadOnLine({ ...change, line }), "the head of a change on the line"));
+  }
+
+  /** A change on the line that the core holds back, finished with the line statement its biometric key signs. */
+  #lineAct({ act, statement: asked }: LineActBegun): { readonly head: Uint8Array; readonly statement: Uint8Array } {
+    const { keys, crypto } = this;
     if (asked === null) {
       throw new PeopleError("the core asked no key for the statement of a change on the line");
     }

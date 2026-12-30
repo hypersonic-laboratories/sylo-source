@@ -51,6 +51,7 @@ vi.mock("expo-router", () => {
 });
 vi.mock("@/design", () => ({
   layout: { hit: 44, gutter: { compact: 16 }, sheetPad: 20 },
+  space: { 24: 24 },
   useTheme: () => ({ colors: { bg: {}, text: {}, accent: {} } }),
 }));
 vi.mock("@/i18n/updates", () => ({ useLanguageUpdates: () => undefined }));
@@ -235,6 +236,22 @@ describe("the Chats page", () => {
     expect(parts("GlassIconButton")).toEqual([]);
     expect(words()).toContain("Your chats can’t be opened right now.\nSylo keeps trying.");
   });
+
+  it("in a browser offers no new message, and says where new chats are started, over the chats and in an empty list (rule 55.4)", () => {
+    draw(page(new ExampleChats({ of: [talking], isBrowser: true })));
+    expect(parts("GlassIconButton")).toEqual([]);
+    expect(words()).toContain("Start chats and join groups in the Sylo app on your phone or computer.");
+    draw(page(new ExampleChats({ of: [empty], isBrowser: true })));
+    expect(words()).toContain("Start chats and join groups in the Sylo app on your phone or computer.");
+    expect(words()).not.toContain("Write to someone and it shows up here.");
+    // a key page that gives this browser no chats just now: no update of the app's mends that
+    draw(page(new ExampleChats({ stand: "update", isBrowser: true })));
+    expect(words()).toContain("Your chats aren’t available in this browser right now.");
+    // a phone's page as before
+    draw(page(new ExampleChats({ of: [talking] })));
+    expect(parts("GlassIconButton").map((each) => each["label"])).toContain("New message");
+    expect(words()).not.toContain("Start chats and join groups in the Sylo app on your phone or computer.");
+  });
 });
 
 describe("a new message", () => {
@@ -261,8 +278,8 @@ describe("a new message", () => {
 });
 
 describe("People in the sidebar", () => {
-  const section = (chats: ExampleChats, isOpen: boolean, people = peopleOf(...Object.values(EXAMPLES))) =>
-    createElement(LatestChats, { chats, people, isOpen, now });
+  const section = (chats: ExampleChats, isOpen: boolean, people = peopleOf(...Object.values(EXAMPLES)), more: { shown?: string; hasMenu?: boolean } = {}) =>
+    createElement(LatestChats, { chats, people, isOpen, now, ...more });
 
   it("is the five newest chats, and shuts the sidebar as it leads to one or to all of them", () => {
     draw(section(new ExampleChats(), true));
@@ -281,6 +298,37 @@ describe("People in the sidebar", () => {
     expect(chats.watchers).toBe(1);
     draw(section(chats, false));
     expect(chats.watchers).toBe(0);
+  });
+
+  it("lights the row of the chat open in the desktop window's main column, and no other", () => {
+    draw(section(new ExampleChats(), true, undefined, { shown: refOf.get(talking.account) as string }));
+    const lit = parts("ListedRow").filter((row) => row["isSelected"] === true);
+    expect(lit.map((row) => (row["chat"] as { account: string }).account)).toEqual([talking.account]);
+    draw(section(new ExampleChats(), true));
+    expect(parts("ListedRow").filter((row) => row["isSelected"] === true)).toEqual([]);
+  });
+
+  it("opens a row's menu in the desktop window's sidebar alone, with the Chats page's own items", async () => {
+    draw(section(new ExampleChats(), true));
+    expect(parts("ListedRow").every((row) => row["onHold"] === undefined)).toBe(true);
+    const chats = new ExampleChats();
+    draw(section(chats, true, undefined, { hasMenu: true }));
+    const hold = parts("ListedRow")[0]?.["onHold"] as (account: string, at: object) => void;
+    again(() => hold(talking.account, { x: 0, y: 0, width: 200, height: 52 }));
+    const menu = parts("ChatMenu")[0] as { items: ChatMenuItem[] } | undefined;
+    expect(menu?.items.map((item) => item.key)).toEqual(["page", "mute", "list"]);
+    menu?.items.find((item) => item.key === "mute")?.run();
+    await settle();
+    expect(chats.view.shown.find((chat) => chat.account === talking.account)?.muted).toBe(true);
+  });
+
+  it("in a browser says where new chats are started, where a phone's says to write to someone", () => {
+    draw(section(new ExampleChats({ of: [empty], isBrowser: true }), true));
+    expect(words()).toContain("Start chats and join groups in the Sylo app on your phone or computer.");
+    draw(section(new ExampleChats({ stand: "update", isBrowser: true }), true));
+    expect(words()).toContain("Your chats aren’t available in this browser right now.");
+    draw(section(new ExampleChats({ of: [empty] }), true));
+    expect(words()).toContain("Write to someone and it shows up here.");
   });
 
   it("isn't there with nobody to write to, or before the chats were read", () => {
@@ -307,6 +355,15 @@ describe("a contact's page", () => {
     draw(createElement(ContactMessage, { chats: chatsOf(reachUnknown), contact: faceOf(reachUnknown) }));
     expect(words()).toEqual([]);
     expect(labelled("Message")).toBeDefined();
+  });
+
+  it("in a browser has Message only for a chat there is, and otherwise says where chats are started, as its search does (rule 55.4)", () => {
+    draw(createElement(ContactMessage, { chats: new ExampleChats({ of: [empty], isBrowser: true }), contact: faceOf(empty) }));
+    expect(parts("Button")).toEqual([]);
+    expect(words()).toEqual(["Start chats and join groups in the Sylo app on your phone or computer."]);
+    draw(createElement(ContactMessage, { chats: new ExampleChats({ of: [talking], isBrowser: true }), contact: faceOf(talking) }));
+    labelled("Message").onPress?.();
+    expect(at.went).toEqual([`dismissTo /chats/${refOf.get(talking.account)}`]);
   });
 
   it("has Mute once there is a chat, and says when it didn't go through", async () => {

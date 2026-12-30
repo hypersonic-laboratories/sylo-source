@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { EXAMPLES, ExampleChats } from "@/core/chats/example-chats";
-import type { ChatsView } from "@/core/chats/face";
+import type { ChatsView, GroupInvitation, GroupsView, ListedGroup } from "@/core/chats/face";
 import { finds, type ListRow, listRows, type SideRow } from "./chat-list";
 import { chatPeople } from "./chat-people";
 
@@ -14,7 +14,10 @@ const people = chatPeople(
 const sylo = { name: "Sylo", unread: false, last: { words: "Moved to 8", at: 1 } };
 const side: SideRow[] = [{ id: "s1", title: "Lisbon trip", at: 1, unread: false }];
 const viewOf = (...of: { account: string }[]): ChatsView => new ExampleChats({ of: of as never }).view;
-const rowsOf = (view: ChatsView, more: { search?: string; showsHidden?: boolean; side?: SideRow[]; blocked?: ReadonlySet<string> } = {}) =>
+const rowsOf = (
+  view: ChatsView,
+  more: { search?: string; showsHidden?: boolean; side?: SideRow[]; blocked?: ReadonlySet<string>; groups?: GroupsView; startsChats?: boolean } = {},
+) =>
   listRows({
     view,
     people,
@@ -23,6 +26,8 @@ const rowsOf = (view: ChatsView, more: { search?: string; showsHidden?: boolean;
     search: more.search ?? "",
     showsHidden: more.showsHidden ?? false,
     ...(more.blocked === undefined ? {} : { blocked: more.blocked }),
+    ...(more.groups === undefined ? {} : { groups: more.groups }),
+    ...(more.startsChats === undefined ? {} : { startsChats: more.startsChats }),
   });
 /** The rows as they read down the page. */
 const read = (rows: readonly ListRow[]) =>
@@ -30,6 +35,8 @@ const read = (rows: readonly ListRow[]) =>
     if (row.is === "chat") return row.person?.name ?? "Someone";
     if (row.is === "person") return `new: ${row.person.name}`;
     if (row.is === "side") return row.side.title;
+    if (row.is === "group") return `group: ${row.group.name ?? ""}${row.isHidden ? " (hidden)" : ""}`;
+    if (row.is === "invite") return `invite: ${row.invite.name}`;
     return row.is === "sylo" ? "Sylo" : `${row.is}: ${row.of}`;
   });
 
@@ -120,5 +127,79 @@ describe("a search", () => {
     expect(finds("garcia jose", "José García")).toBe(true);
     expect(finds("JOSÉ", "jose")).toBe(true);
     expect(finds("jose maria", "José García")).toBe(false);
+  });
+});
+
+describe("groups", () => {
+  const view = viewOf(mineLast, talking);
+  const [newest, oldest] = view.shown.map((each) => each.at) as [number, number];
+  const group = (name: string, more: Partial<ListedGroup> = {}): ListedGroup => ({
+    chat: `g.${name.padEnd(22, "A").slice(0, 22)}`,
+    name,
+    state: "member",
+    at: 0,
+    unread: 0,
+    alerts: "all",
+    hidden: false,
+    ...more,
+  });
+  const invite = (name: string): GroupInvitation => ({
+    chat: `g.${name.padEnd(22, "B").slice(0, 22)}`,
+    name,
+    by: talking.account,
+    contacts: [],
+    others: 2,
+    at: 1,
+  });
+  const groups = (list: ListedGroup[], invites: GroupInvitation[] = []): GroupsView => ({ groups: list, invites, isRead: true });
+
+  it("stand among the chats by their newest message, under the invites", () => {
+    const between = (newest + oldest) / 2;
+    const rows = rowsOf(view, { side: [], groups: groups([group("Crew", { at: between }), group("Quiet")], [invite("Book club")]) });
+    expect(read(rows)).toEqual(["Sylo", "label: people", "invite: Book club", talking.name, "group: Crew", mineLast.name, "group: Quiet"]);
+  });
+
+  it("show one the person joined while its join is on its way", () => {
+    expect(read(rowsOf(viewOf(empty), { side: [], groups: groups([group("Joining", { state: "invited", joining: true })]) }))).toEqual([
+      "Sylo",
+      "label: people",
+      "group: Joining",
+    ]);
+  });
+
+  it("show one the person was in and can still read, and none turned down, ended or not yet checked", () => {
+    const list = [
+      group("Left", { state: "left" }),
+      group("Out", { state: "removed" }),
+      group("No", { state: "declined" }),
+      group("Old", { state: "ended" }),
+      group("Asked", { state: "invited" }),
+    ];
+    expect(read(rowsOf(viewOf(empty), { side: [], groups: groups(list) }))).toEqual(["Sylo", "label: people", "group: Left", "group: Out"]);
+  });
+
+  it("taken off the list go behind the eye with the hidden chats, and count there", () => {
+    const rows = rowsOf(view, { side: [], groups: groups([group("Hidden", { hidden: true })]) });
+    expect(rows[1]).toEqual({ is: "label", key: "label:people", of: "people", hidden: 1 });
+    expect(read(rows)).not.toContain("group: Hidden");
+    expect(read(rowsOf(view, { side: [], showsHidden: true, groups: groups([group("Hidden", { hidden: true })]) }))).toContain("group: Hidden (hidden)");
+  });
+
+  it("are found by name, hidden ones too, and invites with them", () => {
+    const found = rowsOf(view, { search: "crew", groups: groups([group("Cottage crew", { hidden: true }), group("Other")], [invite("Crew two")]) });
+    expect(read(found)).toEqual(["label: people", "invite: Crew two", "group: Cottage crew (hidden)"]);
+  });
+
+  it("with no chats yet leave no note to begin, once there is a group", () => {
+    expect(read(rowsOf(viewOf(empty), { side: [], groups: groups([group("Crew")]) }))).toEqual(["Sylo", "label: people", "group: Crew"]);
+  });
+
+  it("in a browser offer no invite and no contact to begin with, found or not, and keep the groups the person is in (the chats spec, rule 55.4)", () => {
+    const listed = groups([group("Crew", { at: (newest + oldest) / 2 })], [invite("Book club")]);
+    expect(read(rowsOf(view, { side: [], groups: listed, startsChats: false }))).toEqual(["Sylo", "label: people", talking.name, "group: Crew", mineLast.name]);
+    expect(read(rowsOf(view, { search: "book", groups: listed, startsChats: false }))).toEqual(["note: nothing"]);
+    expect(read(rowsOf(view, { search: "jo tan", startsChats: false }))).toEqual(["note: nothing"]);
+    // with nothing to show, the note that says where a chat is begun
+    expect(read(rowsOf(viewOf(empty), { side: [], startsChats: false }))).toEqual(["Sylo", "label: people", "note: none"]);
   });
 });

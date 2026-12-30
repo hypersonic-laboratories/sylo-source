@@ -114,8 +114,8 @@ and the web app until the signature is merged and the commit that carries it is 
 
    ```
    tools/ci/module.sh reference
-   tools/ci/module.sh build <a folder for the module>
-   node apps/keys/build.mjs --env staging --api <the origin the app's staging build uses> --wasm <that folder>/sylo_crypto.wasm
+   tools/ci/module.sh build <a folder for the module> --key-page
+   node apps/keys/build.mjs --env staging --api <the origin the app's staging build uses> --wasm <that folder>/sylo_crypto_key_page.wasm
    ```
 
    `reference` prints the pinned image, `<repository>@sha256:<digest>`. **Before building, confirm it is the image the last signed release
@@ -166,6 +166,15 @@ tag of a first production reaches").
 
 ### The crypto core's module
 
+**The key page's module is its own build.** The page runs `sylo_crypto_key_page.wasm`, the crate built without its `workers` feature: the
+release module with the calls a key page makes with a web device's talk handle and its store of chats (the client protocol's rule 1176). The
+Workers' release module, `sylo_crypto.wasm`, is the same crate with the feature, which leaves those out; no step here signs it or builds the
+page with it. `module.sh build --key-page` builds both in the image and copies out and hashes the key page's. CI's deploy builds the page
+from `crypto/wasm/dist/wasm`, where its build of the commit put both: `build.mjs` takes the key page's module there, the one with the key page's
+calls, even when it is handed the Workers' file beside it, and says so; given a module without those calls whose neighbour lacks them too, it
+refuses. When the module split in two, the key page's module was the same file the one module had been, so the split alone asked for no new
+signature.
+
 **The module is built on the offline machine from the merged commit too,** never taken from CI, the hand-off bucket or the live app: it is
 the code that holds the device's keys, so a module the signer was handed would put the signature behind whatever CI or the deploy gave it.
 The deploy job builds the page with the module CI built, so `verify` passes there only when the signer's module and CI's are the same file;
@@ -184,7 +193,8 @@ can take it: `tools/ci/module.sh build`, which
   downloaded and checked against the pin's hash; the crates are fetched as `Cargo.lock` pins them);
 - cuts the container's network, and only then compiles (`tools/ci/rust.sh wasm release`: the release guard, then the build): no build
   script, proc macro or compiler can reach anything while our graph builds;
-- copies the module out, checks it is the file the container hashed, and prints `sha256 <hash>`, then `commit <sha>, image <reference>`.
+- copies the module out (the key page's with `--key-page`), checks it is the file the container hashed, and prints `sha256 <hash>`, then
+  `commit <sha>, image <reference>`.
 
 CI builds the module with the same script on a Linux x86_64 runner whose toolchain is the same lock's: staging's deploy with
 `rust.sh wasm shipped`, production's with `rust.sh wasm release`. The two run one cargo command and differ only in the release guard, which
@@ -218,11 +228,11 @@ builds the module in it; the image's own digest will differ (its build installs 
 
 ```
 docker build --platform linux/amd64 --file tools/ci/toolchain/Containerfile --tag sylo-rust:own .
-tools/ci/module.sh build <another folder> --image sylo-rust:own
+tools/ci/module.sh build <another folder> --key-page --image sylo-rust:own
 ```
 
 The SHA-256 it prints must be the one the pinned image's build printed. `--image` is for this check alone: it takes only an image the
-machine already holds, writes the module as `sylo_crypto.UNPINNED.wasm`, which no step above names, and ends by saying it is not the pinned
+machine already holds, writes the module as `sylo_crypto_key_page.UNPINNED.wasm`, which no step above names, and ends by saying it is not the pinned
 build. Sign the build of the pinned image.
 
 **Pinning the image.** `toolchain.yml` builds the image from `tools/ci/toolchain/` on the trusted runner and prints

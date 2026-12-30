@@ -476,7 +476,7 @@ export class CardWalk {
     this.#unkept = 0;
     this.#keptAt = Date.now();
     try {
-      this.#input.kept.keepCardWalk({
+      void this.#input.kept.keepCardWalk({
         number: { rotations: number.rotations, n: number.n },
         done: [...this.#done],
         parked: Array.from(this.#parked, ([account, { stand, at }]) => ({ with: account, stand, at })),

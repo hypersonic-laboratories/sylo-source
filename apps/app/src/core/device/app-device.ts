@@ -70,9 +70,10 @@ import {
 import type { PinPlace } from "../people/furthest-pins.ts";
 import type { LinksDevice } from "../people/link-context.ts";
 import { isOnLine, type LineChecked, type LineSigner, type OnLine, USE_PHONE } from "../people/own-line.ts";
-import { GROUPS_CORE, PEERS_CORE, TALK_CORE } from "../people/peers-core.ts";
+import { GROUPS_CORE, PEERS_CORE, TALK_CORE, WEB_TALK_CORE } from "../people/peers-core.ts";
 import type { PinChecked, PinSigned, PinsDevice, SignPinInput } from "../people/pin-keeper.ts";
 import type { EpochStand, TalkDevice, TalkMadeHere } from "../people/talk-keys.ts";
+import type { TalkWrapDevice } from "../people/talk-wraps.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { randomBytes } from "../platform/random.ts";
 import { type BackendTarget, BackendUnreachable, fetchChain, postHead, registerDevice } from "../recovery/backend.ts";
@@ -3000,6 +3001,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
         return payWraps(this.devices(), routes, this.#store);
       },
       requestProof: (request) => this.requestProof({ ...request, account: this.account() }),
+      wrapsTalk: this.talkWrapDevice() !== undefined,
     };
   }
 
@@ -3057,6 +3059,55 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     return this.#talk;
   }
 
+  /**
+   * This full device's part in a browser's chats (crypto objects spec, change `web-talk`, rules 389 and 391): the talk wraps it seals for the web entries of
+   * its own chain's last head, and whether the account's card is owed a turn. Undefined on a dev device, on a WebAssembly core and on a native one below
+   * version 7. Each wrap opens its record in the core for as long as the seal takes; no secret leaves the core.
+   */
+  talkWrapDevice(): TalkWrapDevice | undefined {
+    const maker = this.#lineMaker();
+    if (maker === undefined || (this.#crypto.coreVersion ?? 0) < WEB_TALK_CORE) {
+      return undefined;
+    }
+    const chain = (): BundleChain => this.#openedChain();
+    return {
+      account: () => this.account(),
+      webEntries: () => this.#webSince(),
+      adoptChain: (heads) => this.adoptChain(heads),
+      cardNumber: (card) => {
+        const checked = refusedOnThrow(() => chain().verifyOwnTalkCard(card));
+        return checked.ok ? { ok: true as const, rotations: checked.rotations, n: checked.n } : { ok: false as const, code: checked.code };
+      },
+      recordNumber: (record) => {
+        const opened = refusedOnThrow(() => maker.openTalk({ chain: chain(), ...record, seen: null }));
+        if (!opened.ok) {
+          return undefined;
+        }
+        opened.talk.drop();
+        return { rotations: opened.keys.rotations, n: opened.keys.n };
+      },
+      wrap: ({ record, newest, device }) => {
+        const opened = refusedOnThrow(() => maker.openTalk({ chain: chain(), ...record, seen: null }));
+        if (!opened.ok) {
+          return { ok: false as const, code: opened.code };
+        }
+        try {
+          const sealed = refusedOnThrow(() => opened.talk.sealWrap({ chain: chain(), newest, device, now: this.#now() }));
+          return sealed.ok
+            ? { ok: true as const, envelope: sealed.envelope, rotations: opened.keys.rotations, n: opened.keys.n }
+            : { ok: false as const, code: sealed.code };
+        } finally {
+          opened.talk.drop();
+        }
+      },
+      turnOwed: (card) => {
+        const owed = refusedOnThrow(() => chain().talkTurnOwed(card));
+        return owed.ok ? { ok: true as const, owed: owed.owed } : { ok: false as const, code: owed.code };
+      },
+      requestProof: (request) => this.requestProof({ ...request, account: this.account() }),
+    };
+  }
+
   /** This phone's part in its person's chats, one for as long as this device is: undefined where it has no part in the talk keys they are sealed with. */
   phoneChats(): PhoneChats | undefined {
     const maker = this.#lineMaker();
@@ -3068,8 +3119,9 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       id: this.id,
       core: this.#crypto,
       account: () => this.account(),
-      sealChats: (name, slot, plaintext) => this.sealChats(name, slot, plaintext),
-      openChats: (name, slot, envelope) => this.openChats(name, slot, envelope),
+      // a native core answers at once: the promise is settled already, as a browser's key page's is once its answer comes
+      sealChats: async (name, slot, plaintext) => this.sealChats(name, slot, plaintext),
+      openChats: async (name, slot, envelope) => this.openChats(name, slot, envelope),
       rotations: () => this.#openedChain().state().rotations,
       checkOwnCard: (card) => {
         const checked = refusedOnThrow(() => this.#openedChain().verifyOwnTalkCard(card));
@@ -3081,7 +3133,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
         const line = refusedOnThrow(() => ({ ok: true as const, known: borne({ chain: this.#openedChain(), heads: this.#heads }, statements) }));
         return line.ok ? line.known : undefined;
       },
-      openTalk: (record) => {
+      openTalk: async (record) => {
         const opened = refusedOnThrow(() => maker.openTalk({ chain: this.#openedChain(), ...record, seen: null }));
         if (!opened.ok) {
           return undefined;
@@ -3091,33 +3143,34 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
         const chain = (): BundleChain => this.#openedChain();
         return {
           keys,
-          openKeySet: (input) => refusedOnThrow(() => talk.openKeySet(input)),
-          openMessage: (input) => refusedOnThrow(() => talk.openMessage(input)),
-          makeKeySet: (input) => refusedOnThrow(() => talk.makeKeySet({ ...input, chain: chain() })),
-          sealMessage: (input) => refusedOnThrow(() => talk.sealMessage({ ...input, chain: chain() })),
-          makeRemoval: (input) => refusedOnThrow(() => talk.makeRemoval({ ...input, chain: chain() })),
-          makeCardEntries: (input) => refusedOnThrow(() => talk.makeCardEntries({ ...input, chain: chain() })),
-          makeAlert: (input) => refusedOnThrow(() => talk.makeAlert({ ...input, chain: chain() })),
-          sealAlertKeys: (input) => refusedOnThrow(() => talk.sealAlertKeys({ ...input, chain: chain() })),
+          openKeySet: async (input) => refusedOnThrow(() => talk.openKeySet(input)),
+          openMessage: async (input) => refusedOnThrow(() => talk.openMessage(input)),
+          makeKeySet: async (input) => refusedOnThrow(() => talk.makeKeySet({ ...input, chain: chain() })),
+          sealMessage: async (input) => refusedOnThrow(() => talk.sealMessage({ ...input, chain: chain() })),
+          makeRemoval: async (input) => refusedOnThrow(() => talk.makeRemoval({ ...input, chain: chain() })),
+          makeCardEntries: async (input) => refusedOnThrow(() => talk.makeCardEntries({ ...input, chain: chain() })),
+          makeAlert: async (input) => refusedOnThrow(() => talk.makeAlert({ ...input, chain: chain() })),
+          sealAlertKeys: async (input) => refusedOnThrow(() => talk.sealAlertKeys({ ...input, chain: chain() })),
           // a group's calls only on a core that knows them (change `groups`): an older one has none of the operations
           ...((this.#crypto.coreVersion ?? 0) >= GROUPS_CORE
             ? {
                 group: {
-                  makeGroup: (input) => refusedOnThrow(() => talk.makeGroup({ ...input, chain: chain() })),
-                  makeMemberEntry: (input) => refusedOnThrow(() => talk.makeMemberEntry({ ...input, chain: chain() })),
-                  makeGroupKeySet: (input) => refusedOnThrow(() => talk.makeKeySet({ ...input, chain: chain() })),
-                  openGroupKeySet: (input) => refusedOnThrow(() => talk.openKeySet(input)),
-                  sealGroupMessage: (input) => refusedOnThrow(() => talk.sealMessage({ ...input, chain: chain() })),
-                  openInvite: (input) => refusedOnThrow(() => talk.openInvite(input)),
-                  openGroupName: (input) => refusedOnThrow(() => talk.openGroupName(input)),
-                  openMemberName: (input) => refusedOnThrow(() => talk.openMemberName(input)),
+                  makeGroup: async (input) => refusedOnThrow(() => talk.makeGroup({ ...input, chain: chain() })),
+                  makeMemberEntry: async (input) => refusedOnThrow(() => talk.makeMemberEntry({ ...input, chain: chain() })),
+                  makeGroupKeySet: async (input) => refusedOnThrow(() => talk.makeKeySet({ ...input, chain: chain() })),
+                  openGroupKeySet: async (input) => refusedOnThrow(() => talk.openKeySet(input)),
+                  sealGroupMessage: async (input) => refusedOnThrow(() => talk.sealMessage({ ...input, chain: chain() })),
+                  makeGroupAlert: async (input) => refusedOnThrow(() => talk.makeGroupAlert({ ...input, chain: chain() })),
+                  openInvite: async (input) => refusedOnThrow(() => talk.openInvite(input)),
+                  openGroupName: async (input) => refusedOnThrow(() => talk.openGroupName(input)),
+                  openMemberName: async (input) => refusedOnThrow(() => talk.openMemberName(input)),
                 },
               }
             : {}),
           drop: () => talk.drop(),
         };
       },
-      requestProof: (request) => this.requestProof(request),
+      requestProof: async (request) => this.requestProof(request),
     };
     return this.#phoneChats;
   }
@@ -3921,6 +3974,22 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   #strands(chain: BundleChain, line: OnLine | undefined, device: Uint8Array | undefined): string | undefined {
     const unsigned = unsignedWhy(line);
     return unsigned !== undefined && device !== undefined && this.#trustedHere() && this.#listsTrusted(chain, device) ? unsigned : undefined;
+  }
+
+  /** The web entries the last head lists, each with its `until` and the time of the earliest head of the run of heads up to the last that lists it. */
+  #webSince(): { readonly id: Uint8Array; readonly until: number; readonly since: number }[] {
+    const decoded = this.#heads.map((head) => this.#crypto.decodeObject("bundle", head));
+    const atOf = (at: number): number => {
+      const head = decoded[at];
+      return head?.ok === true && typeof head.object.at === "number" ? head.object.at : 0;
+    };
+    return [...webEntriesOf(decoded.at(-1) ?? { ok: false })].map(([id, until]) => {
+      let from = decoded.length - 1;
+      while (from > 0 && webEntriesOf(decoded[from - 1] ?? { ok: false }).has(id)) {
+        from -= 1;
+      }
+      return { id: decodeBase64url(id) ?? new Uint8Array(), until, since: atOf(from) };
+    });
   }
 
   /** The web entries the last head lists, by id (base64url), with each one's `until`: read from the head as signed, which the chain's typed view leaves out. */

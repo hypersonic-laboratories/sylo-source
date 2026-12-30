@@ -61,6 +61,16 @@ comes in at build time (`--api`, the same address the app's own staging build is
   `{ v: 1, id, ask: "holds_run", run }`, which the app answers with a `holds_run` request carrying `held` (no answer in 2 seconds is "not
   held"). A message from any origin but the app's, or any window but the page's parent, is ignored and never answered. An answer is built
   from those members alone, so nothing else a result might carry is cloned across.
+- **A browser's chats** (`src/page/chats-protocol.ts`, `src/page/chats.ts`; client protocol rule 1176, crypto objects rules 389 and 390, the
+  chats spec's rule 55): the closed list of chat ops, each read member by member and answered only while the page is unlocked and holds talk
+  secrets (`locked`, or `no_chats`): `talk_numbers` (each held number's `rotations`, `n`, `pk` and `spk`), `talk_open` (up to 100 opens under
+  one number: a key set, a message, a group's invite, its names and a member's name, each answered on its own), `talk_make` (a key set, a
+  message, an alert, a group's alert, a removal and a card entry that brings the other person's card, under the account's newest card, which
+  the page checks on its own chain), `chats_seal` and `chats_open` (a device-cache envelope of the app's store of chats, crypto objects rule 199, sealed and
+  opened by the core under the current `vault` epoch for this device's own id and the slot the app names; `unsupported` on a module without
+  that seal), and `chat_proof` (a request proof for one of the four routes of the account's own object, and no
+  other target). Nothing else is made: no `own` card entry, no chat's first entries, no member entry. An answer carries what was opened or made,
+  as base64url, and crosses as plain values only; never `t`, a chat's secret or any key (`chats.test.ts` looks for `t`'s bytes in every message).
 - **The join** (`src/page/join.ts`, `src/page/relay.ts`): the person's click turns the passkey on (a fresh random user handle; the PRF over
   the `unlock` salt alone), the sheet shows the pairing code and the person types it on their phone, the phone approves, and a second click
   confirms with the passkey. The page makes every call to the backend and the edge itself (D4); the code, lookup, share, ticket and boxes
@@ -79,8 +89,16 @@ comes in at build time (`--api`, the same address the app's own staging build is
   next boot.
 - **Keys at rest** (`src/page/key-page.ts`, `device.ts`): the device's id in the clear; the credential id, the recipient secret and the scope
   secrets sealed with the crypto core's `RestKey`s (ChaCha20-Poly1305 under HKDF of the PRF output and the entry's id: the `vault` scope's
-  secrets under the `vault` purpose, the rest under `unlock`). The PRF output is wiped as soon as the keys are derived; they stay in the core
-  behind handles and are dropped at lock. The background key is a WebCrypto key the page made, not extractable. A key just derived is held only at the end of a ceremony no lock overtook: on a refusal,
+  secrets under the `vault` purpose, the rest under `unlock`). On a module of core 7 the same output makes a third key, of the purpose `talk`:
+  at the unlock the page opens the talk secrets it kept (`sealed-talk`), reads its talk wraps (`get_talk_wraps`), opens each one it doesn't
+  hold and keeps it sealed the same way. Once it has held talk secrets, an answer with no wrap at all wipes them and writes `talk-refused`, the
+  device's id, after which it takes no wrap for that id again (rule 389); a browser never given chats takes the first wraps it is served, and
+  the same browser paired again is a new device, whose id no refusal names. An answer that isn't one (the network, production's `closed`)
+  changes nothing. `talk-newest` keeps the highest number of any own talk card that passed `verify_own_talk_card` on the page's chain: no make
+  goes under a lower one, after any lock or reload, and only a checked card raises it. At the unlock and before each make the page also reads
+  the account's newest talk card itself (`get_person` for its own account, backend API rules 148 and 237; a read stands for 10 seconds),
+  checks it the same way and refuses any card older than it; a read that fails, or a card that doesn't pass, leaves the mark alone to refuse, as before. The PRF output is wiped as soon as the keys are derived; they stay in the core
+  behind handles and are dropped at lock, the talk handles and every chat secret they opened among them. The background key is a WebCrypto key the page made, not extractable. A key just derived is held only at the end of a ceremony no lock overtook: on a refusal,
   a throw (the store's) or a lock (`locked`), it is dropped. A lock drops it where it stands, even mid-ceremony: the ceremony checks the lock
   after each await and opens nothing after one, and the page is free for the next ceremony at once, however long the store takes. A key is
   held only while the store still names the device it was derived for: the page locks when the store says it is lost, and whenever the

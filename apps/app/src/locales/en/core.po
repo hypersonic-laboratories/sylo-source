@@ -2775,7 +2775,11 @@ msgid "Changed files"
 msgstr "Changed files"
 
 #: src/apps/code/PanelDock.web.tsx
+msgid "Changes"
+msgstr "Changes"
+
 #: src/features/hands/words.ts
+msgctxt "an app may change files without asking"
 msgid "Changes"
 msgstr "Changes"
 
@@ -2811,6 +2815,10 @@ msgstr "chats"
 #: src/features/hub/words.ts
 msgid "Chats"
 msgstr "Chats"
+
+#: src/core/pairing/words.ts
+msgid "Chats with people"
+msgstr "Chats with people"
 
 #: src/apps/code/readiness.ts
 msgid "Check again"
@@ -3102,9 +3110,13 @@ msgid "Clover"
 msgstr "Clover"
 
 #: src/apps/registry.ts
-#: src/core/auth/sign-in-screen.tsx
 #: src/features/hub/words.ts
 #: src/nav/tab-table.ts
+msgid "Code"
+msgstr "Code"
+
+#: src/core/auth/sign-in-screen.tsx
+msgctxt "a one-time code you were sent"
 msgid "Code"
 msgstr "Code"
 
@@ -3586,6 +3598,7 @@ msgid "Create section"
 msgstr "Create section"
 
 #: src/apps/code/thread/stepGroup.ts
+msgctxt "a step a coding session took"
 msgid "Created"
 msgstr "Created"
 
@@ -4422,6 +4435,7 @@ msgid "Having trouble"
 msgstr "Having trouble"
 
 #: src/features/routines/default-words.ts
+msgctxt "a routine's name"
 msgid "Heads-up"
 msgstr "Heads-up"
 
@@ -5124,6 +5138,10 @@ msgstr "It skips its times until you resume it. It stays signed."
 #: src/core/pairing/words.ts
 msgid "It stays on your account for {days} days and locks after 15 minutes without use. You can renew it from your phone or remove it any time in Devices."
 msgstr "It stays on your account for {days} days and locks after 15 minutes without use. You can renew it from your phone or remove it any time in Devices."
+
+#: src/core/devices/words.ts
+msgid "It stays on your account, and it can still open the messages sent before this, even ones it hasn't loaded yet. It can't read what's sent once each chat moves to new keys. To cut it off completely, remove it."
+msgstr "It stays on your account, and it can still open the messages sent before this, even ones it hasn't loaded yet. It can't read what's sent once each chat moves to new keys. To cut it off completely, remove it."
 
 #: src/core/pairing/words.ts
 msgid "It stays until you end it. Any of your devices can end it. You can rename it in Settings, Devices."
@@ -6177,8 +6195,16 @@ msgid "Never trashes"
 msgstr "Never trashes"
 
 #: src/apps/code/ChangesPane.web.tsx
+msgid "New"
+msgstr "New"
+
 #: src/apps/code/CodeApp.tsx
+msgctxt "start a new coding session"
+msgid "New"
+msgstr "New"
+
 #: src/apps/pod/UpdateSheet.tsx
+msgctxt "what an update adds"
 msgid "New"
 msgstr "New"
 
@@ -6662,6 +6688,7 @@ msgid "now"
 msgstr "now"
 
 #: src/features/installed/InstalledItemScreen.tsx
+msgctxt "how it stands now"
 msgid "Now"
 msgstr "Now"
 
@@ -7348,6 +7375,7 @@ msgid "phone"
 msgstr "phone"
 
 #: src/apps/code/BrowserPanel.web.tsx
+msgctxt "a screen size"
 msgid "Phone"
 msgstr "Phone"
 
@@ -7421,6 +7449,7 @@ msgid "Pinned"
 msgstr "Pinned"
 
 #: src/features/installed/InstalledItemScreen.tsx
+msgctxt "where it shows in the app"
 msgid "Place"
 msgstr "Place"
 
@@ -7827,6 +7856,7 @@ msgid "Remove your bucket first. Files kept there can't move with your Sylo yet.
 msgstr "Remove your bucket first. Files kept there can't move with your Sylo yet."
 
 #: src/apps/code/ChangesPane.web.tsx
+msgctxt "a line taken out of a file"
 msgid "Removed"
 msgstr "Removed"
 
@@ -7915,6 +7945,7 @@ msgid "Replying to: {title}"
 msgstr "Replying to: {title}"
 
 #: src/features/hub/words.ts
+msgctxt "a written report"
 msgid "Report"
 msgstr "Report"
 
@@ -9444,6 +9475,10 @@ msgstr "Sylo then asks to connect, and you approve it here. No code to type."
 msgid "Sylo was moved after it opened. Quit it and open it again to update."
 msgstr "Sylo was moved after it opened. Quit it and open it again to update."
 
+#: src/core/devices/words.ts
+msgid "Sylo will finish this shortly. To cut it off now, remove this browser."
+msgstr "Sylo will finish this shortly. To cut it off now, remove this browser."
+
 #: src/core/rotation/words.ts
 msgid "Sylo will make new recovery words and show them once this is done. Your old words stop working."
 msgstr "Sylo will make new recovery words and show them once this is done. Your old words stop working."
@@ -9474,6 +9509,18 @@ msgstr "Tablet"
 msgid "Tabs"
 msgstr "Tabs"
 
+#: src/core/devices/words.ts
+msgid "Take back chats"
+msgstr "Take back chats"
+
+#: src/core/devices/words.ts
+msgid "Take back chats from this browser?"
+msgstr "Take back chats from this browser?"
+
+#: src/core/devices/words.ts
+msgid "Take chats back"
+msgstr "Take chats back"
+
 #: src/features/background/BrowserPreview.tsx
 #: src/features/background/footer.ts
 msgid "Take control"
@@ -9486,6 +9533,10 @@ msgstr "Take control again"
 #: src/features/installed/model.ts
 msgid "Take your messages at any time, while work is running"
 msgstr "Take your messages at any time, while work is running"
+
+#: src/core/devices/words.ts
+msgid "Taking chats back didn't finish. Try again, or remove this browser to cut it off."
+msgstr "Taking chats back didn't finish. Try again, or remove this browser to cut it off."
 
 #: src/features/hub/words.ts
 msgid "Tap one to try it."
@@ -10247,6 +10298,10 @@ msgstr "This browser can't run what Sylo's login needs. Try another browser."
 #: src/core/companion/login-words.ts
 msgid "This browser dropped its login, as it does when its disk is full or its site data is cleared. Log in again."
 msgstr "This browser dropped its login, as it does when its disk is full or its site data is cleared. Log in again."
+
+#: src/core/pairing/words.ts
+msgid "This browser gets your chats too. Once it's unlocked it can read and send in them, and a browser extension allowed on that page can read them while it's unlocked."
+msgstr "This browser gets your chats too. Once it's unlocked it can read and send in them, and a browser extension allowed on that page can read them while it's unlocked."
 
 #: src/core/companion/storage-notice.ts
 #: src/session/StorageNotice.tsx
@@ -11317,6 +11372,7 @@ msgid "used"
 msgstr "used"
 
 #: src/apps/code/thread/stepGroup.ts
+msgctxt "a step a coding session took"
 msgid "Used"
 msgstr "Used"
 
