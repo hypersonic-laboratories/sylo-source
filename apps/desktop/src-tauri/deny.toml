@@ -129,7 +129,7 @@ include-workspace = true
 #   (its permission files and its page script's path, through tauri-plugin), and this app's,
 #   sylo-desktop, which runs tauri-build on tauri.conf.json (and on Windows compiles the icon and manifest into the executable);
 # - probing the compiler, target or system for what to compile, or generating code: anyhow, cairo-sys-rs, camino, cookie, crc32fast, crossbeam-utils,
-#   erased-serde, field-offset, generic-array, getrandom, gio, gtk, httparse, icu_normalizer_data, icu_properties_data, indexmap, jni-sys, libc,
+#   erased-serde, generic-array, getrandom, gio, gtk, httparse, icu_normalizer_data, icu_properties_data, indexmap, jni-sys, libc,
 #   memoffset, muda, objc2, objc2-exception-helper, parking_lot_core, proc-macro-error, proc-macro-error-attr, proc-macro2, quote, rustix,
 #   rustversion, schemars, selectors, serde, serde_core, serde_json, swift-rs, syn, target-lexicon, thiserror, tray-icon, typeid, vswhom-sys,
 #   wasm-bindgen, wasm-bindgen-shared, web_atoms, webview2-com-sys, winapi, winapi-i686-pc-windows-gnu, winapi-x86_64-pc-windows-gnu, wit-bindgen,
@@ -147,7 +147,6 @@ allow-build-scripts = [
   "crossbeam-utils@0.8.23",
   "curve25519-dalek@5.1.0",
   "erased-serde@0.4.10",
-  "field-offset@0.3.6",
   "gdk-pixbuf-sys@0.18.0",
   "gdk-sys@0.18.2",
   "gdkx11-sys@0.18.2",

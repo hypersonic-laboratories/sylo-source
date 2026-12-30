@@ -537,7 +537,7 @@
     "rfc6979": "Deterministic ECDSA nonces (RFC 6979), under ecdsa's signing. Ships on every platform, in the crypto core; used by ecdsa.",
     "ring": "Cryptographic primitives, the provider under rustls: key exchange, AEAD and certificate signature checks for the updater's HTTPS. TLS only, never Sylo's own crypto. Ships on every platform; used by rustls and rustls-webpki.",
     "rustc-hash": "A speedy, non-cryptographic hashing algorithm used by rustc. Build time only; used by selectors.",
-    "rustc_version": "A library for querying the version of a installed rustc compiler. Build time only; used by derive_more-impl, embed-resource and field-offset among others.",
+    "rustc_version": "A library for querying the version of a installed rustc compiler. Build time only; used by derive_more-impl, embed-resource and jni-macros among others.",
     "rustix": "Safe Rust bindings to POSIX/Unix/Linux/Winsock-like syscalls. Ships on macOS and Linux only; used by tempfile and xattr, under the updater; no code of ours calls it.",
     "rustls": "Rustls is a modern TLS library written in Rust. Ships on every platform; used by hyper-rustls, reqwest and rustls-platform-verifier among others: the updater's HTTPS client, with ring as its provider.",
     "rustls-native-certs": "Reads the system's root certificates for rustls. Ships on Linux only; used by rustls-platform-verifier, which trusts the distribution's roots there.",
@@ -719,5 +719,7 @@
     "zune-jpeg": "A fast, correct and safe jpeg decoder. Ships on every platform, in the host's PDF check; used by hayro-syntax."
   },
   "cargoReleaseAgeExclude": {},
-  "cargoDesktopReleaseAgeExclude": {}
+  "cargoDesktopReleaseAgeExclude": {
+    "field-offset@0.3.8": "0.3.2 to 0.3.7 are yanked on crates.io (0.3.6, which the lock held, among them), and 0.3.8, the soundness fixes' release, was published 2026-12-27. The only aged releases left, 0.3.0 and 0.3.1 (2020), predate those fixes and would bring memoffset 0.5 and rustc_version 0.2 into the lock. Remove once it has aged (2027-01-03)."
+  }
 }
