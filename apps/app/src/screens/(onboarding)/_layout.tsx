@@ -5,8 +5,8 @@
  * Every screen sets the canvas background so the push never shows a grey frame.
  * A step whose swipe back is off has no way back on Android's Back either (features/onboarding/no-way-back.tsx): it does the step's own Back, or nothing.
  */
-import { type Href, Redirect, Stack, useGlobalSearchParams, useSegments } from "expo-router";
-import { useState } from "react";
+import { type Href, Redirect, router, Stack, useGlobalSearchParams, useSegments } from "expo-router";
+import { useEffect, useState } from "react";
 
 import { MOCK } from "@/api/config";
 import { useReducedMotion, useTheme } from "@/design";
@@ -15,9 +15,10 @@ import { HIDDEN_ONBOARDING_ROUTES, HIDDEN_WHERE_PAGES, SAMPLE_DEV_STATE_PAGES } 
 import { NoWayBack } from "@/features/onboarding/no-way-back";
 import { noteWalk, StepFade } from "@/features/onboarding/StepFade";
 import { WindowDrag } from "@/features/onboarding/WindowDrag";
-import { eggIsBehind, pagesInView, walkIsBehind, whereIsBehind } from "@/features/onboarding/walk-behind";
+import { eggIsBehind, joinIsDue, pagesInView, walkIsBehind, whereIsBehind } from "@/features/onboarding/walk-behind";
 import { movingFromSettings } from "@/features/onboarding/where/go";
 import { useWideStep } from "@/features/onboarding/wide";
+import { sessionPhase, useSession } from "@/session/session";
 import { entryRoute, useOnboarding } from "@/state/onboarding";
 import { detailOptions } from "@/ui/DetailSheet";
 
@@ -50,7 +51,14 @@ export default function OnboardingLayout() {
   const { state } = useGlobalSearchParams<{ state?: string }>();
   const devState =
     __DEV__ && MOCK && typeof state === "string" && (SAMPLE_DEV_STATE_PAGES.has(page ?? "") || (page === "keys" && keys?.isKeysDevState(state) === true));
+  const isJoining = useSession((s) => sessionPhase(s) === "join");
   const opens = entryRoute({ onboarded, consentedAt });
+  // this device was removed from the account, learnt on a later step: joining comes first again. The page in view is replaced with the stack still
+  // drawn: a Redirect in the stack's place takes it from under that page, and the app then goes round its start with no end
+  const isJoinDue = joinIsDue(page, isJoining, typeof state === "string");
+  useEffect(() => {
+    if (isJoinDue) router.replace(opens as Href);
+  }, [isJoinDue, opens]);
   if (page && HIDDEN_ONBOARDING_ROUTES.has(page) && !devState) return <Redirect href={opens as Href} />;
   // the computer's setup pages, where the computer is Coming soon: a typed /where/setup lands where the walk is, never on a setup
   const wherePage = page === "where" ? subPage : undefined;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { eggIsBehind, pagesInView, walkIsBehind, whereIsBehind } from "./walk-behind.ts";
+import { eggIsBehind, joinIsDue, pagesInView, walkIsBehind, whereIsBehind } from "./walk-behind.ts";
 
 const PAGES = [
   "arrival",
@@ -39,6 +39,23 @@ describe("an onboarding page once the app opens on Chat", () => {
   test("leaves a dev state, and no page at all, alone", () => {
     expect(walkIsBehind("egg", "/chat", true)).toBe(false);
     expect(walkIsBehind(undefined, "/chat", false)).toBe(false);
+  });
+});
+
+describe("a page past joining, once this device turns out not to be on the account", () => {
+  test("gives way to joining: consent, where, the egg, Make it yours and every other step", () => {
+    for (const page of ["arrival", "keys", "recovery-words", "computer-words", "where", "consent", "egg", "name", "autonomy"])
+      expect(joinIsDue(page, true, false), page).toBe(true);
+  });
+
+  test("is never the ways to join themselves, nor signing in, which goes on by itself", () => {
+    for (const page of ["new-device", "join", "sign-in", "verify"]) expect(joinIsDue(page, true, false), page).toBe(false);
+  });
+
+  test("leaves a device on the account, a dev state, and no page at all, alone", () => {
+    expect(joinIsDue("consent", false, false)).toBe(false);
+    expect(joinIsDue("consent", true, true)).toBe(false);
+    expect(joinIsDue(undefined, true, false)).toBe(false);
   });
 });
 

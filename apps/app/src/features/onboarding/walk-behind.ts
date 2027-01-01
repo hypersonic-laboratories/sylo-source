@@ -31,6 +31,17 @@ export function whereIsBehind(page: string | undefined, leftOnArrival: boolean, 
   return page === "where" && leftOnArrival && openFor === "walk" && !devState;
 }
 
+/** The pages a person may be on while this device still has to join the account: the two ways to join, and signing in, which goes on by itself. */
+const WHILE_JOINING: ReadonlySet<string> = new Set(["new-device", "join", "sign-in", "verify"]);
+
+/**
+ * Whether a page is past joining on a device that turned out not to be on the account: another device removed it, which it may learn only once the
+ * person is on a later step (consent, the egg). No such step can go through from there, so the layout sends them to where joining opens.
+ */
+export function joinIsDue(page: string | undefined, isJoining: boolean, devState: boolean): boolean {
+  return page !== undefined && isJoining && !WHILE_JOINING.has(page) && !devState;
+}
+
 /**
  * Why the pages under (onboarding) are open: the walk, or a move to a computer begun from Pod once the walk is over (where/go.ts
  * `moveFromSettings`), which the `where` pages serve and no other step does.

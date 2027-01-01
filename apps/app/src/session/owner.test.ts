@@ -44,6 +44,17 @@ const world = vi.hoisted(() => ({
   // how each launch had the device look for purged accounts, whether the one it was on is gone, and whether that waits to be told
   sweeps: [] as { signedIn: boolean }[],
   sweptOwn: false,
+  // whether the walk is over, each look at this device's standing, what the device list tells of a removal with, and who hears the app come back
+  over: false,
+  lookAgain: vi.fn<() => void>(),
+  onRemoved: undefined as undefined | (() => void),
+  isRemoved: false,
+  standingSources: undefined as undefined | { isRemoved?: () => Promise<boolean> },
+  // what the words' join tells once it is done, and what is told of it: the standing and the device list
+  onJoined: undefined as undefined | (() => void),
+  joined: [] as string[],
+  offline: false,
+  presence: new Set<(event: string) => void>(),
 }));
 
 /** A value that is every export and every call: for the modules the owner wires and these tests do not read. */
@@ -148,6 +159,7 @@ vi.mock("@/core/auth/credentials", () => ({
       backendToken: () => (source.calls += 1),
       edgeToken: () => {
         world.log.push("edge.token");
+        if (world.offline) throw new Error("offline");
         return (source.calls += 1);
       },
       renewAhead: () => (source.calls += 1),
@@ -197,6 +209,11 @@ vi.mock("@/core/device/this-device", () => ({
         return undefined;
       },
       cache: () => world.deviceCache(),
+      isRemoved: async () => world.isRemoved,
+      recovery: (_token: unknown, onJoined: () => void) => {
+        world.onJoined = onJoined;
+        return {};
+      },
       sealedView: undefined,
       lock: undefined,
       remote: undefined,
@@ -244,13 +261,14 @@ vi.mock("@/core/server/pin", () => ({
 }));
 vi.mock("@/core/auth/use-phone-step", () => ({ phoneStep: () => ({ gate: "none", check: undefined, verified: async () => "ok" }) }));
 vi.mock("@/core/recovery/standing", () => ({
-  standingOf: (h: import("./host").Hooks, { user }: { user: string | undefined }) => {
+  standingOf: (h: import("./host").Hooks, { user, sources }: { user: string | undefined; sources: undefined | { isRemoved?: () => Promise<boolean> } }) => {
+    world.standingSources = sources;
     const [known, setKnown] = h.state<string | undefined>(undefined);
     h.effect(() => {
       world.standingSetters.push({ user, set: setKnown });
       if (user !== undefined) setKnown("on");
     }, [user]);
-    return { standing: user === undefined ? "unknown" : (known ?? "checking"), joined: () => undefined };
+    return { standing: user === undefined ? "unknown" : (known ?? "checking"), joined: () => void world.joined.push("standing"), lookAgain: world.lookAgain };
   },
 }));
 vi.mock("@/core/chat/use-chat", () => ({
@@ -265,7 +283,7 @@ vi.mock("@/core/chat/use-chat", () => ({
       if (store === undefined) return;
       const chat = world.chats.at(-1);
       chat?.start();
-      void input?.token?.();
+      void Promise.resolve(input?.token?.()).catch(() => undefined);
       return () => {
         world.log.push("chat.stop");
         chat?.stop();
@@ -280,8 +298,12 @@ const core = (name: string) => {
   return made;
 };
 vi.mock("@/core/devices/use-devices", () => ({
-  devicesCore: (h: import("./host").Hooks, input: { sessions: unknown }) => {
-    const made = h.memo(() => (input.sessions === undefined ? undefined : core("devices")), [input.sessions]);
+  devicesCore: (h: import("./host").Hooks, input: { sessions: unknown; onRemoved?: () => void }) => {
+    world.onRemoved = input.onRemoved;
+    const made = h.memo(
+      () => (input.sessions === undefined ? undefined : Object.assign(core("devices"), { joined: async () => void world.joined.push("devices") })),
+      [input.sessions],
+    );
     h.effect(() => (made === undefined ? undefined : () => made.dispose()), [made]);
     return made;
   },
@@ -335,7 +357,14 @@ vi.mock("@/core/diagnostics/app-log", () => ({ appLog: { record: () => undefined
 
 vi.mock("@/auth/endSession", () => ghost.module());
 vi.mock("@/boot/keep/app", () => ghost.module());
-vi.mock("@/core/app-presence-platform", () => ghost.module());
+vi.mock("@/core/app-presence-platform", () => ({
+  appPresence: {
+    subscribe: (listener: (event: string) => void) => {
+      world.presence.add(listener);
+      return () => world.presence.delete(listener);
+    },
+  },
+}));
 vi.mock("@/core/auth/account-facts", () => ghost.module());
 vi.mock("@/core/auth/pending-sign-in", () => ({
   forgetPendingSignIn: async (store: { server?: true }) => {
@@ -470,7 +499,10 @@ vi.mock("@/features/web-device/locked-keys", () => ghost.module());
 vi.mock("@/features/web-device/locked-relay", () => ghost.module());
 vi.mock("@/features/web-device/use-key-page", () => ghost.module());
 vi.mock("@/presence/looks", () => ghost.module());
-vi.mock("@/state/onboarding", () => ghost.module());
+vi.mock(
+  "@/state/onboarding",
+  () => new Proxy(ghost.module() as object, { get: (rest, key) => (key === "onboardingOver" ? () => world.over : Reflect.get(rest, key)) }),
+);
 vi.mock("@/state/shell", () => ghost.module());
 
 const A = { kind: "session", session: "session-a", user: "user-a" } as const;
@@ -655,6 +687,66 @@ describe("what is wiped, and whether it is known that the person is gone", () =>
       await launch(A);
       expect(world.closes).toEqual([{ wipe: true, isUnsure }]);
     }
+  });
+});
+
+describe("this device found removed from the account", () => {
+  beforeEach(() => {
+    world.over = false;
+    world.offline = false;
+    world.isRemoved = false;
+    world.presence.clear();
+  });
+
+  it("has its standing looked at again while the person is on the way in, as it is found and as they come back", async () => {
+    const { sessionOwner } = await launch(A);
+    world.lookAgain.mockClear();
+    world.onRemoved?.();
+    expect(world.lookAgain).toHaveBeenCalledTimes(1);
+    for (const event of ["hidden", "away", "back", "front"]) for (const listener of world.presence) listener(event);
+    expect(world.lookAgain).toHaveBeenCalledTimes(3);
+    sessionOwner.signOut();
+    for (const listener of world.presence) listener("front");
+    expect(world.lookAgain).toHaveBeenCalledTimes(4);
+  });
+
+  it("is asked of the device itself, so its standing knows of the removal", async () => {
+    await launch(A);
+    for (const isRemoved of [true, false]) {
+      world.isRemoved = isRemoved;
+      expect(await world.standingSources?.isRemoved?.()).toBe(isRemoved);
+    }
+  });
+
+  it("has its standing looked at again as the chat is given a token, which is the connection's return, and not as one is refused it", async () => {
+    world.offline = true;
+    await launch(A);
+    const input = (world.chats.at(-1) as unknown as { input: { token: () => Promise<unknown> } }).input;
+    world.lookAgain.mockClear();
+    await expect(input.token()).rejects.toThrow("offline");
+    expect(world.lookAgain).not.toHaveBeenCalled();
+    world.offline = false;
+    await input.token();
+    expect(world.lookAgain).toHaveBeenCalledTimes(1);
+    world.over = true;
+    await input.token();
+    expect(world.lookAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the standing and the device list once it joined again with the words", async () => {
+    await launch(A);
+    world.joined.length = 0;
+    world.onJoined?.();
+    expect(world.joined).toEqual(["standing", "devices"]);
+  });
+
+  it("leaves an app that is open as it is: Settings tells of the removal there, and erases", async () => {
+    await launch(A);
+    world.lookAgain.mockClear();
+    world.over = true;
+    world.onRemoved?.();
+    for (const listener of world.presence) listener("front");
+    expect(world.lookAgain).not.toHaveBeenCalled();
   });
 });
 

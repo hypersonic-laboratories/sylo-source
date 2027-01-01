@@ -106,9 +106,15 @@ export interface ThisDevice {
   readonly enroll: Enroll;
   /**
    * Makes the device this phone keeps for `account` (base64url) the current one, setting the current one aside for its own account: true when
-   * this device is that account's now, false when the phone keeps none for it, which then joins with the recovery words.
+   * this device is that account's now, false when the phone keeps none for it, which then joins with the recovery words. One another device
+   * removed is taken only when the phone keeps no other for the account.
    */
   useAccount(account: string): Promise<boolean>;
+  /**
+   * Whether another device removed this one, as the chain it verified told it (core/devices/removed.ts). Never one that made a rotation it still has
+   * to see through, or that its own rotation kept: that is the account's device under a new id.
+   */
+  isRemoved(): Promise<boolean>;
   /**
    * What signs sessions for your Sylo, writing each intent to the Unlock Log with the person's backend token, and approvals of its cards, or
    * undefined where this device can't sign, or isn't the account's the token names: a sealed Sylo then stays asleep for it.
@@ -597,6 +603,32 @@ export function thisDevice(
     }
     await shelve(store, encodeBase64url(device.account()), (slot) => device.keepAt(slot));
   };
+  const wasRemoved = async (device: AppDevice): Promise<boolean> => {
+    if ((await removedAt(store, device.id)) === undefined) {
+      return false;
+    }
+    const own = device.devices();
+    return (await own.rotation?.()?.pending()) === undefined && own.keptByRotation?.() !== true;
+  };
+  /** As `wasRemoved`, where one that can't be told now (a store or a kept rotation that won't be read) counts as not removed. */
+  const knownRemoved = (device: AppDevice): Promise<boolean> => wasRemoved(device).catch(() => false);
+  /** The device kept aside for `account`: the newest nobody removed, or the newest removed one where there is no other. */
+  const asideFor = async (account: string): Promise<{ readonly kept: AppDevice; readonly slot: string; readonly isRemoved: boolean } | undefined> => {
+    let removed: { readonly kept: AppDevice; readonly slot: string; readonly isRemoved: true } | undefined;
+    for (const slot of await slotsOf(store, account)) {
+      const kept = await keptFor(slot, account);
+      if (kept !== undefined && !(await knownRemoved(kept))) {
+        removed?.kept.close();
+        return { kept, slot, isRemoved: false };
+      }
+      if (removed === undefined && kept !== undefined) {
+        removed = { kept, slot, isRemoved: true };
+      } else {
+        kept?.close();
+      }
+    }
+    return removed;
+  };
   /** Makes `next` the current device in place of `before`, which is set aside. */
   const takeUp = async (next: AppDevice, before: AppDevice | undefined, isInUse: boolean): Promise<void> => {
     await setAside(before, isInUse);
@@ -867,19 +899,24 @@ export function thisDevice(
     useAccount: (account) =>
       inTurn(async () => {
         const before = await open();
-        if (before !== undefined && encodeBase64url(before.account()) === account) {
+        const isOwn = before !== undefined && encodeBase64url(before.account()) === account;
+        if (isOwn && !(await knownRemoved(before))) {
           return true;
         }
-        for (const slot of await slotsOf(store, account)) {
-          const kept = await keptFor(slot, account);
-          if (kept !== undefined) {
-            await takeUp(kept, before, before !== undefined && (await holdsAccount(before)));
-            await unshelve(store, slot);
-            return true;
-          }
+        const aside = await asideFor(account);
+        // with none but removed ones, the current one stays, or the newest is taken up: the device list tells of it and erases it
+        if (aside === undefined || (isOwn && aside.isRemoved)) {
+          aside?.kept.close();
+          return isOwn;
         }
-        return false;
+        await takeUp(aside.kept, before, before !== undefined && (await holdsAccount(before)));
+        await unshelve(store, aside.slot);
+        return true;
       }),
+    isRemoved: async () => {
+      const device = await open();
+      return device !== undefined && (await wasRemoved(device));
+    },
     serverCore: () => current.serverCore(),
     signer: async (backendToken) => {
       if (apiOrigin === undefined || backendToken === undefined) {
