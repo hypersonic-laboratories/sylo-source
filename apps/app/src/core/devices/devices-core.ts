@@ -844,6 +844,19 @@ export class DevicesCore {
     void this.#inTurn(() => look().catch((error: unknown) => this.#failed(error)));
   }
 
+  /**
+   * To call once this phone joined the account again in this run: the removal said of the device before it is not the new one's, whether or not the
+   * list can be read now, and a removal of the new one is then told as any first one is (`onRemoved`).
+   */
+  joined(): Promise<void> {
+    return this.#inTurn(async () => {
+      if (this.#snapshot.state === "removed") {
+        this.#set({ state: "loading", removed: undefined });
+      }
+      await this.#refresh().catch((error: unknown) => this.#failed(error));
+    });
+  }
+
   /** Erases this device's keys here, once the person says so after its removal; then the app signs them out. */
   eraseRemoved(): Promise<void> {
     return this.#inTurn(() => this.#eraseRemoved().catch((error: unknown) => this.#failed(error)));

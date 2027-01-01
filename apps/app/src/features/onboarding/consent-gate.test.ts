@@ -236,6 +236,22 @@ describe("the yes on an iPhone", () => {
     expect(await answers.allowAiConsent()).toBe("/chat");
   });
 
+  it("waits for a device another one removed to join again: never the screen it couldn't answer, then the answer goes through", async () => {
+    const { app, answers, signIn } = await launch();
+    signIn("u1");
+    await settled();
+    expect(app.onwardRoute()).toBe("/consent");
+    const { useSession } = await import("../../session/session");
+    // a removed device proves nothing for the account, so its people routes send nothing (core/people/backend.ts)
+    useSession.setState({ standing: "off", people: undefined } as never);
+    expect(app.onwardRoute()).toBe("/new-device");
+    expect(app.onboardingOver()).toBe(false);
+    signIn("u1");
+    await settled();
+    expect(app.onwardRoute()).toBe("/consent");
+    expect(await answers.allowAiConsent()).toBe("/chat");
+  });
+
   it("stays with the account through a sign-out: the same account signing in again goes straight on, before and after the backend answers", async () => {
     let phone = await launch();
     phone.signIn("u1");

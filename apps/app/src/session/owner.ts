@@ -65,6 +65,7 @@ import { retireInterimDevice } from "@/core/device/interim";
 import { watchDeviceMaking } from "@/core/device/making";
 import { keptAsked, linkRemoteGrant } from "@/core/device/remote-grant";
 import { type RotationStake, type ThisDevice, thisDevice } from "@/core/device/this-device";
+import type { DevicesCore } from "@/core/devices/devices-core";
 import { linkDevices } from "@/core/devices/link";
 import { devicesCore } from "@/core/devices/use-devices";
 import { appLog } from "@/core/diagnostics/app-log";
@@ -177,7 +178,7 @@ import { keyPage } from "@/features/web-device/use-key-page";
 import { DESKTOP, onNotificationClick } from "@/nav/desktop";
 import { characterOf } from "@/presence/looks";
 import { RELEASE } from "@/release";
-import { heardDeviceMaking, showKeptProfile, useOnboarding } from "@/state/onboarding";
+import { heardDeviceMaking, onboardingOver, showKeptProfile, useOnboarding } from "@/state/onboarding";
 import { shell, shellOwnerOf } from "@/state/shell";
 import { i18n } from "../i18n";
 import { createHost, type Hooks, type Host, Slot } from "./host";
@@ -842,11 +843,37 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     () =>
       sessions === undefined || device === undefined
         ? undefined
-        : { account: () => device.account(), edgeToken: () => sessions.edgeToken(), useAccount: (account: string) => device.useAccount(account) },
+        : {
+            account: () => device.account(),
+            edgeToken: () => sessions.edgeToken(),
+            useAccount: (account: string) => device.useAccount(account),
+            isRemoved: () => device.isRemoved(),
+          },
     [sessions, device],
   );
-  const { standing, joined } = standingOf(h, { user: sessionUser, store, sources: standingSources });
-  const recovery = useMemo(() => (sessions === undefined ? undefined : device?.recovery(() => sessions.backendToken(), joined)), [sessions, device, joined]);
+  const { standing, joined, lookAgain } = standingOf(h, { user: sessionUser, store, sources: standingSources });
+  // a removal found while the person is still on the way in leads to joining again; an app that is open stays so, as Settings tells of it there
+  const removedOnTheWay = useCallback(() => {
+    if (!onboardingOver()) lookAgain();
+  }, [lookAgain]);
+  // one found with no connection, or while a rotation was still to be seen through, is looked at again as the person comes back
+  useEffect(
+    () =>
+      appPresence.subscribe((event) => {
+        if (event === "back" || event === "front") removedOnTheWay();
+      }),
+    [removedOnTheWay],
+  );
+  // joined with the words in this run: the device list, made for the device before, reads the new one's
+  const devicesRef = useRef<DevicesCore | undefined>(undefined);
+  const joinedHere = useCallback(() => {
+    joined();
+    void devicesRef.current?.joined();
+  }, [joined]);
+  const recovery = useMemo(
+    () => (sessions === undefined ? undefined : device?.recovery(() => sessions.backendToken(), joinedHere)),
+    [sessions, device, joinedHere],
+  );
   const isOnAccount = standing !== "checking" && standing !== "off";
   // What this device kept of the person's data (core/cache) opens with the device, before the chat connects, so the chat and every tab start
   // from it; signed out, it is wiped. A device that can't open (the web's companion, no crypto core) keeps nothing.
@@ -927,7 +954,13 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     if (!isSignedIn || !isOnAccount || !endpoints.ok || !cacheTried) return undefined;
     const backendToken = sessions === undefined ? undefined : () => sessions.backendToken();
     // a pinned install's socket opens only right after a proof of the server, its upgrade carrying the edge token: never on a token held from before
-    const opening = gate === undefined || token === undefined ? token : provedToken(token, gate);
+    const proved = gate === undefined || token === undefined ? token : provedToken(token, gate);
+    // the chat asks until it is given one, so a token is the connection's return: a removed phone launched without it is sent to join now
+    const opening = async () => {
+      const given = await proved();
+      removedOnTheWay();
+      return given;
+    };
     // and is a proven connection by that proof's word alone (client protocol, rule 1168), checked on the device's instance once it is open
     const pinned = install.pin;
     const server =
@@ -960,6 +993,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     homeTickets,
     gate,
     install.pin,
+    removedOnTheWay,
   ]);
   const chat = chatStore(h, chatInput);
   // the language the person set the app to goes to your Sylo, now and whenever they change it, so what it writes on its own is in it
@@ -1010,7 +1044,8 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   const removed = useCallback(() => {
     wipeNoticeKeys();
     closeCache({ wipe: true });
-  }, []);
+    removedOnTheWay();
+  }, [removedOnTheWay]);
   // awaited by the erase, for a few seconds at most (devices-core.ts)
   const lockedOut = useCallback(() => leaveSignedOut(), []);
   // a computer ended on any device stops being a view's target (the sealed view's device is made further down, once this one is on the account)
@@ -1039,6 +1074,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     ...(nativeDrop === undefined ? {} : { nativeDrop }),
     ...(homeFollows === undefined ? {} : { homeFollows }),
   });
+  devicesRef.current = devices;
   // "Download your data" reads the whole account as this device, with the session's backend token, once it is on the account
   const exports = useMemo(
     () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.exports(() => sessions.backendToken()) : undefined),

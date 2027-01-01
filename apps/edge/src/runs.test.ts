@@ -4,9 +4,10 @@ import type { StreamFn } from "@sylo/loop/agent-run";
 import { CLOSING_LINES, runCheckpointKey } from "@sylo/loop/runs";
 import { firstAsked, readingModel, type ScriptedModel, scriptedModel, splitModel, textOf } from "@sylo/loop/testing";
 import type { ServerFrame } from "@sylo/protocol/client/frames";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PlainStore } from "./plain-store.ts";
 import { syloStub } from "./sylo.ts";
+import { holdClock, releaseClock } from "./test-clock.ts";
 import { connect, type Device } from "./test-device.ts";
 
 const model = vi.hoisted(() => ({ streamFn: undefined as StreamFn | undefined }));
@@ -15,6 +16,8 @@ vi.mock("./turn-host.ts", () => ({ turnModel: () => model.streamFn, labelModel: 
 
 const WAIT_MS = 20_000;
 const TEST_MS = 40_000;
+
+afterEach(() => releaseClock());
 
 /** Each test's task has a brief of its own, so a task another test left going never reaches this test's model. */
 function brief(who: string): string {
@@ -102,6 +105,8 @@ describe("background runs in your Sylo", () => {
   it("delegates: the turn starts a task and answers at once, and the conversation tells its findings once the task has them", {
     timeout: TEST_MS,
   }, async () => {
+    // The Hub's skills are read from the seed, whose head lives 30 days: the clock is held at its signing, not at the day the tests run.
+    holdClock();
     const finding = Promise.withResolvers<void>();
     // The turn starts the task, and the call after it says "On it." (the words beside a command are only a step); the task's own reply ends the reply, and no turn tells it.
     const conversation = scriptedModel([{ commands: [start("delegating")] }, { text: ["On it."] }]);

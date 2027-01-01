@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GRANT_HEADER, ROLE_HEADER, USER_ID_HEADER } from "../connect.ts";
 import { syloStub } from "../sylo.ts";
 import { TEST_BACKEND_URL, TestBackend, TestBrowser, TestPerson } from "../test-backend.ts";
+import { holdClock, releaseClock } from "../test-clock.ts";
 import { connect, Device, drainAtEnd } from "../test-device.ts";
 import { replied } from "../test-replied.ts";
 import { loggedLines, StubHost } from "./test-rig.ts";
@@ -79,6 +80,7 @@ beforeEach(() => {
   logs = vi.spyOn(console, "log");
 });
 afterEach(() => {
+  releaseClock();
   vi.restoreAllMocks();
   model.streamFn = undefined;
 });
@@ -334,6 +336,8 @@ describe("a made app across every seam, in lab", { timeout: 90_000 }, () => {
   });
 
   it("(10) the line after a message names the installed apps beside the skill line, whether or not a Hub skill matched", async () => {
+    // The Hub's skills are read from the seed, whose head lives 30 days: the clock is held at its signing, not at the day the tests run.
+    holdClock();
     const { device } = await setUp("e2e-appsline");
     const ask = async (text: string, id: string): Promise<string> => {
       const reply = `Seen ${id}.`;
